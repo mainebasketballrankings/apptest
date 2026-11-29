@@ -628,7 +628,14 @@
     const delim = lines[0].includes('\t') ? '\t' : ',';
 
     const parseLines = lines.map(l =>
-      l.split(delim).map(c => c.trim().replace(/^"|"$/g, ''))
+      // Excel quotes a copied cell that contains a double quote (a height
+      // like 5'7") and doubles the quote inside it. Unwrap that properly; the
+      // old strip-the-ends approach left heights stored with a doubled quote.
+      l.split(delim).map(c => {
+        c = c.trim();
+        if (c.length >= 2 && c.startsWith('"') && c.endsWith('"')) c = c.slice(1, -1).replace(/""/g, '"');
+        return c;
+      })
     );
 
     // ── Detect if first row is a header ──────────────────────────────────
@@ -801,7 +808,7 @@
         name:          normName(r.name),
         grade:         r.grade         || null,
         position:      r.position      || null,
-        height:        r.height        || null,
+        height:        (r.height || '').replace(/"{2,}\s*$/, '"') || null,
         pronunciation: r.pronunciation || null,
       };
 

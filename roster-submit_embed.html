@@ -407,6 +407,19 @@
 
     dataReady = true;
 
+    // Arrived from a team page (?team=<id>): preselect school, sport and gender
+    // so the coach lands straight on the paste box.
+    const preId = new URLSearchParams(location.search).get('team');
+    const pre = preId && allTeams.find(t => t.id === preId);
+    if (pre && pre.sport_slug) {
+      selectSchool(pre.school_name);
+      selectSport(pre.sport_slug);
+      if (selectedGender !== pre.gender && document.querySelector(`.gender-btn[data-gender="${pre.gender}"]`)) {
+        selectGender(pre.gender);
+      }
+      return;
+    }
+
     // Re-render dropdown if user already typed while data was loading
     const q = schoolInput.value.trim();
     if (q.length > 0) renderDropdown(q);

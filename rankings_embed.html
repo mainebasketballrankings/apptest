@@ -319,7 +319,7 @@
   <div class="page-sub" id="updatedNote">Loading latest snapshot…</div>
 
   <div class="sport-tabs" id="sportTabs">
-    <button class="sport-tab active" data-sport="basketball" data-season="2026">Basketball</button>
+    <button class="sport-tab active" data-sport="basketball" data-season="2027">Basketball</button>
     <button class="sport-tab" data-sport="baseball" data-season="2026">Baseball</button>
     <button class="sport-tab" data-sport="softball" data-season="2026">Softball</button>
     <button class="sport-tab" data-sport="lacrosse" data-season="2026">Lacrosse</button>
@@ -423,19 +423,28 @@
   let activeGender = 'Boys';
   let activeClass  = 'all';
   let activeSport  = localStorage.getItem('mbr_rankings_sport') || 'basketball';
-  let activeSeason = parseInt(localStorage.getItem('mbr_rankings_season') || '2026');
+  let activeSeason = parseInt(localStorage.getItem('mbr_rankings_season') || '2027');
+  // A season saved on an earlier visit pins the page to it. When a sport's
+  // default season moves on (basketball 25-26 -> 26-27), drop the saved one
+  // once so returning visitors land on the current season too.
+  const SEASON_DEFAULTS_VER = 'bb2027';
+  if (localStorage.getItem('mbr_rankings_ver') !== SEASON_DEFAULTS_VER) {
+    localStorage.removeItem('mbr_rankings_season');
+    localStorage.setItem('mbr_rankings_ver', SEASON_DEFAULTS_VER);
+    activeSeason = NaN;   // resolved from the sport's default below
+  }
   // A stale saved season (e.g. 2025 for a fall sport) would load an empty table
   // forever, since nothing on the page can clear it. Drop anything unusable.
-  if (![2024, 2025, 2026, 2027].includes(activeSeason)) activeSeason = 2026;
 
   // Season dropdown — default seasons per sport
   const SPORT_DEFAULT_SEASON = {
-    'basketball': 2026, 'baseball': 2026, 'softball': 2026, 'lacrosse': 2026,
+    'basketball': 2027, 'baseball': 2026, 'softball': 2026, 'lacrosse': 2026,
     // 26-27 rankings are live for the fall sports; the rest still show 25-26.
     // (These read 2025 before, but every fall snapshot moved to 2026 — the three
     // fall tabs had been loading a season with no rows in it at all.)
     'soccer': 2027, 'field-hockey': 2027, 'football': 2027, 'volleyball': 2027,
   };
+  if (![2024, 2025, 2026, 2027].includes(activeSeason)) activeSeason = SPORT_DEFAULT_SEASON[activeSport] || 2027;
   let sortCol      = 'dirigo';
   let sortAsc      = false;
   let visibleCols  = { pf: true, pa: true, diff: true, pct: true, sos: true, odds: false };

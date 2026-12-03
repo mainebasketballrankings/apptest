@@ -388,7 +388,7 @@
   <div class="page-sub" id="pageSub">The Way Heal Points Should Be.</div>
 
   <div class="sport-tabs" id="sportTabs">
-    <button class="sport-tab active" data-sport="basketball" data-season="2026">Basketball</button>
+    <button class="sport-tab active" data-sport="basketball" data-season="2027">Basketball</button>
     <button class="sport-tab" data-sport="baseball" data-season="2026">Baseball</button>
     <button class="sport-tab" data-sport="softball" data-season="2026">Softball</button>
     <button class="sport-tab" data-sport="lacrosse" data-season="2026">Lacrosse</button>
@@ -444,8 +444,8 @@
     'volleyball':   'e26b0fcc-e661-4945-8b2d-063c37ace44f',
   };
   const SPORT_SEASON = {
-    'basketball': 2026, 'baseball': 2026, 'softball': 2026,
-    'lacrosse': 2026, 'soccer': 2026, 'field-hockey': 2026, 'football': 2026,
+    'basketball': 2027, 'baseball': 2026, 'softball': 2026,
+    'lacrosse': 2026, 'soccer': 2027, 'field-hockey': 2027, 'football': 2027,
   };
   const SPORT_GENDER = {
     'baseball': 'Boys', 'softball': 'Girls',
@@ -455,7 +455,7 @@
   let activeGender = 'Boys';
   let activeRegion = null;
   let activeSport  = 'basketball';
-  let activeSeason = 2026;
+  let activeSeason = 2027;
   let allTeams     = [];
   let expandedTeam = null;
 
@@ -764,6 +764,7 @@
           .eq('season_year', season)
           .neq('status', 'cancelled')
           .eq('is_tournament', false)
+          .eq('is_preseason', false)   // scrimmages/exhibitions don't count
           .order('game_date', { ascending: true });
         if (effectiveCutoff) q.lte('game_date', effectiveCutoff);
         const { data } = await q;
@@ -802,6 +803,7 @@
           .eq('sport_id', sportId)
           .eq('season_year', season)
           .eq('is_tournament', false)
+          .eq('is_preseason', false)
           .neq('status', 'cancelled');
         if (effectiveCutoff) q.lte('game_date', effectiveCutoff);
         const { data } = await q;

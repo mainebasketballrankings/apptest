@@ -388,7 +388,7 @@ function logoEl(url, name, lg) {
 }
 
 function healsCalc(games, tid, smap, regEnd, getScheduled, sportKey) {
-  const reg = games.filter(g => !g.is_tournament && g.game_date <= regEnd && g.status !== 'cancelled');
+  const reg = games.filter(g => !g.is_tournament && !g.is_preseason && !g.is_summer && g.game_date <= regEnd && g.status !== 'cancelled');
   const denom = getScheduled(tid);
   let piSum = 0, healSum = 0;
   const details = {};
@@ -428,7 +428,7 @@ function healsCalc(games, tid, smap, regEnd, getScheduled, sportKey) {
 // Tourney Stats live in the players table's ppg/rpg/… columns and are shown
 // separately in the roster table.
 async function bballSeasonHtml(tid, games, players) {
-  const finals = (games || []).filter(g => g.status === 'final' && !g.is_tournament).map(g => g.id);
+  const finals = (games || []).filter(g => g.status === 'final' && !g.is_tournament && !g.is_preseason && !g.is_summer).map(g => g.id);
   if (!finals.length) return '';
   const ids  = finals.join(',');
   const pids = players.map(p => p.id).filter(Boolean);
@@ -637,8 +637,8 @@ async function load() {
     const rankPctPerf = statRank('pct_perfect',tid, true);
 
     const [allSportFinalGames, allSportScheduled] = await Promise.all([
-      fetchAll(`games?sport_id=eq.${team.sport_id}&is_tournament=eq.false&status=eq.final&season_year=eq.${seasonYear}&game_date=lte.${regEnd}&select=id,home_team_id,away_team_id,home_score,away_score,status,home_team:home_team_id(id,team_class,team_classifications(classes(name))),away_team:away_team_id(id,team_class,team_classifications(classes(name)))`),
-      fetchAll(`games?sport_id=eq.${team.sport_id}&is_tournament=eq.false&status=neq.cancelled&season_year=eq.${seasonYear}&game_date=lte.${regEnd}&select=id,home_team_id,away_team_id`)
+      fetchAll(`games?sport_id=eq.${team.sport_id}&is_tournament=eq.false&is_preseason=eq.false&status=eq.final&season_year=eq.${seasonYear}&game_date=lte.${regEnd}&select=id,home_team_id,away_team_id,home_score,away_score,status,home_team:home_team_id(id,team_class,team_classifications(classes(name))),away_team:away_team_id(id,team_class,team_classifications(classes(name)))`),
+      fetchAll(`games?sport_id=eq.${team.sport_id}&is_tournament=eq.false&is_preseason=eq.false&status=neq.cancelled&season_year=eq.${seasonYear}&game_date=lte.${regEnd}&select=id,home_team_id,away_team_id`)
     ]);
 
     // Filter to same-gender games only
@@ -770,7 +770,7 @@ async function load() {
     for (const g of games) {
       // Summer games are their own section (below) and shouldn't count toward
       // the season record — same signal the schedule split already uses.
-      if (g.is_summer) continue;
+      if (g.is_summer || g.is_preseason) continue;
       if (g.status !== 'final') continue;
       const ih = g.home_team_id === tid;
       const ms = ih ? g.home_score : g.away_score;
@@ -916,8 +916,9 @@ async function load() {
     }
 
     // Split regular/tournament games from summer games
-    const regularGames = games.filter(g => !g.is_summer);
+    const regularGames = games.filter(g => !g.is_summer && !g.is_preseason);
     const summerGames  = games.filter(g => g.is_summer);
+    const preseasonGames = games.filter(g => g.is_preseason && !g.is_summer);
 
     // Combined games table
     const rows = regularGames.map(g => {
@@ -1006,10 +1007,11 @@ async function load() {
         </div>
       </div>`;
 
-    // Summer ball section
-    let summerHtml = '';
-    if (summerGames.length) {
-      const summerRows = summerGames.map(g => {
+    // Summer ball and preseason sections — same table, kept out of the record,
+    // Heal Points and stats. Preseason = scrimmages/exhibitions (games.is_preseason).
+    const sideSection = (list, title) => {
+      if (!list.length) return '';
+      const summerRows = list.map(g => {
         if (g.status === 'cancelled') return '';
         const ih  = g.home_team_id === tid;
         const oid = ih ? g.away_team_id : g.home_team_id;
@@ -1045,9 +1047,9 @@ async function load() {
         </tr>`;
       }).join('');
 
-      summerHtml = `
+      return `
       <div class="games-section">
-        <div class="section-header">Summer ${summerGames[0].game_date.slice(0,4)}</div>
+        <div class="section-header">${title}</div>
         <div class="games-wrap">
           <table class="gt">
             <thead><tr>
@@ -1059,7 +1061,9 @@ async function load() {
           </table>
         </div>
       </div>`;
-    }
+    };
+    const summerHtml = (summerGames.length ? sideSection(summerGames, `Summer ${summerGames[0].game_date.slice(0,4)}`) : '')
+                     + sideSection(preseasonGames, 'Preseason');
 
     // Roster
     let rosterHtml = '';

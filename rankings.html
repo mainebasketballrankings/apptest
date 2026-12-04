@@ -497,7 +497,7 @@
           pct_perfect, signature_win, ats_record, win_pct,
           tournament_odds,
           team:team_id (
-            id, school_name, gender, logo_url, sport_id, team_class,
+            id, school_name, gender, logo_url, sport_id, team_class, is_hidden,
             team_classifications (
               classes ( name ),
               regions ( name, abbreviation )
@@ -528,7 +528,7 @@
 
     // All rows are for this sport — find the latest date and filter to it
     const latestDate = data.reduce((best, r) => r.snapshot_date > best ? r.snapshot_date : best, data[0].snapshot_date);
-    const filtered = data.filter(r => r.snapshot_date === latestDate && r.team != null);
+    const filtered = data.filter(r => r.snapshot_date === latestDate && r.team != null && !r.team.is_hidden);
 
     _rankCache[cacheKey] = { data: filtered, latestDate, cachedAt: Date.now() };
 

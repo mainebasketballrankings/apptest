@@ -201,6 +201,32 @@
   .status-scheduled { background: #f5f5f5; color: var(--muted); border: 1px solid var(--border); }
   .status-final { background: #f0fdf4; color: var(--green); border: 1px solid #bbf7d0; }
 
+  .row-label {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0 0 4px;
+  }
+  .row-label + .feed-url-row { margin-bottom: 12px; }
+  .row-label + .feed-url-row:last-of-type { margin-bottom: 0; }
+
+  .open-btn {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 700;
+    padding: 7px 12px;
+    text-decoration: none;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .open-btn:hover { border-color: var(--orange); color: var(--orange); }
+
   .feed-url-row {
     display: flex;
     gap: 8px;
@@ -283,7 +309,7 @@
 <header>
   <div class="wordmark">Maine Basketball Rankings</div>
   <h1>Live Feed Lookup</h1>
-  <p class="subtitle">Find a game and copy its XML feed URL for vMix or any broadcast graphics system.</p>
+  <p class="subtitle">Find a game and copy its XML feed URL for vMix or any broadcast graphics system, or its live stats page link to share.</p>
 </header>
 
 <div class="card">
@@ -315,6 +341,7 @@ const SPORTS = [
   { id:'1054869a-20d4-465f-8ca9-4bc4d2bafe1b', label:'Field Hockey', feed:FN+'/field-feed'      },
   { id:'9c34ec5c-81b4-4e2e-9f60-740bb30fee4d', label:'Lacrosse',     feed:FN+'/field-feed'      },
 ];
+const STATS = 'https://app.mainebasketballrankings.com/live.html';
 const feedFor = id => (SPORTS.find(s => s.id === id) || SPORTS[0]).feed;
 
 // Build the tabs from SPORTS so they can never drift from the feed map.
@@ -391,6 +418,7 @@ async function loadGames() {
       const home = teamMap[g.home_team_id] || 'Home Team';
       const away = teamMap[g.away_team_id] || 'Away Team';
       const feedUrl = `${feedFor(activeSport)}?game_id=${g.id}`;
+      const statsUrl = `${STATS}?game_id=${g.id}`;
       const live = g.status === 'in_progress' || g.status === 'active';
       const statusLabel = live ? 'Live' : g.status === 'final' ? 'Final' : 'Scheduled';
       const statusClass = live ? 'status-live' : g.status === 'final' ? 'status-final' : 'status-scheduled';
@@ -403,11 +431,18 @@ async function loadGames() {
             <span class="status-badge ${statusClass}">${statusLabel}</span>
           </div>
           <div class="game-meta">${timeStr}${g.venue ? ' · ' + esc(g.venue) : ''}</div>
+          <div class="row-label">XML feed</div>
           <div class="feed-url-row">
             <div class="feed-url" title="${feedUrl}">${feedUrl}</div>
             <button class="copy-btn" onclick="copyUrl(this, '${feedUrl}')">Copy URL</button>
           </div>
-          ${g.status === 'scheduled' ? `<div class="notice">Feed URL is active now — vMix can connect before the game starts. Data populates as scoring begins.</div>` : ''}
+          <div class="row-label">Live stats</div>
+          <div class="feed-url-row">
+            <div class="feed-url" title="${statsUrl}">${statsUrl}</div>
+            <a class="open-btn" href="${statsUrl}" target="_blank" rel="noopener">Open</a>
+            <button class="copy-btn" onclick="copyUrl(this, '${statsUrl}')">Copy URL</button>
+          </div>
+          ${g.status === 'scheduled' ? `<div class="notice">Both links are active now — vMix can connect and fans can open the stats page before the game starts. Data populates as scoring begins.</div>` : ''}
         </div>`;
     });
 

@@ -469,7 +469,7 @@ async function load() {
       latestSnapDate
         ? sb(`rankings_snapshots?snapshot_date=eq.${latestSnapDate}&season_year=eq.${seasonYear}&select=team_id,heal_points,rank_overall,rank_class,sos,avg_pf,avg_pa,pct_perfect&limit=500`)
         : Promise.resolve([]),
-      sb(`teams?sport_id=eq.${team.sport_id}&gender=eq.${team.gender}&select=id&limit=500`),
+      sb(`teams?sport_id=eq.${team.sport_id}&gender=eq.${team.gender}&is_hidden=eq.false&select=id&limit=500`),
       sb(`season_cutoffs?sport_id=eq.${team.sport_id}&season_year=eq.${seasonYear}&select=class_name,cutoff_date,min_denom`),
       sb(`games?or=(home_team_id.eq.${tid},away_team_id.eq.${tid})&sport_id=eq.${team.sport_id}&select=season_year&limit=2000`)
     ]);
@@ -1161,7 +1161,7 @@ let searchTimeout = null;
 
 async function fetchAllTeams() {
   if (allTeamsCache) return allTeamsCache;
-  const res = await sb(`teams?select=id,school_name,sport_id,gender&order=school_name.asc&limit=2000`);
+  const res = await sb(`teams?is_hidden=eq.false&select=id,school_name,sport_id,gender&order=school_name.asc&limit=2000`);
   allTeamsCache = res || [];
   return allTeamsCache;
 }

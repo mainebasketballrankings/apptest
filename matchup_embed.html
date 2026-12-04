@@ -865,6 +865,35 @@ function buildPacketHTML(mx, sched, rosters) {
       <tbody>${list.map(p => `<tr>${cols.map(c => `<td>${c[1](p)}</td>`).join('')}</tr>`).join('')}</tbody></table>
     </section>`;
   };
+  // Basketball rosters are short, so both share one page, side by side.
+  // Pronunciation tucks under the name so the columns stay narrow.
+  const rosterCol = (team, list, meta) => {
+    const src = meta && (meta.pdf || meta.app)
+      ? `<div class="note">Season: ${[meta.pdf ? `${meta.pdf} imported` : '', meta.app ? `${meta.app} app-scored` : ''].filter(Boolean).join(' + ')}${list.some(p => p._appOnly) ? ' · † not on this roster' : ''}</div>` : '';
+    if (!list.length) return `<div class="sch"><h2>${esc(team.school_name)}</h2><div class="note">No roster loaded.</div></div>`;
+    const has = k => list.some(p => p[k] != null && String(p[k]).trim() !== '');
+    const cols = [
+      ['#', p => esc(p.number ?? '')],
+      ['Name', p => esc(p.name || [p.first_name, p.last_name].filter(Boolean).join(' ')) + (p._appOnly ? ' †' : '')
+        + (p.pronunciation ? `<div class="say">${esc(p.pronunciation)}</div>` : '')],
+      ...(has('position') ? [['Pos', p => esc(p.position ?? '')]] : []),
+      ...(has('grade') ? [['Gr', p => esc(p.grade ?? '')]] : []),
+      ...(has('height') ? [['Ht', p => esc(p.height ?? '')]] : []),
+      ...(list.some(p => keyStats(p, sportName)) ? [['Season', p => esc(keyStats(p, sportName))]] : []),
+    ];
+    return `<div class="sch"><h2>${esc(team.school_name)} <span>${list.length}</span></h2>${src}
+      <table class="ros bk"><thead><tr>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead>
+      <tbody>${list.map(p => `<tr>${cols.map(c => `<td>${c[1](p)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  };
+  const oneRosterPage = sportName === 'Basketball';
+  const rosterPages = oneRosterPage
+    ? ((rosters.away.length || rosters.home.length) ? `
+    <section class="pg">
+      <h1 class="sm">Rosters</h1>
+      <div class="two">${rosterCol(away, rosters.away, rosters.meta && rosters.meta.away)}${rosterCol(home, rosters.home, rosters.meta && rosters.meta.home)}</div>
+    </section>` : '')
+    : rosterPage(away, rosters.away, rosters.meta && rosters.meta.away) + rosterPage(home, rosters.home, rosters.meta && rosters.meta.home);
+
   const noRoster = [away, home].filter((t, i) => !(i ? rosters.home : rosters.away).length).map(t => esc(t.school_name));
   const rosterNote = noRoster.length ? `<div class="note">No roster loaded for ${noRoster.join(' or ')}.</div>` : '';
 
@@ -916,6 +945,10 @@ function buildPacketHTML(mx, sched, rosters) {
     .ros td { padding: 3px 4px; border-bottom: 1px solid #e5e5e5; }
     .ros td:first-child { font-weight: 700; width: 30px; }
     .ros tr:nth-child(even) td { background: #f6f6f6; }
+    .ros.bk td { font-size: 10px; padding: 2px 3px; vertical-align: top; }
+    .ros.bk th { padding: 2px 3px; }
+    .ros.bk td:first-child { width: 22px; }
+    .ros .say { color: #777; font-size: 9px; font-style: italic; line-height: 1.1; }
     .foot { text-align: center; color: #999; font-size: 9px; margin-top: 14px; }
     @media print {
       .bar { display: none; }
@@ -924,8 +957,8 @@ function buildPacketHTML(mx, sched, rosters) {
     }
   </style></head><body>
   <div class="bar"><button onclick="window.print()">Print</button><span>Game packet · ${esc(away.school_name)} at ${esc(home.school_name)}</span></div>
-  ${page1}${page2}${rosterPage(away, rosters.away, rosters.meta && rosters.meta.away)}${rosterPage(home, rosters.home, rosters.meta && rosters.meta.home)}
-  ${rosterNote ? `<section class="pg" style="break-before:auto;page-break-before:auto">${rosterNote}</section>` : ''}
+  ${page1}${page2}${rosterPages}
+  ${rosterNote && !oneRosterPage ? `<section class="pg" style="break-before:auto;page-break-before:auto">${rosterNote}</section>` : ''}
   <div class="foot">mainebasketballrankings.com · printed ${new Date().toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</div>
   </body></html>`;
 }

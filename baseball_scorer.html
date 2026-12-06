@@ -1343,6 +1343,25 @@ function promptSignIn(teamName){
          color:#8ea3c9;font-size:12px;cursor:pointer">Cancel — I'll fix the name</button>
      </div>`;
 }
+function promptSignInAdhoc(){
+  const el=document.getElementById('su-error'); if(!el) return;
+  el.style.color='';
+  el.innerHTML =
+    `<div style="background:#0b1f3a;border:1px solid #1d4ed8;border-radius:9px;padding:12px;margin-top:6px;color:#e5edff;text-align:left">
+       <div style="font-weight:800;margin-bottom:4px">This game isn't on the schedule</div>
+       <div style="font-size:12px;line-height:1.5;color:#b9c8e8;margin-bottom:9px">
+         Scoring a scheduled varsity game? Pick it from today's game list instead.<br>
+         For a JV game, scrimmage or anything else, sign in and it's saved to your account —
+         private to you and off the public scoreboard and rankings.</div>
+       <button onclick="startSignIn()" style="width:100%;padding:10px;border:none;border-radius:7px;
+         background:#fff;color:#1a1a1a;font-weight:800;font-size:14px;cursor:pointer;
+         font-family:'Barlow Condensed',sans-serif;letter-spacing:.03em">
+         Sign in to score this game</button>
+       <button onclick="document.getElementById('su-error').textContent=''"
+         style="width:100%;margin-top:6px;padding:8px;border:none;border-radius:7px;background:transparent;
+         color:#8ea3c9;font-size:12px;cursor:pointer">Cancel</button>
+     </div>`;
+}
 function startSignIn(){
   // Both providers, in one sheet. Apple 4.8 requires the Apple option wherever
   // Google is offered, and stashSetup() has to run before we navigate away
@@ -1545,8 +1564,11 @@ async function startGame(){
       .filter(p=>p.name&&p.name.trim())
       .map(p=>({num:p.number||'',name:p.name||'',pos:p.pos||''}));
     const errEl=document.getElementById('su-error');
+    // Not on the schedule (JV, scrimmage, a varsity game typed in by hand):
+    // never public — saved under the scorer's account instead.
+    if(!MBR.isSignedIn()){ promptSignInAdhoc(); return; }
     if(errEl){ errEl.style.color='var(--dim)'; errEl.textContent='Setting up game…'; }
-    let ownerGame=false;
+    let ownerGame=true;
     const rh=await MBR.resolveOrCreateTeamId(hName, sportId, null, bbRoster('home'));
     if(rh.needsAuth){ if(errEl)errEl.textContent=''; promptSignIn(hName); return; }
     if(rh.failed||!rh.id){ if(errEl){errEl.style.color='var(--red)';errEl.textContent='Could not create “'+hName+'” — try again.';} return; }
@@ -1556,8 +1578,8 @@ async function startGame(){
     if(ra.failed||!ra.id){ if(errEl){errEl.style.color='var(--red)';errEl.textContent='Could not create “'+aName+'” — try again.';} return; }
     if(ra.created) ownerGame=true;
     G_home_team_id=rh.id; G_away_team_id=ra.id;
-    if(MBR.isSignedIn() && !ownerGame) ownerGame=MY_TEAMS.some(t=>t.id===rh.id||t.id===ra.id);
     const me = ownerGame ? await MBR.currentUser() : null;
+    if(!me){ if(errEl)errEl.textContent=''; promptSignInAdhoc(); return; }
     const gid = await MBR.createGame({
       homeTeamId:rh.id, awayTeamId:ra.id, date:G.date||null, venue:G.loc||null,
       sportId, ownerId: me?me.id:null

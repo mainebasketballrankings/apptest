@@ -2554,7 +2554,7 @@ async function loadTodaysGames(){
 async function loadGameById(gameId){
   const sportId = await resolveBasketballSport();
   let games;
-  try{ games = await sbFetch(`games?id=eq.${gameId}&select=id,home_team_id,away_team_id,location,status,home_team:home_team_id(school_name,gender),away_team:away_team_id(school_name,gender)`); }
+  try{ games = await sbFetch(`games?id=eq.${gameId}&select=id,game_date,home_team_id,away_team_id,location,status,home_team:home_team_id(school_name,gender),away_team:away_team_id(school_name,gender)`); }
   catch(e){ return; }
   const g=games&&games[0]; if(!g) return;
   SCHED_GAMES = [{
@@ -2727,10 +2727,10 @@ function suTipOff() {
 
     GAME.home.name   = g.home.name;
     GAME.home.short  = shortFor(g.home.name);
-    GAME.home.gender = 'boys';
+    GAME.home.gender = /girl/i.test(g.home.gender||'') ? 'girls' : 'boys';
     GAME.away.name   = g.away.name;
     GAME.away.short  = shortFor(g.away.name);
-    GAME.away.gender = 'boys';
+    GAME.away.gender = /girl/i.test(g.away.gender||'') ? 'girls' : 'boys';
     GAME.meta = { event:'', venue: g.venue||'', date: g.date||'' };
 
     errEl.textContent = 'Loading rosters…';
@@ -2806,9 +2806,13 @@ function suTipOff() {
   const rosterJSON = side => SU[side].players
     .filter(p=>(p.num!==''&&p.num!=null)||p.last||p.first)
     .map(p=>({num:p.num||'',first:p.first||'',last:p.last||'',starter:!!p.starter}));
+  // A game that isn't on the schedule (JV, scrimmage, a varsity game picked by
+  // typing names instead of choosing it from Today's Games) is never public:
+  // it's saved under the scorer's account, off the scoreboard and rankings.
+  if(!MBR.isSignedIn()){ promptSignInAdhoc(); return; }
   errEl.textContent = 'Setting up game…';
   (async () => {
-    let ownerGame=false;
+    let ownerGame=true;
     if(!G_home_team_id){
       const r=await MBR.resolveOrCreateTeamId(homeName, BASKETBALL_SPORT_ID, hg, rosterJSON('home'));
       if(r.needsAuth){ promptSignIn(homeName); return; }
@@ -2824,10 +2828,10 @@ function suTipOff() {
     if(MBR.isSignedIn()){
       try{ await MBR.saveTeamRoster(G_home_team_id, rosterJSON('home')); }catch(e){}
       try{ await MBR.saveTeamRoster(G_away_team_id, rosterJSON('away')); }catch(e){}
-      if(!ownerGame) ownerGame = MY_TEAMS.some(t=>t.id===G_home_team_id||t.id===G_away_team_id);
     }
     if(!G_game_id && G_home_team_id && G_away_team_id){
       const me = ownerGame ? await MBR.currentUser() : null;
+      if(!me){ promptSignInAdhoc(); return; }
       const gid = await MBR.createGame({
         homeTeamId:G_home_team_id, awayTeamId:G_away_team_id,
         date:GAME.meta.date, venue:GAME.meta.venue, event:GAME.meta.event,
@@ -3046,6 +3050,8 @@ async function suAcPick(e, side) {
   const gender = document.getElementById(`su-${side}-gender`).value;
   const teamId = await fetchTeamIdByName(name, gender);
   if(!teamId){ errEl.style.color='#c0392b'; errEl.textContent=`Couldn't find "${name}" (${gender}) basketball team in the database — enter the roster manually.`; return; }
+  const schedG = G_game_id && SCHED_GAMES.find(x=>x.id===G_game_id);
+  if(schedG && teamId !== (side==='home' ? schedG.homeId : schedG.awayId)){ G_game_id=null; suSelectedGameId=null; suRenderGamesList(); }
   if(side==='home') G_home_team_id=teamId; else G_away_team_id=teamId;
   const n = await fetchRosterIntoForm(teamId, side);
   if(n>0){ errEl.style.color='#16a34a'; errEl.textContent=`✓ Loaded ${n} ${name} ${gender} players.`; }
@@ -3057,6 +3063,10 @@ async function suAcPick(e, side) {
 async function suGenderChange(side){
   const name = document.getElementById(`su-${side}-name`).value.trim();
   if(!name) return;
+  // A scheduled game is one gender. Flipping the toggle used to load the other
+  // gender's roster into this game's record (girls stats on the boys game).
+  const sched = G_game_id && SCHED_GAMES.find(x=>x.id===G_game_id);
+  if(sched){ offerOtherGenderGame(sched, document.getElementById(`su-${side}-gender`).value); return; }
   const gender = document.getElementById(`su-${side}-gender`).value;
   const errEl = document.getElementById('su-error');
   errEl.style.color = '#6b7280'; errEl.textContent = `Loading ${name} ${gender} roster…`;
@@ -3066,6 +3076,47 @@ async function suGenderChange(side){
   const n = await fetchRosterIntoForm(teamId, side);
   if(n>0){ errEl.style.color='#16a34a'; errEl.textContent=`✓ Loaded ${n} ${name} ${gender} players.`; }
   else { errEl.style.color='#c0392b'; errEl.textContent=`No ${gender} roster found for ${name}.`; }
+}
+
+async function offerOtherGenderGame(g, want){
+  const errEl = document.getElementById('su-error');
+  const cur = /girl/i.test(g.home.gender||'') ? 'girls' : 'boys';
+  // Put the toggles back: the selected game's gender can't change.
+  document.getElementById('su-home-gender').value = cur;
+  document.getElementById('su-away-gender').value = cur;
+  if(want === cur) return;
+  const W = want==='girls' ? 'Girls' : 'Boys', C = cur==='girls' ? 'boys' : 'girls';
+  errEl.style.color = '#6b7280'; errEl.textContent = `Looking for the ${want} game…`;
+  const names = [g.home.name, g.away.name].map(n=>(n||'').toLowerCase());
+  let other = SCHED_GAMES.find(x => x.id!==g.id && /girl/i.test(x.home.gender||'')===(want==='girls')
+    && names.includes(x.home.name.toLowerCase()) && names.includes(x.away.name.toLowerCase()));
+  if(!other && g.date){
+    try{
+      const sportId = await resolveBasketballSport();
+      const rows = await sbFetch(`games?game_date=eq.${g.date}&sport_id=eq.${sportId}&owner_id=is.null` +
+        `&select=id,game_date,home_team_id,away_team_id,location,status,home_team:home_team_id(school_name,gender),away_team:away_team_id(school_name,gender)`);
+      const r = (rows||[]).find(x => /girl/i.test(x.home_team?.gender||'')===(want==='girls')
+        && names.includes((x.home_team?.school_name||'').toLowerCase()) && names.includes((x.away_team?.school_name||'').toLowerCase()));
+      if(r){
+        other = { id:r.id, homeId:r.home_team_id, awayId:r.away_team_id, status:r.status, venue:r.location||'', date:r.game_date||g.date,
+          home:{ id:r.home_team_id, name:r.home_team.school_name, gender:r.home_team.gender },
+          away:{ id:r.away_team_id, name:r.away_team.school_name, gender:r.away_team.gender } };
+        SCHED_GAMES.push(other);
+      }
+    }catch(e){}
+  }
+  if(other){
+    errEl.style.color = '';
+    errEl.innerHTML = `<div style="background:#fff7ed;border:1px solid #fdba74;border-radius:9px;padding:12px;margin-top:6px;color:#7c2d12;text-align:left">
+      <div style="font-weight:800;margin-bottom:4px">This is the ${C} game. Do you mean the ${want} game?</div>
+      <div style="font-size:12px;margin-bottom:9px">${W}: ${other.away.name} @ ${other.home.name}</div>
+      <button onclick="suSelectGame('${other.id}')" style="width:100%;padding:10px;border:none;border-radius:7px;background:#ee6730;color:#fff;font-weight:800;font-size:14px;cursor:pointer">Switch to the ${want} game</button>
+      <button onclick="document.getElementById('su-error').textContent=''" style="width:100%;margin-top:6px;padding:8px;border:none;border-radius:7px;background:transparent;color:#9a3412;font-size:12px;cursor:pointer">No — keep the ${C} game</button>
+    </div>`;
+  } else {
+    errEl.style.color = '#c0392b';
+    errEl.textContent = `This is the ${C} game. There's no ${want} game between these teams on the schedule today — to score one anyway, use New Game.`;
+  }
 }
 
 function suAcKey(e, side) {
@@ -3220,6 +3271,25 @@ function promptSignIn(teamName){
          color:#8ea3c9;font-size:12px;cursor:pointer">Cancel — I'll fix the name</button>
      </div>`;
 }
+function promptSignInAdhoc(){
+  const err=document.getElementById('su-error'); if(!err) return;
+  err.style.color='';
+  err.innerHTML =
+    `<div style="background:#0b1f3a;border:1px solid #1d4ed8;border-radius:9px;padding:12px;margin-top:6px;color:#e5edff;text-align:left">
+       <div style="font-weight:800;margin-bottom:4px">This game isn't on the schedule</div>
+       <div style="font-size:12px;line-height:1.5;color:#b9c8e8;margin-bottom:9px">
+         Scoring a scheduled varsity game? Go back and pick it from <b>Today's Games</b>.<br>
+         For a JV game, scrimmage or anything else, sign in and it's saved to your account —
+         private to you and off the public scoreboard and rankings.</div>
+       <button onclick="startSignIn()" style="width:100%;padding:10px;border:none;border-radius:7px;
+         background:#fff;color:#1a1a1a;font-weight:800;font-size:14px;cursor:pointer;
+         font-family:'Barlow Condensed',sans-serif;letter-spacing:.03em">
+         Sign in to score this game</button>
+       <button onclick="document.getElementById('su-error').textContent=''"
+         style="width:100%;margin-top:6px;padding:8px;border:none;border-radius:7px;background:transparent;
+         color:#8ea3c9;font-size:12px;cursor:pointer">Cancel</button>
+     </div>`;
+}
 function startSignIn(){
   // Both providers, in one sheet. Apple 4.8 requires the Apple option wherever
   // Google is offered, and stashSetup() has to run before we navigate away
@@ -3255,13 +3325,24 @@ else init();
 
 
 function resetStarters(side){
+  // Every change is logged as a real sub_out / sub_in at the current clock.
+  // It used to flip p.on silently, so minutes and +/- (which are built from
+  // sub events) never saw starters come back: a starter who sat at 0:22 of the
+  // 2nd and played the whole 2nd half came out with ~16 minutes.
   const sides=side==='both'?['home','away']:[side];
+  const skipped=[];
   sides.forEach(s=>{
-    PL[s].forEach(p=>{p.on=!!p.starter;});
+    const starters=PL[s].filter(p=>p.starter && !isFouledOut(p));
+    PL[s].filter(p=>p.starter && isFouledOut(p)).forEach(p=>skipped.push('#'+p.num));
+    // A fouled-out starter's spot stays with whoever is in for him now.
+    const keep=PL[s].filter(p=>p.on && !p.starter).slice(0, Math.max(0, 5-starters.length));
+    const want=new Set([...starters, ...keep].map(p=>p.id));
+    PL[s].filter(p=>p.on && !want.has(p.id)).forEach(p=>{ p.on=false; pushEvt(p,s,'sub_out',null,null); });
+    PL[s].filter(p=>!p.on && want.has(p.id)).forEach(p=>{ p.on=true; pushEvt(p,s,'sub_in',null,null); });
   });
   selP=null;selSide=null;
   renderPl();updSel();updBtns();
-  flash('Starters back in','');
+  flash(skipped.length ? `Starters back in (${skipped.join(', ')} fouled out)` : 'Starters back in','');
 }
 
 // ══ REPORT GENERATION ══════════════════════════════════════════
@@ -3360,7 +3441,10 @@ function boxStats(side){
     const reb=oreb+dreb; // split from events
 
     // Minutes: track intervals when player was on floor
-    // Starters enter at period=1,clk=480; subs tracked via sub_in/sub_out events
+    // Starters enter at period=1, full clock; subs tracked via sub_in/sub_out events.
+    // Time is measured as seconds elapsed since tip, so overtime (shorter
+    // periods) counts correctly, and a repeated "in" doesn't restart the clock.
+    const elapsed=(period,clk)=>{ let t=0; for(let q=1;q<period;q++) t+=PERIOD_SECS(q); return t+PERIOD_SECS(period)-clk; };
     let minsSecsTotal=0;
     // Build on/off timeline from events
     const timeline=[]; // {type:'in'|'out', period, clk}
@@ -3374,12 +3458,9 @@ function boxStats(side){
     // Sum seconds on floor
     let onEvent=null;
     timeline.forEach(ev=>{
-      if(ev.type==='in'){onEvent=ev;}
+      if(ev.type==='in'){ if(!onEvent) onEvent=ev; }
       else if((ev.type==='out'||ev.type==='end')&&onEvent){
-        // seconds = periods elapsed * QSECS + clk difference
-        const pDiff=(ev.period-onEvent.period)*QSECS;
-        const cDiff=onEvent.clk-ev.clk;
-        minsSecsTotal+=Math.max(0,pDiff+cDiff);
+        minsSecsTotal+=Math.max(0, elapsed(ev.period,ev.clk)-elapsed(onEvent.period,onEvent.clk));
         onEvent=null;
       }
     });
@@ -3548,7 +3629,7 @@ async function generatePDF(opts={}){
   // background upload (returnBlob) is not a report the user sees, so it isn't gated.
   if(!opts.returnBlob && window.MBRPro && !(await MBRPro.allowReport(G_game_id))) return;
   const {jsPDF}=window.jspdf;
-  const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'letter'});
+  const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'letter',compress:true});
   const PW=279.4,PH=215.9;
   const ML=14,MR=14,MT=14;
   let y=MT;
@@ -3575,8 +3656,32 @@ async function generatePDF(opts={}){
       const b=await r.blob();
       return await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=()=>res(null);fr.readAsDataURL(b);});
     }
-    try{ return await load(via); }
-    catch(e){ try{ return await load(url); }catch(e2){ return null; } }
+    let d=null;
+    try{ d=await load(via); }
+    catch(e){ try{ d=await load(url); }catch(e2){ d=null; } }
+    return d ? await shrink(d) : null;
+  }
+  // The site logo is a full-size transparent PNG. jsPDF stores it decoded, so
+  // it alone made each report ~38 MB — over the storage limit, so basketball
+  // reports never uploaded. Logos print at ~1-2 cm: 400 px JPEG on white is plenty.
+  function shrink(d){
+    return new Promise(res=>{
+      try{
+        const im=new Image();
+        im.onload=()=>{
+          try{
+            const k=Math.min(1, 400/Math.max(im.naturalWidth||1, im.naturalHeight||1));
+            const c=document.createElement('canvas');
+            c.width=Math.max(1,Math.round(im.naturalWidth*k)); c.height=Math.max(1,Math.round(im.naturalHeight*k));
+            const x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height);
+            x.drawImage(im,0,0,c.width,c.height);
+            res(c.toDataURL('image/jpeg',0.9));
+          }catch(e){ res(d); }
+        };
+        im.onerror=()=>res(d);
+        im.src=d;
+      }catch(e){ res(d); }
+    });
   }
   let siteLogo=null,homeLogo=null,awayLogo=null;
   try{ siteLogo=await imgData(SITE_LOGO_URL); }catch(e){}

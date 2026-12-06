@@ -939,6 +939,9 @@ async function createUnscheduledGame(){
   const aName=(document.getElementById('awayNameInp').value||'').trim();
   const hName=(document.getElementById('homeNameInp').value||'').trim();
   if(!aName||!hName){ set('Enter both school names first.', 'var(--red)'); return; }
+  // Games that aren't on the schedule (JV, scrimmages, or a varsity game typed
+  // in by hand) are never public: they're saved under the scorer's account.
+  if(!MBR.isSignedIn()){ set(''); promptSignInAdhoc(); return; }
   set('Creating…');
   // A name that isn't in the schedule becomes a user-created team, which requires
   // Google sign-in. NH teams that count against Maine live in the master schedule,
@@ -946,7 +949,7 @@ async function createUnscheduledGame(){
   const fballRoster = side => G.teams[side].roster
     .filter(p=>p.name&&p.name.trim())
     .map(p=>({num:p.number||'',name:p.name||'',pos:p.pos||''}));
-  let ownerGame=false;
+  let ownerGame=true;
   const rh = await MBR.resolveOrCreateTeamId(hName, FOOTBALL_SPORT_ID, null, fballRoster('home'));
   if(rh.needsAuth){ set(''); promptSignIn(hName); return; }
   if(rh.failed || !rh.id){ set(`Couldn't create ${hName}. Try again.`, 'var(--red)'); return; }
@@ -956,10 +959,8 @@ async function createUnscheduledGame(){
   if(ra.failed || !ra.id){ set(`Couldn't create ${aName}. Try again.`, 'var(--red)'); return; }
   if(ra.created) ownerGame=true;
   const hId=rh.id, aId=ra.id;
-  if(MBR.isSignedIn() && !ownerGame){
-    ownerGame = MY_TEAMS.some(t=>t.id===hId||t.id===aId);
-  }
   const me = ownerGame ? await MBR.currentUser() : null;
+  if(!me){ set(''); promptSignInAdhoc(); return; }
   const gid = await MBR.createGame({
     homeTeamId:hId, awayTeamId:aId,
     date: document.getElementById('gameDateInp').value || null,
@@ -3762,6 +3763,24 @@ function promptSignIn(teamName){
        <button onclick="document.getElementById('adhocStatus').textContent=''"
          style="width:100%;margin-top:6px;padding:8px;border:none;border-radius:7px;background:transparent;
          color:#8ea3c9;font-size:12px;cursor:pointer">Cancel — I'll fix the name</button>
+     </div>`;
+}
+function promptSignInAdhoc(){
+  const st=document.getElementById('adhocStatus'); if(!st) return;
+  st.innerHTML =
+    `<div style="background:#0b1f3a;border:1px solid #1d4ed8;border-radius:9px;padding:12px;margin-top:6px;color:#e5edff;text-align:left">
+       <div style="font-weight:800;margin-bottom:4px">This game isn't on the schedule</div>
+       <div style="font-size:12px;line-height:1.5;color:#b9c8e8;margin-bottom:9px">
+         Scoring a scheduled varsity game? Pick it from today's game list instead.<br>
+         For a JV game, scrimmage or anything else, sign in and it's saved to your account —
+         private to you and off the public scoreboard and rankings.</div>
+       <button onclick="startSignIn()" style="width:100%;padding:10px;border:none;border-radius:7px;
+         background:#fff;color:#1a1a1a;font-weight:800;font-size:14px;cursor:pointer;
+         font-family:'Barlow Condensed',sans-serif;letter-spacing:.03em">
+         Sign in to score this game</button>
+       <button onclick="document.getElementById('adhocStatus').textContent=''"
+         style="width:100%;margin-top:6px;padding:8px;border:none;border-radius:7px;background:transparent;
+         color:#8ea3c9;font-size:12px;cursor:pointer">Cancel</button>
      </div>`;
 }
 function startSignIn(){

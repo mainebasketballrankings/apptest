@@ -1500,9 +1500,54 @@ async function suGenderChange(side){
   const name=document.getElementById(`su-${side}-name`).value.trim();
   const gender=document.getElementById(`su-${side}-gender`).value;
   if(!name)return;
+  // A scheduled game is one gender — flipping the toggle used to attach the
+  // other gender's rosters to this game's record.
+  const sched=G_game_id && SCHED_GAMES.find(x=>x.id===G_game_id);
+  if(sched && gender!==(/girl/i.test(sched.home.gender||'')?'girls':'boys')){ offerOtherGenderGame(sched, gender); return; }
   const tid=await fetchTeamIdByName(name,gender);
+  // Picked a different team after choosing a scheduled game: it's not that game any more.
+  if(sched && tid!==(side==='home'?sched.homeId:sched.awayId)){ G_game_id=null; suSelectedGameId=null; suRenderGamesList(); }
   if(side==='home')G_home_team_id=tid; else G_away_team_id=tid;
   if(tid) await fetchRosterIntoForm(tid,side);
+}
+
+async function offerOtherGenderGame(g, want){
+  const err=document.getElementById('su-error');
+  const cur=/girl/i.test(g.home.gender||'')?'girls':'boys';
+  document.getElementById('su-home-gender').value=cur;
+  document.getElementById('su-away-gender').value=cur;
+  if(want===cur) return;
+  const W=want==='girls'?'Girls':'Boys';
+  err.style.color='var(--dim)'; err.textContent=`Looking for the ${want} game…`;
+  const names=[g.home.name,g.away.name].map(n=>(n||'').toLowerCase());
+  let other=SCHED_GAMES.find(x=>x.id!==g.id && /girl/i.test(x.home.gender||'')===(want==='girls')
+    && names.includes(x.home.name.toLowerCase()) && names.includes(x.away.name.toLowerCase()));
+  if(!other && g.date){
+    try{
+      const rows=await sbFetch(`games?game_date=eq.${g.date}&sport_id=eq.${SP.sport_id}&owner_id=is.null`+
+        `&select=id,game_date,home_team_id,away_team_id,location,status,home_team:home_team_id(school_name,gender),away_team:away_team_id(school_name,gender)`);
+      const r=(rows||[]).find(x=>/girl/i.test(x.home_team?.gender||'')===(want==='girls')
+        && names.includes((x.home_team?.school_name||'').toLowerCase()) && names.includes((x.away_team?.school_name||'').toLowerCase()));
+      if(r){
+        other={id:r.id,homeId:r.home_team_id,awayId:r.away_team_id,status:r.status,venue:r.location||'',date:r.game_date||g.date,
+          home:{id:r.home_team_id,name:r.home_team.school_name,gender:r.home_team.gender},
+          away:{id:r.away_team_id,name:r.away_team.school_name,gender:r.away_team.gender}};
+        SCHED_GAMES.push(other);
+      }
+    }catch(e){}
+  }
+  if(other){
+    err.style.color='';
+    err.innerHTML=`<div style="background:#fff7ed;border:1px solid #fdba74;border-radius:9px;padding:12px;margin-top:6px;color:#7c2d12;text-align:left">
+      <div style="font-weight:800;margin-bottom:4px">This is the ${cur} game. Do you mean the ${want} game?</div>
+      <div style="font-size:12px;margin-bottom:9px">${W}: ${other.away.name} @ ${other.home.name}</div>
+      <button onclick="suSelectGame('${other.id}')" style="width:100%;padding:10px;border:none;border-radius:7px;background:#ee6730;color:#fff;font-weight:800;font-size:14px;cursor:pointer">Switch to the ${want} game</button>
+      <button onclick="document.getElementById('su-error').textContent=''" style="width:100%;margin-top:6px;padding:8px;border:none;border-radius:7px;background:transparent;color:#9a3412;font-size:12px;cursor:pointer">No — keep the ${cur} game</button>
+    </div>`;
+  } else {
+    err.style.color='var(--al)';
+    err.textContent=`This is the ${cur} game. There's no ${want} game between these teams on the schedule today — to score one anyway, use New Game.`;
+  }
 }
 
 // ══ START GAME ═══════════════════════════════════════════════
@@ -1567,7 +1612,10 @@ async function suKickOff(){
     // Google sign-in. If either side triggers that and nobody is signed in, we
     // stash the setup, send them to Google, and resume on return.
     const rosterJSON=side=>PL[side].map(p=>({num:p.num||'',first:p.first||'',last:p.last||'',starter:!!p.starter,gk:!!p.gk}));
-    let ownerGame=false;
+    // A game not picked from Today's Games (JV, scrimmage, a varsity game typed
+    // in by hand) is never public: it's saved under the scorer's account.
+    if(!G_game_id && !MBR.isSignedIn()){ promptSignInAdhoc(); return; }
+    let ownerGame=true;
     if(!G_home_team_id){
       const r=await MBR.resolveOrCreateTeamId(hName,SP.sport_id,document.getElementById('su-home-gender').value,rosterJSON('home'));
       if(r.needsAuth){ promptSignIn(hName); return; }
@@ -1586,13 +1634,9 @@ async function suKickOff(){
       try{ await MBR.saveTeamRoster(G_home_team_id, rosterJSON('home')); }catch(e){}
       try{ await MBR.saveTeamRoster(G_away_team_id, rosterJSON('away')); }catch(e){}
     }
-    if(!ownerGame && (MBR.isSignedIn())){
-      // A picked "My Team" sets the id before kickoff, so ownerGame may be false
-      // even though a side is owned. Detect it so the game itself is owned/hidden.
-      ownerGame = MY_TEAMS.some(t=>t.id===G_home_team_id||t.id===G_away_team_id);
-    }
     if(!G_game_id && G_home_team_id && G_away_team_id){
       const me = ownerGame ? await MBR.currentUser() : null;
+      if(!me){ promptSignInAdhoc(); return; }
       const iso = document.getElementById('su-date').value || new Date().toLocaleDateString('en-CA');
       G_game_id=await MBR.createGame({
         homeTeamId:G_home_team_id, awayTeamId:G_away_team_id,
@@ -3859,6 +3903,24 @@ function promptSignIn(teamName){
        <button onclick="document.getElementById('su-error').textContent=''"
          style="width:100%;margin-top:6px;padding:8px;border:none;border-radius:7px;background:transparent;
          color:#8ea3c9;font-size:12px;cursor:pointer">Cancel — I'll fix the name</button>
+     </div>`;
+}
+function promptSignInAdhoc(){
+  const err=document.getElementById('su-error'); if(!err) return;
+  err.innerHTML =
+    `<div style="background:#0b1f3a;border:1px solid #1d4ed8;border-radius:9px;padding:12px;margin-top:6px;color:#e5edff;text-align:left">
+       <div style="font-weight:800;margin-bottom:4px">This game isn't on the schedule</div>
+       <div style="font-size:12px;line-height:1.5;color:#b9c8e8;margin-bottom:9px">
+         Scoring a scheduled varsity game? Pick it from <b>Today's Games</b> instead.<br>
+         For a JV game, scrimmage or anything else, sign in and it's saved to your account —
+         private to you and off the public scoreboard and rankings.</div>
+       <button onclick="startSignIn()" style="width:100%;padding:10px;border:none;border-radius:7px;
+         background:#fff;color:#1a1a1a;font-weight:800;font-size:14px;cursor:pointer;
+         font-family:'Barlow Condensed',sans-serif;letter-spacing:.03em">
+         Sign in to score this game</button>
+       <button onclick="document.getElementById('su-error').textContent=''"
+         style="width:100%;margin-top:6px;padding:8px;border:none;border-radius:7px;background:transparent;
+         color:#8ea3c9;font-size:12px;cursor:pointer">Cancel</button>
      </div>`;
 }
 function startSignIn(){

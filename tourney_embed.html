@@ -626,6 +626,11 @@ async function loadData() {
           avg_seed:  computeAvgSeed(odds),
           avg_heals: odds.avg_heals || 0,
           max_heals: odds.max_heals || 0,
+          // Basketball: each simulated season also plays out its tournament.
+          // Chance of winning the quarterfinal / semifinal / regional final / Gold Ball.
+          tq: odds.w_quarters != null ? {
+            semis: odds.w_quarters * 100, final: odds.w_semis * 100,
+            regional: odds.w_regional * 100, gold: odds.w_gold_ball * 100 } : null,
           wl_dist:   snap.wl_distribution || null,
         };
       }
@@ -812,6 +817,10 @@ function renderTableRegular() {
     + `<div class="legend-item"><div class="legend-dot" style="background:#fff;border:1px solid #ddd"></div>`
     + `Projected out</div>`;
 
+  const showT = currentRegional.some(s => s.tq);
+  const tCell = (v, gold) => v == null || v < 0.05 ? `<td style="color:#ccc">—</td>`
+    : v < 0.1 ? `<td style="color:#bbb;font-size:10px">&lt;0.1%</td>`
+    : `<td style="font-weight:${v >= 20 || gold ? 700 : 400};color:${gold ? (v >= 20 ? 'var(--orange)' : v >= 5 ? 'var(--gray)' : '#aaa') : (v >= 20 ? 'var(--black)' : v >= 5 ? 'var(--gray)' : '#aaa')}">${v.toFixed(1)}%</td>`;
   let html = `<table>
     <thead><tr>
       <th class="left">#</th>
@@ -821,6 +830,7 @@ function renderTableRegular() {
       <th style="color:#15803d">Bye%</th>
       <th style="color:#1d4ed8">In%</th>
       <th style="color:#b91c1c">Out%</th>
+      ${showT ? `<th style="color:var(--orange);font-weight:800">Gold Ball</th>` : ''}
       ${seedCols.map(s => `<th>S${s}</th>`).join('')}
     </tr></thead><tbody>`;
 
@@ -852,6 +862,7 @@ function renderTableRegular() {
       <td style="color:#15803d;font-weight:600">${s.bye.toFixed(1)}%</td>
       <td style="color:#1d4ed8;font-weight:600">${s.playoff.toFixed(1)}%</td>
       <td style="color:#b91c1c">${s.out.toFixed(1)}%</td>
+      ${showT ? (s.tq ? tCell(s.tq.gold, true) : '<td></td>') : ''}
       ${s.seeds.slice(0, maxS).map((p, si) => {
         if (p < 0.05) return `<td class="seed-dim">—</td>`;
         const isHi = (p === maxPct && p >= 5);

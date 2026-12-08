@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta property="og:site_name" content="Maine Basketball Rankings" />
   <meta property="og:title" content="Gold Ball Odds — Maine Basketball Rankings" />
-  <meta property="og:description" content="Monte Carlo tournament odds for Maine high school spring sports." />
+  <meta property="og:description" content="Monte Carlo tournament odds for Maine high school sports." />
   <meta property="og:url" content="https://app.mainebasketballrankings.com/tourney.html" />
   <meta name="twitter:card" content="summary_large_image" />
 
@@ -199,7 +199,8 @@
   <p class="page-sub">10,000 Monte Carlo simulations · Click any team for W-L breakdown<span id="updatedAt"></span></p>
 
   <div class="sport-tabs" id="sportTabs">
-    <button class="sport-tab active" data-sport="soccer">Soccer</button>
+    <button class="sport-tab active" data-sport="basketball">Basketball</button>
+    <button class="sport-tab" data-sport="soccer">Soccer</button>
     <button class="sport-tab" data-sport="fieldhockey">Field Hockey</button>
     <button class="sport-tab" data-sport="football">Football</button>
     <button class="sport-tab" data-sport="volleyball">Volleyball</button>
@@ -248,6 +249,7 @@ const SB_URL = (window.MBREmbed ? MBREmbed.config.SUPABASE_URL : 'https://vtwupe
 const SB_KEY = (window.MBREmbed ? MBREmbed.config.SUPABASE_KEY : 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ0d3VwZW5xaWVlc29rdG9uYnpnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI0MTA0MzgsImV4cCI6MjA4Nzk4NjQzOH0.OqkqF7NXr5LBQsQ0sl6S2o-kzQqbtBlRCLFszRnUoHA');
 
 const SPORT_IDS = {
+  basketball:  'b31ab283-b28e-4ba8-9684-b1cf30cea219',
   soccer:      'ff80a695-0e78-4432-98f2-141b2b571e0e',
   fieldhockey: '1054869a-20d4-465f-8ca9-4bc4d2bafe1b',
   football:    'fa905ca5-f416-409b-81ac-777179ee5576',
@@ -259,19 +261,20 @@ const SPORT_IDS = {
 // null = this sport has both genders under one sport_id, so the gender tabs
 // have to be shown and the user's choice used instead.
 const SPORT_GENDER = {
-  soccer:null, fieldhockey:'Girls', football:'Boys', volleyball:'Girls',
+  basketball:null, soccer:null, fieldhockey:'Girls', football:'Boys', volleyball:'Girls',
   baseball:'Boys', softball:'Girls', lax:null,
 };
 // Sports whose season runs in the fall — these live under the NEXT calendar
 // year's season_year (the 26-27 season is season_year 2027), unlike spring
 // sports where 25-26 is 2026.
-const FALL_SPORTS = new Set(['soccer', 'fieldhockey', 'football', 'volleyball']);
+// Basketball is a winter sport but labelled the same way (26-27 = 2027).
+const FALL_SPORTS = new Set(['basketball', 'soccer', 'fieldhockey', 'football', 'volleyball']);
 const SEASONS = {
   fall:   [{ value: 2027, label: '26-27' }],
   spring: [{ value: 2026, label: '25-26' }],
 };
 
-let activeSport  = 'soccer';
+let activeSport  = 'basketball';
 let activeGender = 'Boys';
 let activeSeason = 2027;
 let activeRegion = null;
@@ -492,9 +495,28 @@ async function loadData() {
     .eq('sport_id', sportId)
     .eq('gender', gender)
     .eq('active', true)
+    .eq('is_hidden', false)
+    .is('owner_id', null)
     .limit(500);
   if (myVersion !== _loadVersion) return;
-  if (!teams.length) {
+  // Basketball keeps class/region in team_classifications (current cycle),
+  // not on the team row, so fill them in from there.
+  if (activeSport === 'basketball' && teams && teams.length) {
+    const { data: cyc } = await getSB().from('classification_cycles').select('id').eq('is_current', true).limit(1);
+    const { data: tcs } = await getSB()
+      .from('team_classifications')
+      .select('team_id,classes(name),regions(name)')
+      .eq('cycle_id', cyc?.[0]?.id)
+      .in('team_id', teams.map(t => t.id))
+      .limit(1000);
+    if (myVersion !== _loadVersion) return;
+    const byTeam = Object.fromEntries((tcs || []).map(r => [r.team_id, r]));
+    teams.forEach(t => {
+      const r = byTeam[t.id];
+      if (r) { t.team_class = r.classes?.name || t.team_class; t.team_region = r.regions?.name || t.team_region; }
+    });
+  }
+  if (!teams || !teams.length) {
     document.getElementById('tblWrap').innerHTML = '<div class="state-msg">No teams found.</div>';
     return;
   }
@@ -612,7 +634,7 @@ async function loadData() {
   if (!allSnaps.length) {
     if (myVersion !== _loadVersion) return;
     document.getElementById('tblWrap').innerHTML =
-      '<div class="state-msg">No simulation data found. Run simulate_spring.py --push first.</div>';
+      '<div class="state-msg">No simulation data yet for this sport.</div>';
     return;
   }
 

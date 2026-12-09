@@ -412,6 +412,10 @@ const SB_KEY = (window.MBREmbed ? MBREmbed.config.SUPABASE_KEY : 'eyJhbGciOiJIUz
 // nightly simulate_fall.py writes; a sport only shows up here once that row
 // exists, so a sport the nightly run doesn't cover yet simply has no tab.
 const SPORTS = {
+  // Basketball first: in winter it's the default tab. simulate_bball.py
+  // refreshes these two sim_config rows every run.
+  boys_basketball:  { label: 'Boys Basketball',  sport_id: 'b31ab283-b28e-4ba8-9684-b1cf30cea219', gender: 'Boys',  system: 'heal', rating: 'Heal points' },
+  girls_basketball: { label: 'Girls Basketball', sport_id: 'b31ab283-b28e-4ba8-9684-b1cf30cea219', gender: 'Girls', system: 'heal', rating: 'Heal points' },
   football:     { label: 'Football',     sport_id: 'fa905ca5-f416-409b-81ac-777179ee5576', gender: null,    system: 'crabtree', rating: 'Crabtree' },
   boys_soccer:  { label: 'Boys Soccer',  sport_id: 'ff80a695-0e78-4432-98f2-141b2b571e0e', gender: 'Boys',  system: 'heal',     rating: 'Heal points' },
   girls_soccer: { label: 'Girls Soccer', sport_id: 'ff80a695-0e78-4432-98f2-141b2b571e0e', gender: 'Girls', system: 'heal',     rating: 'Heal points' },
@@ -514,8 +518,8 @@ async function loadSport(key, shared) {
   if (!loaded[key]) {
     const g = SP.gender ? `&gender=eq.${SP.gender}` : '';
     const [teams, games] = await Promise.all([
-      sb(`teams?sport_id=eq.${SP.sport_id}${g}&active=eq.true&owner_id=is.null&select=id,school_name,team_class,team_region,logo_url`),
-      sb(`games?sport_id=eq.${SP.sport_id}&season_year=eq.${SEASON}&is_tournament=eq.false&owner_id=is.null&select=id,home_team_id,away_team_id,home_score,away_score,status,win_prob,game_date,updated_at&order=game_date.asc`),
+      sb(`teams?sport_id=eq.${SP.sport_id}${g}&active=eq.true&is_hidden=eq.false&owner_id=is.null&select=id,school_name,team_class,team_region,logo_url`),
+      sb(`games?sport_id=eq.${SP.sport_id}&season_year=eq.${SEASON}&is_tournament=eq.false&is_preseason=eq.false&owner_id=is.null&select=id,home_team_id,away_team_id,home_score,away_score,status,win_prob,game_date,updated_at&order=game_date.asc`),
     ]);
     loaded[key] = { teams, games };
   }

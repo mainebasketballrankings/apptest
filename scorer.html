@@ -175,6 +175,9 @@ body{
 }
 .hp .pcard{background:rgba(45,125,210,.1);border-color:rgba(45,125,210,.2);}
 .ap .pcard{background:rgba(192,57,43,.1);border-color:rgba(192,57,43,.2);}
+/* Team colors: cards follow the school's color when we know it (set in applyTeamColors). */
+.hp .pcard{background:color-mix(in srgb,var(--hl) 10%,transparent);border-color:color-mix(in srgb,var(--hl) 22%,transparent);}
+.ap .pcard{background:color-mix(in srgb,var(--al) 10%,transparent);border-color:color-mix(in srgb,var(--al) 22%,transparent);}
 .pcard.sel{border-color:var(--gold)!important;background:rgba(243,156,18,.18)!important;box-shadow:0 0 14px rgba(243,156,18,.35);}
 .pcard:active{transform:scale(.97);}
 
@@ -252,7 +255,7 @@ body{
 .sd-up.lit{transform:translateX(-50%) scale(1.25);}
 .sd-right{right:0;top:50%;transform:translateY(-50%);color:#a78bfa;}
 .sd-right.lit{transform:translateY(-50%) scale(1.25);}
-.sd-left{left:0;top:50%;transform:translateY(-50%);color:var(--al);}
+.sd-left{left:0;top:50%;transform:translateY(-50%);color:#dc2626;}
 .sd-left.lit{transform:translateY(-50%) scale(1.25);}
 .sd-down{bottom:0;left:50%;transform:translateX(-50%);color:var(--dim);}
 .sd-down.lit{transform:translateX(-50%) scale(1.25);}
@@ -321,9 +324,9 @@ body{
   display:flex;align-items:center;justify-content:center;
 }
 .sbtn:active{transform:scale(.93);background:var(--surface2);}
-.sbtn.rb{border-color:rgba(37,99,235,.4);color:var(--hl);}
+.sbtn.rb{border-color:rgba(37,99,235,.4);color:#2563eb;}
 .sbtn.sc{border-color:rgba(22,163,74,.5);color:var(--green);}
-.sbtn.ms{border-color:rgba(220,38,38,.4);color:var(--al);}
+.sbtn.ms{border-color:rgba(220,38,38,.4);color:#dc2626;}
 .sbtn.fo{border-color:rgba(217,119,6,.5);color:var(--gold);}
 .sbtn.ts{border-color:var(--border);color:var(--dim);}
 .sbtn.np{opacity:.25;pointer-events:none;}
@@ -376,6 +379,49 @@ body{
 .sub-name{font-weight:600;font-size:13px;}
 .sub-sm{font-size:10px;color:var(--dim);}
 .sub-cancel{margin-top:10px;width:100%;padding:9px;background:none;border:1px solid var(--border);border-radius:8px;color:var(--dim);font-family:'Barlow Condensed',sans-serif;font-size:14px;cursor:pointer;}
+
+/* ── SAME-COLOR GAMES: home wears white ──
+   When both schools' colors are too close to tell apart (red vs red), the home
+   cards are drawn as white jerseys trimmed in their color and the away cards as
+   solid jerseys, the way the teams actually look on the floor. */
+body.home-white .hp .pcard{background:#fff;border-color:var(--hl);}
+body.home-white .ap .pcard{background:var(--al);border-color:var(--al);}
+body.home-white .ap .pcard .pnum,
+body.home-white .ap .pcard .pname,
+body.home-white .ap .pcard .psv{color:#fff;}
+body.home-white .ap .pcard .psl{color:rgba(255,255,255,.75);}
+body.home-white .ap .pcard .fd{background:rgba(255,255,255,.35);}
+body.home-white .ap .pcard .fd.on{background:var(--gold);}
+body.home-white .hp .pcard.sel{background:#fff!important;}
+body.home-white .ap .pcard.sel{background:var(--al)!important;}
+body.home-white .pcard.sel{box-shadow:0 0 0 3px var(--gold),0 0 14px rgba(243,156,18,.45);}
+
+/* ── NEXT GAME (doubleheaders) ── */
+#next-game{display:none;position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:160;
+  background:#0f172a;color:#fff;border-radius:12px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.45);
+  width:min(440px,94vw);font-family:'Barlow',sans-serif;}
+#next-game.show{display:block;}
+#next-game .ng-k{font-family:'Barlow Condensed',sans-serif;font-size:11px;letter-spacing:.14em;color:#94a3b8;}
+#next-game .ng-t{font-weight:700;font-size:16px;margin:2px 0 10px;}
+#next-game .ng-b{display:flex;gap:8px;}
+#next-game button{flex:1;padding:10px;border-radius:8px;border:none;font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:15px;letter-spacing:.05em;cursor:pointer;}
+
+/* ── LOG EDIT SHEET ── */
+#ed-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:120;align-items:center;justify-content:center;}
+#ed-modal.show{display:flex;}
+.ed-box{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px;width:min(420px,94vw);max-height:88vh;overflow-y:auto;box-shadow:0 4px 20px rgba(0,0,0,.5);}
+.ed-title{font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:17px;}
+.ed-sub{font-size:12px;color:var(--dim);margin:2px 0 12px;}
+.ed-lbl{font-family:'Barlow Condensed',sans-serif;font-size:11px;letter-spacing:.1em;color:var(--dim);margin:10px 0 5px;text-transform:uppercase;}
+.ed-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:5px;}
+.ed-chip{border:1.5px solid var(--border);border-radius:8px;background:var(--surface);padding:8px 6px;cursor:pointer;
+  font-family:'Barlow',sans-serif;font-size:13px;text-align:left;color:var(--text);line-height:1.15;}
+.ed-chip b{font-family:'Barlow Condensed',sans-serif;font-size:17px;margin-right:4px;}
+.ed-chip.on{border-color:var(--gold);background:rgba(243,156,18,.15);}
+.ed-btns{display:flex;gap:8px;margin-top:14px;}
+.ed-btns button{flex:1;padding:11px;border-radius:9px;font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:15px;letter-spacing:.05em;cursor:pointer;}
+.ltxt.editable{cursor:pointer;}
+.ltxt.editable::after{content:' ✎';color:#8890b0;font-size:12px;}
 
 /* ── QUARTER-END MODAL ── */
 #qend-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.78);z-index:150;align-items:center;justify-content:center;}
@@ -562,6 +608,12 @@ body{
   border-radius:4px;background:#e8f0fe;color:#1a56db;
 }
 .su-game-badge.girls{background:#fde8e8;color:#c81e1e;}
+
+.su-gfilter{display:flex;gap:6px;margin-bottom:4px;}
+.su-gfilter button{flex:1;padding:7px 0;border:1.5px solid #e4e4ec;border-radius:8px;background:#fff;
+  font-family:'DM Sans',sans-serif;font-size:13px;font-weight:600;color:#888;cursor:pointer;}
+.su-gfilter button.on{background:#1a1a2e;border-color:#1a1a2e;color:#fff;}
+.su-game-row .su-game-badge{flex-shrink:0;font-size:11px;padding:3px 8px;}
 
 /* Error + CTA */
 #su-error{
@@ -900,6 +952,20 @@ body{
   </div>
 </div>
 
+<!-- LOG EDIT SHEET -->
+<div id="ed-modal">
+  <div class="ed-box">
+    <div class="ed-title">Edit Play</div>
+    <div class="ed-sub" id="ed-sub"></div>
+    <div id="ed-body"></div>
+    <div class="ed-btns">
+      <button onclick="edDelete()" style="flex:0 0 80px;background:none;border:1px solid rgba(192,57,43,.5);color:#c0392b">Delete</button>
+      <button onclick="edClose()" style="background:var(--surface2);border:1px solid var(--border);color:var(--dim)">Cancel</button>
+      <button onclick="edSave()" style="background:var(--green);border:none;color:#fff">Save</button>
+    </div>
+  </div>
+</div>
+
 </div><!-- /scorer-ui -->
 
 <!-- SETUP SCREEN -->
@@ -1083,6 +1149,14 @@ body{
 </div>
 
 <div id="flash"></div>
+<div id="next-game">
+  <div class="ng-k">DOUBLEHEADER · UP NEXT</div>
+  <div class="ng-t" id="ng-title"></div>
+  <div class="ng-b">
+    <button onclick="document.getElementById('next-game').classList.remove('show')" style="flex:0 0 90px;background:#334155;color:#cbd5e1">Not now</button>
+    <button id="ng-go" style="background:#16a34a;color:#fff">Score it &rarr;</button>
+  </div>
+</div>
 
 <script>
 // ══ DATA ══════════════════════════════════════
@@ -1295,6 +1369,7 @@ function sbPushEvent(e){
           ? { tol:{ full:GAME[e.side].tof, half:GAME[e.side].to3 } } : {})  // timeouts remaining
     })
   };
+  if(e.key!=='clock'){ try{ e.nb = JSON.parse(row.notes); }catch(_){} }   // kept for log edits
   sbInsert('game_events', row);
   if(e.pts>0) patchLiveScore();
 }
@@ -1488,6 +1563,7 @@ function restoreGame(){
   rebuildDotsFromEvents();
   setChartSide(chartSide||'home');
   renderFeed(); renderLog(); updRun();
+  applyTeamColors();
 }
 function discardSave(){ localStorage.removeItem('mbr_bb_game'); const b=document.getElementById('restoreBanner'); if(b) b.remove(); }
 
@@ -2299,6 +2375,186 @@ function delEvt(id){
 }
 function findP(pid,side){return PL[side]?.find(p=>p.id===pid);}
 
+// ══ LOG EDITS ═════════════════════════════════
+// Tap a play in the log to fix it: wrong player, made vs missed, 2 vs 3, or the
+// wrong stat button. Everything downstream (player lines, the score, running
+// scores on later plays, team fouls, the shot chart) is rebuilt from the event
+// list, and the change goes up to game_events so live, the scoreboard and the
+// report all agree. Edits made after End Game also refresh the final stat lines.
+const ED_GROUPS = {
+  shot: ['2pt_made','2pt_miss','3pt_made','3pt_miss'],
+  pb:   ['putback_made','putback_miss'],
+  ft:   ['ft_made','ft_miss'],
+  stat: ['o_reb','d_reb','assist','steal','block','turnover','deflection','charge_taken'],
+  foul: ['foul_personal','foul_offensive','foul_technical','foul_flagrant','foul_intentional'],
+};
+const ED_NEEDS_PLAYER = { shot:true, pb:true, ft:true };
+function edGroup(k){ return Object.keys(ED_GROUPS).find(g=>ED_GROUPS[g].includes(k)) || null; }
+let ED = null;   // {id, side, key, pid}
+
+function openEdit(id){
+  const e=evts.find(x=>x.id===id); if(!e) return;
+  const grp=edGroup(e.key); if(!grp) return;
+  ED={id, side:e.side, key:e.key, pid:e.pid||null, grp};
+  document.getElementById('ed-sub').textContent =
+    `${GAME[e.side].name} · ${PERIOD_LBL(e.period)} ${fmt(e.clk)} · now: ${evtPlayerName(e)||'Team'} — ${getLabel(e.key,e.side)}`;
+  edRender();
+  document.getElementById('ed-modal').classList.add('show');
+}
+function edRender(){
+  const body=document.getElementById('ed-body');
+  const players=PL[ED.side].slice().sort((a,b)=>(parseInt(a.num)||0)-(parseInt(b.num)||0));
+  const pChips=players.map(p=>`<button class="ed-chip${ED.pid===p.id?' on':''}" onclick="ED.pid='${p.id}';edRender()"><b>${p.num}</b>${pName(p)}</button>`).join('')
+    + (ED_NEEDS_PLAYER[ED.grp] ? '' : `<button class="ed-chip${!ED.pid?' on':''}" onclick="ED.pid=null;edRender()"><b>—</b>Team</button>`);
+  const kChips=ED_GROUPS[ED.grp].map(k=>`<button class="ed-chip${ED.key===k?' on':''}" onclick="ED.key='${k}';edRender()">${getLabel(k,ED.side)}</button>`).join('');
+  body.innerHTML = `<div class="ed-lbl">Play</div><div class="ed-grid">${kChips}</div>
+                    <div class="ed-lbl">Player</div><div class="ed-grid">${pChips}</div>`;
+}
+function edClose(){ document.getElementById('ed-modal').classList.remove('show'); ED=null; }
+function edDelete(){
+  if(!ED) return;
+  const id=ED.id; edClose();
+  delEvt(id);
+  // Later plays carry the running score; a deleted basket changes it.
+  pushEventEdits(null, recomputeFromEvents());
+  flash('Play deleted','cfl');
+}
+function edSave(){
+  if(!ED) return;
+  const e=evts.find(x=>x.id===ED.id); if(!e){ edClose(); return; }
+  const p = ED.pid ? findP(ED.pid, ED.side) : null;
+  if(ED_NEEDS_PLAYER[ED.grp] && !p){ flash('Pick a player','mfl'); return; }
+  if(e.key===ED.key && (e.pid||null)===(ED.pid||null)){ edClose(); return; }
+  const oldKey=e.key;
+  e.key=ED.key; e.pts=getPts(ED.key);
+  if(ED.grp==='shot') e.three = ED.key.startsWith('3pt');
+  e.pid=p?p.id:undefined; e.pnum=p?p.num:undefined; e.plast=p?p.last:undefined; e.pfi=p?p.fi:undefined; e.pfirst=p?p.first:undefined;
+  // Shot chart: redraw this one dot in its new color.
+  if(e.pt && oldKey!==e.key){
+    const d=dots.find(x=>x.eid===e.id);
+    if(d){ document.getElementById(d.id)?.remove(); dots=dots.filter(x=>x!==d);
+      const made=['2pt_made','3pt_made','putback_made'].includes(e.key);
+      addDot(e.pt, made, !!e.three, e.key.startsWith('putback'), e.side);
+      const nd=dots.find(x=>x.pend); if(nd){ nd.eid=e.id; delete nd.pend; } }
+  }
+  const scoreMoved = recomputeFromEvents();
+  edClose();
+  pushEventEdits(e, scoreMoved);
+  flash(`Fixed: ${evtPlayerName(e)||'Team'} — ${getLabel(e.key,e.side)}`,'made');
+}
+
+// Rebuild every derived number from the event list. Returns the events whose
+// running score changed (their stored score has to be rewritten too).
+function recomputeFromEvents(){
+  ['home','away'].forEach(s=>{
+    PL[s].forEach(p=>{ p.pts=0; p.reb=0; p.ast=0; p.fouls=0; });
+    GAME[s].score=0; GAME[s].fouls=0;
+    GAME.qFouls[s]=GAME.qFouls[s].map(()=>0);
+  });
+  GAME.maxLead={home:0,away:0}; GAME.leadChanges=0;
+  let lead=null; const moved=[];
+  [...evts].reverse().forEach(e=>{                       // oldest first
+    const p=e.pid?findP(e.pid,e.side):null;
+    if(e.pts>0){ GAME[e.side].score+=e.pts; if(p) p.pts+=e.pts; }
+    if(p && ['o_reb','d_reb','putback_made','putback_miss'].includes(e.key)) p.reb++;
+    if(p && e.key==='assist') p.ast++;
+    if(e.key && e.key.startsWith('foul_')){
+      if(p) p.fouls++;
+      GAME[e.side].fouls++;
+      const qi=(e.period||1)-1; if(qi<GAME.qFouls[e.side].length) GAME.qFouls[e.side][qi]++;
+    }
+    const h=GAME.home.score, a=GAME.away.score;
+    if(e.hScore!==h || e.aScore!==a){ e.hScore=h; e.aScore=a; moved.push(e); }
+    GAME.maxLead.home=Math.max(GAME.maxLead.home,h-a); GAME.maxLead.away=Math.max(GAME.maxLead.away,a-h);
+    const now=h>a?'home':a>h?'away':null;
+    if(now && lead && now!==lead) GAME.leadChanges++;
+    if(now) lead=now;
+  });
+  GAME.lastLeadSide=lead;
+  document.getElementById('home-score').textContent=GAME.home.score;
+  document.getElementById('away-score').textContent=GAME.away.score;
+  updFoulsDisplay('home'); updFoulsDisplay('away');
+  renderPl(); renderFeed(); renderLog(); updRun();
+  scheduleSave();
+  return moved;
+}
+
+// ── Sending edits up ──
+const ED_QUEUE_KEY='mbr_bb_edit_queue';
+function edNotes(e){
+  const nb = Object.assign({}, e.nb || {
+    side:e.side, clock:fmt(e.clk), period:PERIOD_LBL(e.period),
+    shorts:{home:GAME.home.short||'', away:GAME.away.short||''}, clk_secs:e.clk, clk_run:false, clk_up:false });
+  nb.label=getLabel(e.key,e.side); nb.three=!!e.three;
+  nb.score={home:e.hScore, away:e.aScore};
+  nb.ln=playerLine(e.pid);
+  e.nb=nb;
+  return JSON.stringify(nb);
+}
+function edRow(e, full){
+  const r={ id:e.sbid, notes:edNotes(e) };
+  if(full){
+    r.event_type=e.key; r.runs=e.pts||0;
+    r.player_name = e.plast ? ((e.pfirst&&e.pfirst.length>1?e.pfirst:(e.pfi?e.pfi+'.':''))+' '+e.plast).trim() : null;
+    r.player_num  = (e.pnum!=null && e.pnum!=='') ? (parseInt(e.pnum)||null) : null;
+  }
+  return r;
+}
+function pushEventEdits(e, moved){
+  if(!G_game_id || G_test_mode) return;
+  const rows=[];
+  if(e && e.sbid) rows.push(edRow(e,true));
+  (moved||[]).forEach(m=>{ if(m.sbid && m!==e) rows.push(edRow(m,false)); });
+  // Plays still waiting in the offline queue get fixed in place.
+  try{
+    const q=queueLoad(); const byId=new Map(rows.map(r=>[r.id,r])); let hit=false;
+    q.forEach(it=>{ const r=it.row&&byId.get(it.row.id); if(r){ Object.assign(it.row, r); hit=true; } });
+    if(hit) queueSave(q);
+  }catch(_){}
+  sendEdits(rows);
+  if(!_gameFinalized) patchLiveScore();
+  else afterFinalEdit();
+}
+async function sendEdits(rows){
+  let pending=[]; try{ pending=JSON.parse(localStorage.getItem(ED_QUEUE_KEY)||'[]'); }catch(_){}
+  // newest version of each row wins
+  const m=new Map(pending.map(r=>[r.id,r])); (rows||[]).forEach(r=>m.set(r.id, Object.assign(m.get(r.id)||{}, r)));
+  const all=[...m.values()];
+  if(!all.length) return;
+  try{
+    const r=await fetch(`${SB_URL}/rest/v1/rpc/mbr_edit_game_events`,{ method:'POST',
+      headers:{apikey:SB_KEY,Authorization:`Bearer ${SB_KEY}`,'Content-Type':'application/json'},
+      body:JSON.stringify({p_edits:all}) });
+    if(!r.ok) throw new Error(r.status+' '+await r.text());
+    localStorage.removeItem(ED_QUEUE_KEY);
+  }catch(err){
+    console.warn('edit sync failed, will retry', err);
+    try{ localStorage.setItem(ED_QUEUE_KEY, JSON.stringify(all)); }catch(_){}
+  }
+}
+window.addEventListener('online', ()=>sendEdits([]));
+setInterval(()=>{ if(navigator.onLine && localStorage.getItem(ED_QUEUE_KEY)) sendEdits([]); }, 30000);
+
+// After End Game the final score, stat lines (top performer) and report were
+// already written — redo them so the fix shows everywhere.
+let _afterFinalTmr=null;
+function afterFinalEdit(){
+  if(!G_game_id || G_test_mode) return;
+  clearTimeout(_afterFinalTmr);
+  _afterFinalTmr=setTimeout(async ()=>{
+    try{
+      await sbPatch('games','id=eq.'+G_game_id,{ home_score:GAME.home.score, away_score:GAME.away.score,
+        home_score_live:GAME.home.score, away_score_live:GAME.away.score });
+      await fetch(`${SB_URL}/rest/v1/game_events?game_id=eq.${G_game_id}&event_type=eq.player_final_stats`,
+        { method:'DELETE', headers:{apikey:SB_KEY,Authorization:`Bearer ${SB_KEY}`,Prefer:'return=minimal'} });
+      pushFinalStats();
+      await autoUploadGameReport();
+      flash('Final stats updated','made');
+    }catch(e){ console.warn('post-final edit', e); }
+  }, 1500);
+}
+
+
 function evtPlayerName(e){
   if(e.pnum==null) return null;
   // pfirst is full first name if entered as "First Last"; pfi is just initial
@@ -2336,8 +2592,9 @@ function renderLog(){
     const txt=document.createElement('div');txt.className='ltxt';
     const pn=evtPlayerName(e);
     txt.textContent=pn?`${pn} — ${getLabel(e.key,e.side)}`:getLabel(e.key,e.side);
+    if(edGroup(e.key)){ txt.classList.add('editable'); txt.addEventListener('click',()=>openEdit(e.id)); }
     const clk=document.createElement('div');clk.className='lclk';
-    clk.textContent=`Q${e.period} ${fmt(e.clk)}`;
+    clk.textContent=`${PERIOD_LBL(e.period)} ${fmt(e.clk)}`;
     const del=document.createElement('button');del.className='ldel';del.textContent='✕';
     del.addEventListener('click',()=>delEvt(e.id));
     row.appendChild(dot);row.appendChild(txt);row.appendChild(clk);row.appendChild(del);
@@ -2500,22 +2757,44 @@ function suSetMode(mode) {
 }
 
 // Renders whatever is currently in SCHED_GAMES (populated by loadTodaysGames).
+// Each row says Boys or Girls, and a remembered filter narrows the list —
+// on a busy night the same two schools play twice and "Away @ Home" alone
+// doesn't tell you which game you're picking.
+const GFILTER_KEY='mbr_bb_gender_filter';
+let suGenderFilter='all';
+try{ suGenderFilter=localStorage.getItem(GFILTER_KEY)||'all'; }catch(e){}
+function suSetGenderFilter(v){
+  suGenderFilter=v;
+  try{ localStorage.setItem(GFILTER_KEY,v); }catch(e){}
+  suRenderGamesList();
+}
+const isGirlsGame = g => /girl/i.test(g.home.gender||'');
 function suRenderGamesList() {
   const cont = document.getElementById('su-games-list');
   if (!SCHED_GAMES.length) {
     cont.innerHTML = '<div style="color:#aaa;font-size:13px;text-align:center;padding:20px 0;">No scheduled basketball games found for today.<br>Use <strong>New Game</strong> to create one.</div>';
     return;
   }
-  cont.innerHTML = SCHED_GAMES.map(g => {
+  const nB = SCHED_GAMES.filter(g=>!isGirlsGame(g)).length, nG = SCHED_GAMES.length - nB;
+  const chip = (v,lbl) => `<button class="${suGenderFilter===v?'on':''}" onclick="suSetGenderFilter('${v}')">${lbl}</button>`;
+  const filt = `<div class="su-gfilter">${chip('all',`All (${SCHED_GAMES.length})`)}${chip('boys',`Boys (${nB})`)}${chip('girls',`Girls (${nG})`)}</div>`;
+  // Keep the picked game visible even if the filter would hide it.
+  const shown = SCHED_GAMES
+    .filter(g => suGenderFilter==='all' || g.id===suSelectedGameId || (suGenderFilter==='girls') === isGirlsGame(g))
+    .slice().sort((a,b)=> (isGirlsGame(a)-isGirlsGame(b)) || a.home.name.localeCompare(b.home.name));
+  const rows = shown.map(g => {
     const live = g.status==='active' ? ' · 🔴 LIVE' : (g.status==='final' ? ' · FINAL' : '');
+    const girls = isGirlsGame(g);
     return `
     <div class="su-game-row${suSelectedGameId===g.id?' selected':''}" onclick="suSelectGame('${g.id}')">
+      <span class="su-game-badge${girls?' girls':''}">${girls?'GIRLS':'BOYS'}</span>
       <div style="flex:1">
         <div class="su-game-teams">${g.away.name} @ ${g.home.name}</div>
-        <div class="su-game-meta">${g.date || ''}${g.venue?' · '+g.venue:''}${live}</div>
+        <div class="su-game-meta">${girls?'Girls':'Boys'} varsity${g.venue?' · '+g.venue:''}${live}</div>
       </div>
     </div>
   `;}).join('');
+  cont.innerHTML = filt + (rows || `<div style="color:#aaa;font-size:13px;text-align:center;padding:16px 0;">No ${suGenderFilter} games today.</div>`);
 }
 
 // Fetch today's scheduled basketball games from Supabase.
@@ -2857,6 +3136,66 @@ function autoShort(name){
   const w=name.trim().split(/\s+/);
   return (w.length===1 ? w[0].slice(0,6) : w.map(x=>x[0]).join('').slice(0,6)).toUpperCase();
 }
+
+// ══ TEAM COLORS ═══════════════════════════════
+// Home/away used to be hard-wired blue/red, so Camden (red) at home got blue
+// cards and visiting Hampden (purple) got red. Teams in the schools table now
+// use their own color. Rules:
+//   · the color has to read on the white panels, so very light colors (white,
+//     gold, yellow) fall back to the school's other color, or get darkened;
+//   · if the two teams' colors are too close to tell apart (red vs red), the
+//     home team wears white: white cards trimmed in its color, away solid;
+//   · teams we have no colors for keep the old blue (home) / red (away).
+const DEF_COL = { home:'#2563eb', away:'#dc2626' };
+function hexRgb(h){ const m=/^#?([0-9a-f]{6})$/i.exec(String(h||'').trim()); if(!m) return null;
+  const n=parseInt(m[1],16); return [n>>16&255, n>>8&255, n&255]; }
+function rgbHex(c){ return '#'+c.map(v=>Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,'0')).join(''); }
+function lum(c){ const f=v=>{v/=255; return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4);}; return .2126*f(c[0])+.7152*f(c[1])+.0722*f(c[2]); }
+function colDist(a,b){ return Math.sqrt(a.reduce((t,v,i)=>t+(v-b[i])**2,0)); }
+// A usable on-white version of a hex color, or null if there's nothing there.
+function readable(h, allowDarken){
+  const c=hexRgb(h); if(!c) return null;
+  if(lum(c)<=0.36) return rgbHex(c);
+  if(!allowDarken) return null;
+  if(Math.max(...c)-Math.min(...c) < 40) return null;     // white / light gray: no hue to keep
+  let d=c.slice(); for(let i=0;i<12 && lum(d)>0.36;i++) d=d.map(v=>v*0.85);
+  return rgbHex(d);
+}
+function pickTeamColor(row){
+  if(!row) return [];
+  // The school's main color first (darkened if it's a light gold or yellow),
+  // then its other colors as fallbacks for a clash.
+  const opts=[], push=r=>{ if(r&&!opts.includes(r)) opts.push(r); };
+  push(readable(row.display_color,true));
+  [row.away_color,row.home_color,row.alt_color,row.third_color].forEach(h=>push(readable(h,false)));
+  push(readable(row.alt_color,true));
+  return opts;   // best first
+}
+function setTeamColorVars(){
+  const c=GAME.colors||DEF_COL;
+  document.documentElement.style.setProperty('--hl', c.home||DEF_COL.home);
+  document.documentElement.style.setProperty('--al', c.away||DEF_COL.away);
+  document.body.classList.toggle('home-white', !!c.homeWhite);
+}
+async function applyTeamColors(){
+  setTeamColorVars();                                  // saved colors (restore) or defaults
+  try{
+    const names=[GAME.home.name,GAME.away.name].map(n=>`"${String(n||'').replace(/"/g,'')}"`).join(',');
+    const rows=await sbFetch(`schools?school_name=in.(${encodeURIComponent(names)})&select=school_name,display_color,alt_color,home_color,away_color,third_color`);
+    const find=n=>(rows||[]).find(r=>(r.school_name||'').toLowerCase()===String(n||'').trim().toLowerCase());
+    const hOpts=pickTeamColor(find(GAME.home.name)), aOpts=pickTeamColor(find(GAME.away.name));
+    const home=hOpts[0]||DEF_COL.home;
+    let away=aOpts[0]||DEF_COL.away, homeWhite=false;
+    if(colDist(hexRgb(away),hexRgb(home))<110){
+      if(hOpts.length && aOpts.length) homeWhite=true;     // both real schools: home wears white
+      else away=[DEF_COL.away,DEF_COL.home,'#111827'].find(x=>colDist(hexRgb(x),hexRgb(home))>=110);
+    }
+    GAME.colors={home, away, homeWhite};
+    setTeamColorVars();
+    scheduleSave();
+  }catch(e){ console.warn('team colors', e); }
+}
+
 function enterScorer(){
   // Lock the format in as we tip off. A restored game keeps whatever clock it
   // was saved with; only a fresh 1st period gets the format's opening time.
@@ -2873,6 +3212,7 @@ function enterScorer(){
   updFoulsDisplay('home'); updFoulsDisplay('away');
   renderFeed(); renderLog();
   setChartSide('home');
+  applyTeamColors();
   scheduleSave();
 }
 // For a real DB game: clean prior events, flag active, push roster snapshots.
@@ -3365,6 +3705,31 @@ function leaveToHome(){
 }
 
 // Ending before regulation is over needs a confirm; at the end it doesn't.
+// Doubleheaders: once a game is final, look for the other game between the same
+// two schools today (girls after boys, or boys after girls) that hasn't been
+// played, and offer to start it. It opens fresh, rosters loaded from the
+// database, same as picking it from Today's Games.
+async function offerNextGame(){
+  try{
+    if(!G_game_id || G_test_mode) return;
+    const cur = await sbFetch(`games?id=eq.${G_game_id}&select=game_date,home_team:home_team_id(school_name,gender),away_team:away_team_id(school_name)`);
+    const c = cur && cur[0]; if(!c || !c.game_date) return;
+    const names = [c.home_team?.school_name, c.away_team?.school_name].map(n=>String(n||'').toLowerCase());
+    const girlsNow = /girl/i.test(c.home_team?.gender||'');
+    const rows = await sbFetch(`games?game_date=eq.${c.game_date}&sport_id=eq.${BASKETBALL_SPORT_ID}&owner_id=is.null&id=neq.${G_game_id}` +
+      `&select=id,status,home_team:home_team_id(school_name,gender),away_team:away_team_id(school_name)`);
+    const next = (rows||[]).find(r => r.status!=='final'
+      && /girl/i.test(r.home_team?.gender||'') !== girlsNow
+      && names.includes(String(r.home_team?.school_name||'').toLowerCase())
+      && names.includes(String(r.away_team?.school_name||'').toLowerCase()));
+    if(!next) return;
+    document.getElementById('ng-title').textContent =
+      `${girlsNow?'Boys':'Girls'}: ${next.away_team.school_name} @ ${next.home_team.school_name}`;
+    document.getElementById('ng-go').onclick = () => { location.href = 'scorer.html?game_id=' + next.id; };
+    document.getElementById('next-game').classList.add('show');
+  }catch(e){ console.warn('next game', e); }
+}
+
 function confirmEndGame(){
   if(GAME.period < FMT.periods){
     const msg = `End the game now, during ${PERIOD_LBL(GAME.period)}?\n\n`
@@ -3383,7 +3748,7 @@ async function endGame(){
   flash('Building report\u2026','made');
   generatePDF()
     .catch(e=>console.warn("pdf",e))
-    .finally(()=>{ try{ generateCSV(); }catch(e){ console.warn('csv',e); } });
+    .finally(()=>{ generateCSV().catch(e=>console.warn('csv',e)); });
   scheduleSave();
 
   if(G_game_id && !G_test_mode && !_gameFinalized){
@@ -3395,26 +3760,31 @@ async function endGame(){
       home_score_live:GAME.home.score, away_score_live:GAME.away.score,
       game_clock:'Final'
     }).catch(e=>console.warn('final patch failed', e));
-    // per-player final stat lines (schema-free JSON events, like football/baseball)
-    ['home','away'].forEach(side=>{
-      boxStats(side).forEach(s=>{
-        sbInsert('game_events', {
-          id:(crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)),
-          game_id:G_game_id, team_id: side==='home'?G_home_team_id:G_away_team_id,
-          event_type:'player_final_stats', period:GAME.period, clock_seconds:0, runs:s.pts||0,
-          inning:GAME.period, half:'top', outs:0, balls:0, strikes:0, bases:null, rbi:0,
-          player_name:s.name||null, player_num:(s.num!=null?parseInt(s.num)||null:null),
-          notes:JSON.stringify(s)
-        });
-      });
-    });
+    pushFinalStats();
     await autoUploadGameReport();
     await emailGameReport();
     flash('Final saved · report emailed','made');
     localStorage.removeItem('mbr_bb_game');
+    offerNextGame();
   } else if(G_test_mode){
     flash('Test game ended — nothing saved','');
   }
+}
+
+// Per-player final stat lines (schema-free JSON events, like football/baseball).
+function pushFinalStats(){
+  ['home','away'].forEach(side=>{
+    boxStats(side).forEach(s=>{
+      sbInsert('game_events', {
+        id:(crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)),
+        game_id:G_game_id, team_id: side==='home'?G_home_team_id:G_away_team_id,
+        event_type:'player_final_stats', period:GAME.period, clock_seconds:0, runs:s.pts||0,
+        inning:GAME.period, half:'top', outs:0, balls:0, strikes:0, bases:null, rbi:0,
+        player_name:s.name||null, player_num:(s.num!=null?parseInt(s.num)||null:null),
+        notes:JSON.stringify(s)
+      });
+    });
+  });
 }
 
 // ── Helpers ──────────────────────────────────────────────────
@@ -3554,8 +3924,63 @@ function quarterBreakdown(side){
   return rows;
 }
 
+// ── Season averages for the CSV ──────────────────────────────
+// Same sources and rules as the team page's Regular Season Stats table, so the
+// numbers match: box score imports first, live-scored player_final_stats for
+// games with no import; finals only; no tournament, preseason or summer games.
+// Tonight's line is added on top when tonight is a regular-season game.
+async function seasonAverages(side){
+  const tid = side==='home' ? G_home_team_id : G_away_team_id;
+  if(!tid) return null;
+  const sport = BASKETBALL_SPORT_ID;
+  const [games, players, cur] = await Promise.all([
+    sbFetch(`games?or=(home_team_id.eq.${tid},away_team_id.eq.${tid})&sport_id=eq.${sport}&season_year=eq.${curSeason()}&status=eq.final&select=id,is_tournament,is_preseason,is_summer&limit=200`),
+    sbFetch(`players?team_id=eq.${tid}&sport_id=eq.${sport}&season_year=eq.${curSeason()}&select=id,name,number&limit=200`),
+    G_game_id ? sbFetch(`games?id=eq.${G_game_id}&select=is_tournament,is_preseason,is_summer`) : Promise.resolve([]),
+  ]);
+  const ids=(games||[]).filter(g=>!g.is_tournament&&!g.is_preseason&&!g.is_summer&&g.id!==G_game_id).map(g=>g.id);
+  const pl=players||[];
+  const norm=x=>String(x||'').toLowerCase().replace(/[^a-z]/g,'');
+  const KEYS=['pts','fgm','fga','tpm','tpa','ftm','fta','reb','ast','stl','blk','to'];
+  const rows=new Map();
+  const rowFor=(key,num,name)=>{ if(!rows.has(key)) rows.set(key,Object.assign({num,name,gp:0},Object.fromEntries(KEYS.map(k=>[k,0])))); return rows.get(key); };
+  const add=(r,d)=>{ r.gp++; KEYS.forEach(k=>{ r[k]+=+d[k]||0; }); };
+  const match=(name,num)=>{
+    let p=pl.find(x=>norm(x.name)===norm(name));
+    if(!p && num!=null && num!==''){ const h=pl.filter(x=>String(x.number||'').split('/')[0].trim()===String(num)); if(h.length===1) p=h[0]; }
+    return p;
+  };
+  if(ids.length){
+    const list=ids.join(',');
+    const [imps, fin] = await Promise.all([
+      pl.length ? sbFetch(`game_stat_imports?stat_type=eq.basketball&game_id=in.(${list})&player_id=in.(${pl.map(p=>p.id).join(',')})&select=game_id,player_id,stats&limit=5000`) : [],
+      sbFetch(`game_events?team_id=eq.${tid}&event_type=eq.player_final_stats&game_id=in.(${list})&select=game_id,notes,created_at&order=created_at.desc&limit=3000`),
+    ]);
+    const byId=new Map(pl.map(p=>[p.id,p])), imported=new Set(), seen=new Set();
+    (imps||[]).forEach(i=>{ const p=byId.get(i.player_id); if(!p) return;
+      let d=i.stats; try{ if(typeof d==='string') d=JSON.parse(d); }catch(_){ return; }
+      imported.add(i.game_id); add(rowFor(p.id,p.number,p.name), d||{}); });
+    (fin||[]).forEach(ev=>{ if(imported.has(ev.game_id)) return;
+      let d; try{ d=JSON.parse(ev.notes||'{}'); }catch(_){ return; }
+      if(!d.name || d.entered===false) return;
+      const k=ev.game_id+'|'+norm(d.name); if(seen.has(k)) return; seen.add(k);
+      const p=match(d.name,d.num);
+      add(rowFor(p?p.id:'n:'+norm(d.name), p?p.number:d.num, p?p.name:d.name), d); });
+  }
+  const c=cur&&cur[0];
+  const regular = !c || (!c.is_tournament && !c.is_preseason && !c.is_summer);
+  if(regular){
+    boxStats(side).forEach(b=>{
+      if(!b.entered) return;
+      const p=match(b.name,b.num);
+      add(rowFor(p?p.id:'n:'+norm(b.name), p?p.number:b.num, p?p.name:b.name), b);
+    });
+  }
+  return { includesTonight: regular, rows:[...rows.values()].sort((a,b)=>(b.pts/b.gp)-(a.pts/a.gp)) };
+}
+
 // ── CSV ───────────────────────────────────────────────────────
-function generateCSV(){
+async function generateCSV(){
   if(window.MBRPro && MBRPro.reportBlocked(G_game_id)) return;   // same answer the PDF just got
   const qs=qtrScores();
   const rows=[];
@@ -3594,6 +4019,19 @@ function generateCSV(){
         tot.ftm,tot.fta,pct(tot.ftm,tot.fta),tot.oreb,tot.dreb,tot.reb,tot.ast,tot.stl,tot.blk,tot.to,tot.fls,'—','—',tsTot);
     row('');
   });
+
+  // Season averages (from the database; skipped quietly if offline)
+  for(const side of ['home','away']){
+    let sa=null;
+    try{ sa=await seasonAverages(side); }catch(e){ console.warn('season avgs',e); }
+    if(!sa || !sa.rows.length) continue;
+    hdr(`SEASON AVERAGES — ${GAME[side].name.toUpperCase()} (regular season, ${sa.includesTonight?'including this game':'before this game'})`);
+    row('#','Player','GP','PTS','PPG','RPG','APG','SPG','BPG','TPG','FG%','3P%','FT%');
+    const pg=(v,n)=>n?(v/n).toFixed(1):'—', pc=(m,a)=>a?(100*m/a).toFixed(1)+'%':'—';
+    sa.rows.forEach(r=>row(r.num??'',r.name,r.gp,r.pts,pg(r.pts,r.gp),pg(r.reb,r.gp),pg(r.ast,r.gp),pg(r.stl,r.gp),pg(r.blk,r.gp),pg(r.to,r.gp),
+      pc(r.fgm,r.fga),pc(r.tpm,r.tpa),pc(r.ftm,r.fta)));
+    row('');
+  }
 
   // Event log
   hdr('EVENT LOG');

@@ -469,53 +469,53 @@
 
     const sportId = SPORT_IDS[activeSport];
 
-    // Step 1: get team IDs for this sport (server-side filter — avoids row-limit cross-sport collision)
-    const { data: teamIdData } = await sb
+    // Step 1: this sport's teams, with the fields the table needs. Loaded here
+    // rather than embedded in the snapshot query, so the snapshot query can read
+    // the small rankings_latest view (one row per team) instead of the full
+    // snapshot history.
+    const TEAM_SELECT = `id, school_name, gender, logo_url, sport_id, team_class, is_hidden,
+      team_classifications ( classes ( name ), regions ( name, abbreviation ) )`;
+    const { data: teamData } = await sb
       .from('teams')
-      .select('id')
-      .eq('sport_id', sportId);
+      .select(TEAM_SELECT)
+      .eq('sport_id', sportId)
+      .limit(5000);
 
     if (myVersion !== _loadVersion) return; // superseded by a newer loadRankings call
 
-    const sportTeamIds = (teamIdData || []).map(t => t.id);
+    const teamById = Object.fromEntries((teamData || []).map(t => [t.id, t]));
+    const sportTeamIds = Object.keys(teamById);
     if (!sportTeamIds.length) {
       document.getElementById('tableWrap').innerHTML =
         '<div class="empty"><h3>No rankings data yet</h3><p>Push a snapshot from Excel to see rankings.</p></div>';
       return;
     }
 
-    // Step 2: fetch snapshots in chunks of 200 to stay within URL length limits
+    // Step 2: each team's newest snapshot this season, in chunks of 200 to stay
+    // within URL length limits. rankings_latest only holds each team's newest
+    // season, so an older season comes back empty and falls back to the full
+    // snapshot table below.
+    const SNAP_COLS = `team_id, id, rank_overall, rank_class, rank_region, snapshot_date, pi, heal_points, dirigo, mheals_18, wins, losses, avg_pf, avg_pa, sos, pct_perfect, signature_win, ats_record, win_pct, tournament_odds`;
     const chunkSize = 200;
     let allRows = [];
-    for (let i = 0; i < sportTeamIds.length; i += chunkSize) {
-      const chunk = sportTeamIds.slice(i, i + chunkSize);
-      const { data: chunkData, error: chunkErr } = await sb
-        .from('rankings_snapshots')
-        .select(`
-          id, rank_overall, rank_class, rank_region, snapshot_date,
-          pi, heal_points, dirigo, mheals_18, wins, losses, avg_pf, avg_pa, sos,
-          pct_perfect, signature_win, ats_record, win_pct,
-          tournament_odds,
-          team:team_id (
-            id, school_name, gender, logo_url, sport_id, team_class, is_hidden,
-            team_classifications (
-              classes ( name ),
-              regions ( name, abbreviation )
-            )
-          )
-        `)
-        .eq('season_year', activeSeason)
-        .in('team_id', chunk)
-        .order('snapshot_date', { ascending: false })
-        .limit(chunk.length * 8);
-      if (chunkErr) {
-        if (myVersion !== _loadVersion) return;
-        document.getElementById('tableWrap').innerHTML =
-          `<div class="empty"><h3>Error</h3><p>${chunkErr?.message}</p></div>`;
-        return;
+    for (const table of ['rankings_latest', 'rankings_snapshots']) {
+      for (let i = 0; i < sportTeamIds.length; i += chunkSize) {
+        const chunk = sportTeamIds.slice(i, i + chunkSize);
+        let q = sb.from(table).select(SNAP_COLS)
+          .eq('season_year', activeSeason)
+          .in('team_id', chunk);
+        if (table === 'rankings_snapshots') q = q.order('snapshot_date', { ascending: false }).limit(chunk.length * 8);
+        const { data: chunkData, error: chunkErr } = await q;
+        if (chunkErr) {
+          if (myVersion !== _loadVersion) return;
+          document.getElementById('tableWrap').innerHTML =
+            `<div class="empty"><h3>Error</h3><p>${chunkErr?.message}</p></div>`;
+          return;
+        }
+        if (chunkData) allRows.push(...chunkData.map(r => ({ ...r, team: teamById[r.team_id] || null })));
+        if (myVersion !== _loadVersion) return; // superseded mid-chunk
       }
-      if (chunkData) allRows.push(...chunkData);
-      if (myVersion !== _loadVersion) return; // superseded mid-chunk
+      if (allRows.length) break;
     }
 
     const data = allRows;

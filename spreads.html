@@ -452,11 +452,12 @@ async function loadSpreads() {
   // Fetch latest snapshots for ranks
   const teamIds = [...new Set(games.flatMap(g => [g.home_team?.id, g.away_team?.id]).filter(Boolean))];
   const { data: snaps } = await sb
-    .from('rankings_snapshots')
+    // rankings_latest: already one row per team, newest snapshot
+    .from('rankings_latest')
     .select('team_id, rank_overall, tournament_odds')
     .in('team_id', teamIds)
-    .order('snapshot_date', { ascending: false })
-    .limit(teamIds.length * 3);
+    .order('snapshot_date', { ascending: false })   // newest season first per team
+    .limit(Math.max(teamIds.length * 3, 1));
 
   if (myVersion !== _loadVersion) return;
 

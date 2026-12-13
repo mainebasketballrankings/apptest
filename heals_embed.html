@@ -704,12 +704,23 @@
 
     // Filter to only teams that have a rankings snapshot for this season
     // (excludes teams not playing this year, e.g. MCI boys lax)
-    const { data: snapshotTeams } = await sb
-      .from('rankings_snapshots')
+    // rankings_latest has one row per team (its newest season), so this is a few
+    // hundred rows instead of the whole season's history. An older season isn't
+    // in it, so fall back to the full table for that.
+    let { data: snapshotTeams } = await sb
+      .from('rankings_latest')
       .select('team_id')
       .in('team_id', teamIds)
       .eq('season_year', season)
       .limit(2000);
+    if (!snapshotTeams || !snapshotTeams.length) {
+      ({ data: snapshotTeams } = await sb
+        .from('rankings_snapshots')
+        .select('team_id')
+        .in('team_id', teamIds)
+        .eq('season_year', season)
+        .limit(2000));
+    }
     if (snapshotTeams && snapshotTeams.length) {
       const snapshotIds = new Set(snapshotTeams.map(s => s.team_id));
       teams = teams.filter(t => snapshotIds.has(t.id));
@@ -858,13 +869,23 @@
       for (let i = 0; i < allTeamIds.length; i += snapChunkSize) {
         if (cancelled()) return;
         const chunk = allTeamIds.slice(i, i + snapChunkSize);
-        const { data: snapData } = await sb
-          .from('rankings_snapshots')
+        // Newest rank per team from rankings_latest; older seasons fall back to
+        // the full snapshot table.
+        let { data: snapData } = await sb
+          .from('rankings_latest')
           .select('team_id, rank_overall')
           .eq('season_year', season)
           .in('team_id', chunk)
-          .order('snapshot_date', { ascending: false })
           .limit(2000);
+        if (!snapData || !snapData.length) {
+          ({ data: snapData } = await sb
+            .from('rankings_snapshots')
+            .select('team_id, rank_overall')
+            .eq('season_year', season)
+            .in('team_id', chunk)
+            .order('snapshot_date', { ascending: false })
+            .limit(2000));
+        }
         if (snapData) {
           snapData.forEach(s => {
             if (!snapMap[s.team_id]) snapMap[s.team_id] = { rank: s.rank_overall };

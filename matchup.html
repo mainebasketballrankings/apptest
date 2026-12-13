@@ -283,29 +283,37 @@ async function loadMatchup() {
   const sportKey = SPORT_KEY_BY_ID[game.sport_id] || 'basketball';
 
   // 2. Fetch snapshots for this sport+season only — get sport team IDs first to avoid cross-sport overfetch
-  // Step 2a: get all team IDs for this sport
+  // Step 2a: this sport's teams, with the fields the snapshot rows need. Loaded
+  // separately so the snapshot query can read rankings_latest (one row per
+  // team) instead of the full snapshot history.
   const { data: sportTeamRows } = await sb.from('teams')
-    .select('id')
-    .eq('sport_id', game.sport_id);
+    .select('id, sport_id, gender, team_class, team_region, team_classifications(classes(name), regions(abbreviation))')
+    .eq('sport_id', game.sport_id)
+    .limit(5000);
   if (myVersion !== _loadVersion) return;
 
-  const sportTeamIds = (sportTeamRows || []).map(t => t.id);
+  const teamById = Object.fromEntries((sportTeamRows || []).map(t => [t.id, t]));
+  const sportTeamIds = Object.keys(teamById);
 
-  // Step 2b: fetch snapshots in chunks of 200 to stay within URL limits
+  // Step 2b: newest snapshot per team, in chunks of 200 to stay within URL
+  // limits. rankings_latest only holds each team's newest season, so a game
+  // from an older season comes back empty and falls back to the full table.
+  const SNAP_COLS = `team_id, avg_pf, avg_pa, sos, pct_perfect, vs_top_25, vs_top_50,
+               win_pct, heal_points, dirigo, mheals_18, ats_record, wins, losses, rank_overall, snapshot_date`;
   let allSnaps = [];
   const snapChunkSize = 200;
-  for (let i = 0; i < sportTeamIds.length; i += snapChunkSize) {
-    if (myVersion !== _loadVersion) return;
-    const chunk = sportTeamIds.slice(i, i + snapChunkSize);
-    const { data: batch } = await sb.from('rankings_snapshots')
-      .select(`team_id, avg_pf, avg_pa, sos, pct_perfect, vs_top_25, vs_top_50,
-               win_pct, heal_points, dirigo, mheals_18, ats_record, wins, losses, rank_overall, snapshot_date,
-               team:team_id(sport_id, gender, team_class, team_region, team_classifications(classes(name), regions(abbreviation)))`)
-      .eq('season_year', game.season_year)
-      .in('team_id', chunk)
-      .order('snapshot_date', { ascending: false })
-      .limit(chunk.length * 8);
-    if (batch) allSnaps.push(...batch);
+  for (const table of ['rankings_latest', 'rankings_snapshots']) {
+    for (let i = 0; i < sportTeamIds.length; i += snapChunkSize) {
+      if (myVersion !== _loadVersion) return;
+      const chunk = sportTeamIds.slice(i, i + snapChunkSize);
+      let q = sb.from(table).select(SNAP_COLS)
+        .eq('season_year', game.season_year)
+        .in('team_id', chunk);
+      if (table === 'rankings_snapshots') q = q.order('snapshot_date', { ascending: false }).limit(chunk.length * 8);
+      const { data: batch } = await q;
+      if (batch) allSnaps.push(...batch.map(s => ({ ...s, team: teamById[s.team_id] || null })));
+    }
+    if (allSnaps.length) break;
   }
   if (myVersion !== _loadVersion) return;
 

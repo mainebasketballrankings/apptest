@@ -266,7 +266,21 @@ async function loadData(force) {
 
   // Latest snapshot per team: seed (stored with the bracket odds) + season stats.
   const snap = {};
-  if (ids.length) {
+  // rankings_latest: one row per team, its newest snapshot.
+  for (let i = 0; i < ids.length; i += 80) {
+    const rows = await rest(`rankings_latest?season_year=eq.${SEASON}&team_id=in.${inList(ids.slice(i, i + 80))}` +
+      `&select=team_id,snapshot_date,tournament_odds,wins,losses,ties,avg_pf,avg_pa,sos_rank`);
+    rows.forEach(r => { snap[r.team_id] = r; });
+  }
+  // Same 10-day window as before: a team whose newest snapshot is stale
+  // (dropped out of the push weeks ago) shouldn't feed old odds into a bracket.
+  const newest = Object.values(snap).reduce((m, r) => r.snapshot_date > m ? r.snapshot_date : m, '');
+  if (newest) {
+    const cut = new Date(new Date(newest + 'T12:00:00') - 10 * 864e5).toISOString().slice(0, 10);
+    Object.keys(snap).forEach(k => { if (snap[k].snapshot_date < cut) delete snap[k]; });
+  }
+  // Fallback to the full table if the view has nothing for this season.
+  if (ids.length && !Object.keys(snap).length) {
     const top = await rest(`rankings_snapshots?season_year=eq.${SEASON}&team_id=in.${inList(ids.slice(0, 60))}&order=snapshot_date.desc&select=snapshot_date&limit=1`);
     const latest = top[0] && top[0].snapshot_date;
     if (latest) {

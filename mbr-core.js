@@ -29,7 +29,7 @@
    deliberate: it keeps this first step a pure move, not a rewrite.
 
    CACHE NOTE: bump the ?v= query string when this file changes, or the service
-   worker may serve a stale copy. This revision is v=14.
+   worker may serve a stale copy. This revision is v=17 (tandem scoring, protected finals).
 
    NATIVE (Capacitor): sign-in opens in the system browser and returns through
    the custom scheme in NATIVE_REDIRECT, and the push queue and auth session are
@@ -1099,6 +1099,287 @@
   // ── Small shared utility ─────────────────────────────────────────────────
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
+  // ══ TANDEM SCORING ═══════════════════════════════════════════════════════
+  // Two phones can score the same game. One phone (the LEAD) owns the clock,
+  // the live score on the scoreboard and End Game; any other phone is a
+  // PARTNER that logs plays too. Every phone only ever undoes or deletes its
+  // OWN plays, and each phone rebuilds the score from the combined play list,
+  // so nobody overwrites anybody.
+  //
+  // Who is scoring lives in the game_scorers table. Each phone checks in
+  // through mbr_scorer_beat(); the server stamps the time and decides roles,
+  // so a phone with a wrong clock can't confuse anything.
+  //
+  // Starting a game used to delete every play already recorded for it. A
+  // scorer now calls startGuard() first: a game nobody is scoring starts
+  // fresh exactly as before, and anything else gets ONE question (join, take
+  // over the clock, watch, or start over) — never a repeating warning.
+  const DEVICE_KEY = 'mbr_device_id';
+  let _dev = null;
+  function deviceId() {
+    if (_dev) return _dev;
+    try { _dev = localStorage.getItem(DEVICE_KEY); } catch (e) {}
+    if (!_dev) {
+      _dev = (global.crypto && crypto.randomUUID) ? crypto.randomUUID()
+           : ('d' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
+      try { localStorage.setItem(DEVICE_KEY, _dev); } catch (e) {}
+      durableSet(DEVICE_KEY, _dev);
+    }
+    return _dev;
+  }
+  async function hydrateDevice() {
+    try {
+      const local = localStorage.getItem(DEVICE_KEY);
+      if (local) { _dev = local; durableSet(DEVICE_KEY, local); return; }
+      const v = await durableGet(DEVICE_KEY);
+      if (v) { _dev = v; try { localStorage.setItem(DEVICE_KEY, v); } catch (e) {} }
+    } catch (e) {}
+  }
+
+  // Server clock: every check-in returns the server's now(), so a phone can
+  // place another phone's clock events on its own timeline.
+  let _skew = 0;                                   // server time minus phone time
+  function serverNow() { return Date.now() + _skew; }
+
+  async function rpc(fn, args) {
+    const t0 = Date.now();
+    const r = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, {
+      method: 'POST', headers: hdr(), body: JSON.stringify(args || {})
+    });
+    if (!r.ok) throw new Error(`${fn} HTTP ${r.status}`);
+    const d = await r.json();
+    const t1 = Date.now();
+    if (d && d.now) { const s = Date.parse(d.now); if (!isNaN(s)) _skew = s - (t0 + t1) / 2; }
+    return d;
+  }
+  // role: 'lead' (claim the clock), 'partner', 'keep' (just check in), null (leave)
+  function scorerBeat(gameId, role) {
+    return rpc('mbr_scorer_beat', { p_game: gameId, p_device: deviceId(), p_role: role === undefined ? 'keep' : role });
+  }
+  function scoringState(gameId) { return rpc('mbr_scoring_state', { p_game: gameId }); }
+
+  // The current lead among fresh scorers: newest claim wins.
+  function leadOf(state) {
+    const rows = (state && state.scorers) || [];
+    const leads = rows.filter(r => r.role === 'lead');
+    leads.sort((a, b) => (Date.parse(b.lead_since || 0) - Date.parse(a.lead_since || 0))
+                         || String(a.device_id).localeCompare(String(b.device_id)));
+    return leads[0] || null;
+  }
+
+  function liveUrl(gameId) {
+    return 'https://app.mainebasketballrankings.com/live.html?game_id=' + encodeURIComponent(gameId);
+  }
+  function openExternal(url) {
+    const B = capPlugin('Browser');
+    if (NATIVE && B) { try { B.open({ url }); return; } catch (e) {} }
+    try { location.href = url; } catch (e) {}
+  }
+
+  // ── The one question ────────────────────────────────────────────────────
+  function choiceSheet(title, body, buttons) {
+    return new Promise((resolve) => {
+      const old = document.getElementById('mbr-tandem-sheet'); if (old) old.remove();
+      const wrap = document.createElement('div');
+      wrap.id = 'mbr-tandem-sheet';
+      wrap.style.cssText = 'position:fixed;inset:0;z-index:9998;display:flex;align-items:center;justify-content:center;'
+        + 'background:rgba(15,17,23,.62);padding:18px;-webkit-user-select:none;user-select:none;';
+      const btn = (b, i) => {
+        const styles = {
+          primary: 'background:#16a34a;color:#fff;border:none;font-weight:700;font-size:16px;',
+          normal : 'background:#fff;color:#0f1117;border:1.5px solid #d0d3e8;font-weight:600;font-size:15px;',
+          danger : 'background:transparent;color:#b91c1c;border:1px solid rgba(185,28,28,.35);font-weight:600;font-size:13px;',
+          quiet  : 'background:transparent;color:#6b7280;border:none;font-size:13px;',
+        };
+        return `<button data-i="${i}" style="width:100%;margin-top:${i ? 9 : 0}px;padding:12px 10px;border-radius:9px;cursor:pointer;`
+          + `font-family:'Barlow',system-ui,sans-serif;${styles[b.kind || 'normal']}">${b.label}`
+          + (b.sub ? `<div style="font-size:11.5px;font-weight:400;opacity:.8;margin-top:2px">${b.sub}</div>` : '') + `</button>`;
+      };
+      wrap.innerHTML = `<div style="background:#fff;border-radius:14px;padding:20px 18px 14px;max-width:380px;width:100%;
+          font-family:'Barlow',system-ui,sans-serif;color:#0f1117;box-shadow:0 10px 40px rgba(0,0,0,.3)">
+          <div style="font-weight:800;font-size:19px;margin-bottom:6px">${title}</div>
+          <div style="font-size:13.5px;line-height:1.5;color:#4b5563;margin-bottom:16px">${body}</div>
+          ${buttons.map(btn).join('')}</div>`;
+      document.body.appendChild(wrap);
+      wrap.querySelectorAll('button[data-i]').forEach(el => {
+        el.onclick = () => {
+          const b = buttons[+el.dataset.i];
+          if (b.confirm && !global.confirm(b.confirm)) return;
+          wrap.remove(); resolve(b.value);
+        };
+      });
+    });
+  }
+
+  // Ask once, before a scorer starts a game. Resolves to:
+  //   'fresh'    nobody is scoring it — start normally (clearing old plays is fine)
+  //   'join'     score together as the partner phone        (allowJoin only)
+  //   'takeover' carry on from the plays already recorded, as lead (allowJoin only)
+  //   'restart'  erase what's there and start over (user confirmed)
+  //   'watch'    opened the live page instead
+  //   'cancel'   back to setup
+  async function startGuard(opts) {
+    const o = opts || {};
+    const gid = o.gameId;
+    if (!gid || cfg.isTestMode()) return 'fresh';
+    let st;
+    try { st = await scoringState(gid); } catch (e) { return 'fresh'; }   // offline: nothing to protect yet
+    const others = ((st && st.scorers) || []).filter(r => r.device_id !== deviceId());
+    const mineStale = ((st && st.scorers) || []).some(r => r.device_id === deviceId());
+    const status = st && st.status;
+    const join = !!o.allowJoin;
+    const restart = { label: 'Start over', sub: 'Erases every play recorded for this game',
+                      value: 'restart', kind: 'danger',
+                      confirm: 'Erase every play already recorded for this game and start over?' };
+    const back = { label: 'Back', value: 'cancel', kind: 'quiet' };
+    const watch = { label: 'Watch live', sub: 'Open the live page instead', value: 'watch' };
+
+    let choice;
+    if (status === 'final') {
+      choice = await choiceSheet('This game is already final',
+        'It was scored and finished. Scoring it again replaces the final score and every play.',
+        [back, Object.assign({}, restart, { label: 'Score it again', kind: 'danger',
+          confirm: 'Replace the final score and every recorded play?' })]);
+    } else if (others.length) {
+      choice = await choiceSheet('Another phone is scoring this game',
+        join ? 'You can score it together: the other phone keeps the clock, and both phones add plays. '
+             + 'Each phone can only undo its own plays.'
+             : 'Starting here would erase the plays it has recorded.',
+        (join ? [{ label: 'Score together', sub: 'Add plays alongside the other phone', value: 'join', kind: 'primary' },
+                 { label: 'Take over the clock', sub: 'This phone becomes the main scorer; the other keeps adding plays', value: 'takeover' }]
+              : []).concat([watch, restart, back]));
+    } else if (status === 'active' || mineStale) {
+      choice = await choiceSheet('This game was already started',
+        join ? 'It was being scored on a phone that isn’t connected now. Pick up where it left off — nothing is lost.'
+             : 'It was being scored on a phone that isn’t connected now. Starting here erases the plays it recorded.',
+        (join ? [{ label: 'Pick up where it left off', value: 'takeover', kind: 'primary' }] : [])
+          .concat([watch, restart, back]));
+    } else {
+      return 'fresh';
+    }
+    if (choice === 'watch') openExternal(liveUrl(gid));
+    // Plays in a final game are protected from deletion (game_events policy),
+    // so "Score it again" reopens the game first; then the scorer can clear it.
+    if (choice === 'restart' && status === 'final') {
+      try { await sbPatch('games', 'id=eq.' + gid, { status: 'active' }); } catch (e) {}
+    }
+    return choice;
+  }
+
+  // ── Live link between the phones ────────────────────────────────────────
+  // While a game is on, a phone checks in every 10-15 s. When another phone
+  // is on the same game it also pulls new plays every 3 s (only rows newer
+  // than the last pull, so it's cheap), and every 20 s a list of play ids so
+  // an undo or edit made on the other phone shows up here too. A phone scoring
+  // alone just checks in.
+  //
+  // opts: { gameId, role:'lead'|'partner', cols,
+  //         onRows(rows), onIds(idRows), onState(state, myRole), onRole(newRole, oldRole) }
+  const tandem = { active: false, role: null, partners: 0, gameId: null };
+  let _tBeat = null, _tPull = null, _tIds = null, _tCursor = null, _tOpts = null, _tBusy = false;
+
+  function tandemStop(leave) {
+    clearInterval(_tBeat); clearInterval(_tPull); clearInterval(_tIds);
+    _tBeat = _tPull = _tIds = null;
+    const gid = tandem.gameId;
+    tandem.active = false; tandem.partners = 0;
+    if (leave && gid) scorerBeat(gid, null).catch(() => {});
+  }
+
+  let _tPromise = null;
+  async function tandemPull(full) {
+    if (!_tOpts) return;
+    if (_tBusy) {
+      if (!full) return;                       // a routine tick can skip; a full sync waits its turn
+      try { await _tPromise; } catch (e) {}
+    }
+    _tBusy = true;
+    _tPromise = _tPullOnce(full);
+    return _tPromise;
+  }
+  async function _tPullOnce(full) {
+    try {
+      const gid = _tOpts.gameId;
+      const cols = _tOpts.cols || 'id,team_id,event_type,period,clock_seconds,x,y,player_name,player_num,runs,notes,created_at';
+      // 10 s of overlap: rows that commit a little late still get picked up;
+      // the sport file drops ids it already has.
+      const since = (!full && _tCursor) ? new Date(Date.parse(_tCursor) - 10000).toISOString() : null;
+      let all = [];
+      for (let off = 0; off < 20000; off += 1000) {
+        const q = `game_events?game_id=eq.${gid}` + (since ? `&created_at=gte.${encodeURIComponent(since)}` : '')
+                + `&select=${cols}&order=created_at.asc&limit=1000&offset=${off}`;
+        const rows = await sbFetch(q);
+        if (!Array.isArray(rows)) break;
+        all = all.concat(rows);
+        if (rows.length < 1000) break;
+      }
+      all.forEach(r => { if (r.created_at && (!_tCursor || r.created_at > _tCursor)) _tCursor = r.created_at; });
+      if (all.length && _tOpts.onRows) _tOpts.onRows(all, !!full);
+    } catch (e) { /* offline — next tick */ }
+    finally { _tBusy = false; }
+  }
+  async function tandemIds() {
+    if (!_tOpts || !_tOpts.onIds) return;
+    try {
+      const rows = await sbFetch(`game_events?game_id=eq.${_tOpts.gameId}&select=id,event_type,player_num,team_id,runs&limit=20000`);
+      if (Array.isArray(rows)) _tOpts.onIds(rows);
+    } catch (e) {}
+  }
+  function setPolling(on) {
+    if (on && !_tPull) {
+      _tPull = setInterval(() => { if (!document.hidden) tandemPull(false); }, 3000);
+      _tIds  = setInterval(() => { if (!document.hidden) tandemIds(); }, 20000);
+      tandemPull(false);
+    } else if (!on && _tPull) {
+      clearInterval(_tPull); clearInterval(_tIds); _tPull = _tIds = null;
+    }
+  }
+  async function tandemBeat(claim) {
+    if (!_tOpts) return;
+    let st;
+    try { st = await scorerBeat(_tOpts.gameId, claim || 'keep'); } catch (e) { return; }
+    const rows = (st && st.scorers) || [];
+    const me = rows.find(r => r.device_id === deviceId());
+    // The newest claim to the clock wins, even over a stale row of our own.
+    const lead = leadOf(st);
+    const newRole = lead ? (lead.device_id === deviceId() ? 'lead' : 'partner') : (me ? me.role : tandem.role);
+    const old = tandem.role;
+    tandem.role = newRole;
+    tandem.partners = rows.filter(r => r.device_id !== deviceId()).length;
+    tandem.leadAlive = !!leadOf(st);
+    tandem.status = st && st.status;
+    if (old && newRole !== old && _tOpts.onRole) { try { _tOpts.onRole(newRole, old); } catch (e) {} }
+    if (_tOpts.onState) { try { _tOpts.onState(st, newRole); } catch (e) {} }
+    // Pull plays only while somebody else is on the game.
+    setPolling(tandem.partners > 0 && !!_tOpts.onRows);
+    clearInterval(_tBeat);
+    _tBeat = setInterval(() => tandemBeat(), tandem.partners > 0 ? 15000 : 10000);   // alone: check often so a joining phone is noticed fast
+  }
+
+  // Start (or resume) the link for a game. role is what this phone asks to be.
+  async function tandemStart(opts) {
+    tandemStop(false);
+    _tOpts = Object.assign({}, opts || {});
+    _tCursor = null;
+    tandem.active = true;
+    tandem.gameId = _tOpts.gameId;
+    tandem.role = null;
+    await tandemBeat(_tOpts.role === 'lead' ? 'lead' : (_tOpts.role === 'partner' ? 'partner' : 'keep'));
+    if (_tOpts.pullFirst) await tandemPull(true);
+    return tandem.role;
+  }
+  // Ask to become the lead (clock owner) right now.
+  async function tandemClaimLead() { await tandemBeat('lead'); return tandem.role; }
+  // One full pull, e.g. just before End Game builds the final box score.
+  async function tandemSyncNow() { await tandemPull(true); }
+  function tandemOnline() {
+    if (!tandem.active) return;
+    tandemBeat(); if (_tPull) tandemPull(false);
+  }
+  try { global.addEventListener('online', tandemOnline); } catch (e) {}
+  if (global.document) document.addEventListener('visibilitychange', () => { if (!document.hidden) tandemOnline(); });
+
+
   // ── Wire up + publish ────────────────────────────────────────────────────
   function init(options) {
     Object.assign(cfg, options || {});
@@ -1107,6 +1388,7 @@
     hydrateQueue();
     hydrateSession();
     hydrateLocalMode();
+    hydrateDevice();
     otaInit();
     if (cfg.keepAwake) {
       keepAwake(true);
@@ -1138,6 +1420,9 @@
     otaNotifyReady, otaVersion,
     localMode, setLocalMode, applyLocalMode,
     seasonYearFor: seasonYearForDate,
+    // Tandem scoring (two phones on one game)
+    deviceId, serverNow, scorerBeat, scoringState, startGuard, liveUrl, openExternal,
+    tandem, tandemStart, tandemStop, tandemClaimLead, tandemSyncNow,
     get droppedRows() { return _droppedRows; },
   };
 

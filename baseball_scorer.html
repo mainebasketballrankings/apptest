@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
 <meta name="apple-mobile-web-app-title" content="Maine Basketball Rankings Baseball Scorer"/>
 <meta name="theme-color" content="#0f1117"/>
-<script src="mbr-core.js?v=15"></script>
+<script src="mbr-core.js?v=17"></script>
 <script src="mbr-pro.js?v=1"></script>
 <script>
 // Current season under the shared Aug-15 rule. Rosters are stored per season, so
@@ -1591,6 +1591,13 @@ async function startGame(){
     }
     if(errEl){ errEl.style.color=''; errEl.textContent=''; }
   }
+  // Someone else scoring this game, or it's already final? Ask once before
+  // anything below wipes its plays. A game nobody is on starts as before.
+  if(G_game_id && !G_test_mode && window.MBR && MBR.startGuard){
+    const ch = await MBR.startGuard({ gameId:G_game_id, allowJoin:false, saveKey:'mbr_bs_game' });
+    if(ch!=='fresh' && ch!=='restart') return;
+    MBR.tandemStart({ gameId:G_game_id, role:'lead' }).catch(()=>{});   // check in so a second phone gets asked
+  }
   // Reset all game state
   G.inning=1; G.half='top'; G.outs=0; G.balls=0; G.strikes=0;
   G.bases={1:null,2:null,3:null};
@@ -2196,6 +2203,7 @@ function confirmEndGame(){
   addPBP("<strong>Final</strong>");
   pushEvt("game_over", {});
   if(G_game_id){
+    try{ MBR.tandemStop(true); }catch(e){}
     fetch(`${SB_URL}/rest/v1/games?id=eq.${G_game_id}`, {
       method: 'PATCH',
       headers: { apikey:SB_KEY, Authorization:`Bearer ${SB_KEY}`, 'Content-Type':'application/json', Prefer:'return=minimal' },

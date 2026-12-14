@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"/>
 <title>MBR Football Scorer v0.1</title>
 <link rel="manifest" href="manifest-football.json"/>
-<script src="mbr-core.js?v=15"></script>
+<script src="mbr-core.js?v=17"></script>
 <script src="mbr-pro.js?v=1"></script>
 <script>
 // Current season under the shared Aug-15 rule. Rosters are stored per season, so
@@ -1012,6 +1012,13 @@ async function startGame(){
 
   if(!G_test_mode && !G_game_id){ msg('No game selected','Pick a game from the schedule, tap "+ Unscheduled / Emergency Game" to create one, or enable Test Mode to score without saving.'); return; }
 
+  // Someone else scoring this game, or it's already final? Ask once before
+  // anything below wipes its plays. A game nobody is on starts as before.
+  if(G_game_id && !G_test_mode && window.MBR && MBR.startGuard){
+    const ch = await MBR.startGuard({ gameId:G_game_id, allowJoin:false, saveKey:'mbr_fb_game' });
+    if(ch!=='fresh' && ch!=='restart') return;
+    MBR.tandemStart({ gameId:G_game_id, role:'lead' }).catch(()=>{});   // check in so a second phone gets asked
+  }
   // reset game state
   G.quarter=1; G.clock=G.qLen*60; G.score={away:0,home:0}; G.timeouts={away:3,home:3};
   MBR.startClockSync(gameClockLabel, 20000);   // keep games.game_clock fresh for the XML feed
@@ -3599,6 +3606,7 @@ async function confirmEndGame(){
   if(G_game_id && !G_test_mode){
     pushEvt('game_over',{points:0,detail:{final:{away:G.score.away,home:G.score.home}}});
     // final score + status
+    try{ MBR.tandemStop(true); }catch(e){}
     await fetch(`${SB_URL}/rest/v1/games?id=eq.${G_game_id}`, {
       method:'PATCH', headers:{ apikey:SB_KEY, Authorization:`Bearer ${SB_KEY}`, 'Content-Type':'application/json', Prefer:'return=minimal' },
       body:JSON.stringify({ status:'final', home_score:G.score.home, away_score:G.score.away, home_score_live:G.score.home, away_score_live:G.score.away })

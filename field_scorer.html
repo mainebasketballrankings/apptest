@@ -15,7 +15,7 @@
     document.head.appendChild(ga);
   }
 </script>
-<script src="mbr-core.js?v=15"></script>
+<script src="mbr-core.js?v=17"></script>
 <script src="mbr-pro.js?v=1"></script>
 <script>
 // Current season under the shared Aug-15 rule. Rosters are stored per season, so
@@ -1647,6 +1647,13 @@ async function suKickOff(){
     }
   }
 
+  // Someone else scoring this game, or it's already final? Ask once before
+  // anything below wipes its plays. A game nobody is on starts as before.
+  if(G_game_id && !G_test_mode && window.MBR && MBR.startGuard){
+    const ch = await MBR.startGuard({ gameId:G_game_id, allowJoin:false, saveKey:'mbr_field_game' });
+    if(ch!=='fresh' && ch!=='restart') return;
+    MBR.tandemStart({ gameId:G_game_id, role:'lead' }).catch(()=>{});   // check in so a second phone gets asked
+  }
   GAME.period=1; GAME.clockSec=SP.periodSecs; GAME.running=false;
   GAME.home.score=GAME.away.score=0;
   enterScorer();
@@ -3221,6 +3228,7 @@ async function endGame(){
 
   if(G_game_id && !G_test_mode && !_gameFinalized){
     _gameFinalized=true;
+    try{ MBR.tandemStop(true); }catch(e){}
     await sbPatch('games','id=eq.'+G_game_id,{
       status:'final', home_score:GAME.home.score, away_score:GAME.away.score,
       home_score_live:GAME.home.score, away_score_live:GAME.away.score, game_clock:'Final'

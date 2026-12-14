@@ -933,7 +933,9 @@ ${pdfText}`;
 }
 
 function basketballPrompt(pdfText) {
-  return `You are parsing a basketball box score. It has one player table per team. You MUST return every player from BOTH teams in the "basketball" array.
+  return `You are parsing a basketball box score. It usually has one player table per team. Return every named player from every team that has one in the "basketball" array.
+
+Sometimes only ONE team was tracked by name: the other team's table has a single "Unassigned" (or "Team") row plus Totals. That is normal. Still fill in both team names and the score in "game", but return NO player rows for the untracked team. Never invent players.
 
 Return ONLY valid JSON, no markdown, no explanation:
 
@@ -954,7 +956,9 @@ Return ONLY valid JSON, no markdown, no explanation:
 }
 
 CRITICAL RULES:
-- The array MUST contain players from BOTH teams.
+- Never return a row named "Unassigned", "Team" or "Totals".
+- Names are often an initial plus surname ("S Carbone"): put "S Carbone" in name and "Carbone" in last.
+- "team" must be the full team name from the game header even if a table header is truncated ("Kennebunk Varsity..." → "Kennebunk Varsity Rams").
 - Shooting columns shown as "made-attempted" (e.g. FG "5-11", 3PT "2-6", FT "3-4") must be split into the made/attempted fields.
 - fgm/fga = ALL field goals, 2s and 3s together. If the sheet lists 2-pointers and 3-pointers separately (2PT, 3PT) with no combined FG column, add them: fgm = 2PM + 3PM, fga = 2PA + 3PA.
 - tpm/tpa = 3-pointers only. ftm/fta = free throws.
@@ -1527,7 +1531,7 @@ async function pushToSupabase(forceReplace = false) {
     }
 
     document.getElementById('successMsg').textContent =
-      `${pushed} players updated across both teams.`;
+      `${pushed} players updated.`;
     showStep('success');
     if (selectedTeam) loadSchedule(selectedTeam);
 
@@ -1645,7 +1649,13 @@ function resolveSideForRow(p, homeInfo, awayInfo) {
 
   // Fall back to a loose match, but only when exactly ONE side matches —
   // if both (or neither) look plausible, we genuinely don't know.
-  const loose = (a, b) => a && b && (a.includes(b) || b.includes(a));
+  // Table headers get truncated ("Kennebunk Varsity…" / "Kennebunk Varsi...")
+  // so strip ellipses and compare as prefixes too.
+  const norm = s => s.replace(/(\.\.\.|…)\s*$/, '').replace(/[^a-z0-9 ]/g, '').trim();
+  const loose = (a, b) => {
+    a = norm(a || ''); b = norm(b || '');
+    return a && b && (a.includes(b) || b.includes(a) || a.startsWith(b) || b.startsWith(a));
+  };
   const hMatch = loose(home, rowTeam);
   const aMatch = loose(away, rowTeam);
   if (hMatch && !aMatch) return homeInfo;
@@ -1706,7 +1716,29 @@ async function handleFile(file) {
     parsed._homeInfo = flipped ? awayInfo : homeInfo;
     parsed._awayInfo = flipped ? homeInfo : awayInfo;
     parsed._flipped  = flipped;
-renderPreview(parsed);
+    // Drop placeholder rows. GameChanger lumps untracked players into an
+    // "Unassigned" line, and when the book only tracked one team, that team
+    // is nothing BUT that line. Left in, it becomes a player called
+    // "Unassigned" on that school's roster.
+    const JUNK = /^(unassigned|team|totals?|team totals?)$/i;
+    TABS_BY_KIND[currentKind].forEach(tab => {
+      parsed[tab] = (parsed[tab] || []).filter(p => {
+        const nm = (p.name || '').trim();
+        return nm ? !JUNK.test(nm) : !!String(p.number || '').trim();
+      });
+    });
+    renderPreview(parsed);
+    // One-team box score: say so up front rather than look like a failure.
+    const teamsWithRows = new Set(TABS_BY_KIND[currentKind]
+      .flatMap(tab => (parsed[tab] || []).map(p => resolveSideForRow(p, parsed._homeInfo, parsed._awayInfo)))
+      .filter(Boolean));
+    if (teamsWithRows.size === 1) {
+      const only = [...teamsWithRows][0];
+      const nm = allTeams.find(t => t.id === only.teamId)?.school_name || 'One team';
+      const wb = document.getElementById('warnBox');
+      wb.textContent = (wb.classList.contains('active') ? wb.textContent + ' ' : '') + `ℹ Only ${nm} has player stats in this PDF (the other team wasn't tracked by name). Just ${nm}'s players will be imported.`;
+      wb.classList.add('active');
+    }
   } catch (err) {
     showStep('upload');
     showError('Parse failed: ' + err.message);

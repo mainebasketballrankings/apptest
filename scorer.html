@@ -16,7 +16,7 @@
     document.head.appendChild(ga);
   }
 </script>
-<script src="mbr-core.js?v=15"></script>
+<script src="mbr-core.js?v=17"></script>
 <script src="mbr-pro.js?v=1"></script>
 <script>
 // Current season under the shared Aug-15 rule. Rosters are stored per season, so
@@ -1357,6 +1357,7 @@ function sbPushEvent(e){
     y: e.pt ? Math.round(e.pt.y) : null,
     notes: JSON.stringify({
       label:getLabel(e.key,e.side), three:!!e.three, side:e.side,
+      dev: myDev(),            // which phone logged it (tandem scoring)
       clock:fmt(e.clk), period:PERIOD_LBL(e.period),
       score:{home:GAME.home.score, away:GAME.away.score},
       // Short names for the scoreboard ticker, and raw clock state so live and
@@ -1384,7 +1385,7 @@ function gameClockLabel(){
 // broadcast or their clock keeps running after the whistle.
 let _lastClkState=null;
 function pushClockState(){
-  if(!G_game_id || G_test_mode || _gameFinalized) return;
+  if(!G_game_id || G_test_mode || _gameFinalized || isPartner()) return;
   const st=`${GAME.running?1:0}|${Math.round(GAME.clockSec)}|${GAME.period}`;
   if(st===_lastClkState) return;
   _lastClkState=st;
@@ -1415,14 +1416,14 @@ function pushClockState(){
 })();
 
 function patchLiveScore(){
-  if(!G_game_id || G_test_mode) return;
+  if(!G_game_id || G_test_mode || isPartner()) return;   // the lead phone owns the scoreboard
   sbPatch('games','id=eq.'+G_game_id,{ home_score_live:GAME.home.score, away_score_live:GAME.away.score,
     game_clock:gameClockLabel() }).catch(()=>{});
 }
 // The score alone doesn't move the clock, so sync it on its own timer.
 let _clkSync=null,_lastClkLbl=null;
 setInterval(()=>{
-  if(!G_game_id || G_test_mode || _gameFinalized) return;
+  if(!G_game_id || G_test_mode || _gameFinalized || isPartner()) return;
   const lbl=gameClockLabel();
   if(lbl===_lastClkLbl) return;
   _lastClkLbl=lbl;
@@ -1564,6 +1565,7 @@ function restoreGame(){
   setChartSide(chartSide||'home');
   renderFeed(); renderLog(); updRun();
   applyTeamColors();
+  if(G_game_id && !G_test_mode && !_gameFinalized) tdStart('keep', false);   // rejoin as whatever this phone was
 }
 function discardSave(){ localStorage.removeItem('mbr_bb_game'); const b=document.getElementById('restoreBanner'); if(b) b.remove(); }
 
@@ -1690,6 +1692,7 @@ let _gameStarted = false;
 document.addEventListener('DOMContentLoaded', initFmtUI);
 
 function toggleClock(){
+  if(isPartner()){ tdTakeClock(); return; }   // the other phone runs the clock
   setTimeout(pushClockState, 0);   // a stoppage isn't an event; tell viewers
   if(GAME.running){clearInterval(clkInt);GAME.running=false;}
   else{
@@ -1711,6 +1714,7 @@ function toggleClock(){
 }
 function openClkEdit(e){
   e && e.stopPropagation();
+  if(isPartner()){ tdTakeClock(); return; }
   const pop=document.getElementById('clk-edit');
   pop.style.display='flex';
   // Position near clock button
@@ -1740,6 +1744,7 @@ function applyClkEdit(){
   GAME.clockSec=sec;
   updClk();
   closeClkEdit();
+  pushClockState();             // live, the scoreboard and a partner phone follow the fix
 }
 function updClk(){
   const b=document.getElementById('clock-btn');
@@ -1785,6 +1790,7 @@ function applyPeriodChange(d){
 
 // ── Quarter-end modal ──
 function openQendModal(trigger){
+  if(isPartner()){ tdTakeClock(); return; }
   const p = GAME.period;
   // End of regulation OR any overtime — both are points where the game can end.
   // Was hardcoded to 4, which broke halves and never fired during overtime.
@@ -2216,6 +2222,7 @@ function pushEvt(p,side,key,pt,three){
     pid:p?.id,pnum:p?.num,plast:p?.last,pfi:p?.fi,pfirst:p?.first,
     side,key,period:GAME.period,clk:GAME.clockSec,
     pts:getPts(key),three,pt,
+    ts:(window.MBR&&MBR.serverNow)?MBR.serverNow():Date.now(),
     hScore:GAME.home.score,
     aScore:GAME.away.score
   };
@@ -2324,14 +2331,17 @@ function genCoachPDF(){
   generatePDF({coach:true}).catch(e=>{console.warn('coach pdf',e);flash('Report failed','mfl');});
 }
 function undoLast(){
-  if(!evts.length){ flash('Nothing to undo'); return; }
-  const e=evts[0];
+  // With two phones, undo takes back YOUR last play, never the other phone's.
+  const mine = evts.some(x=>x.remote) ? evts.filter(x=>!x.remote) : evts;
+  if(!mine.length){ flash('Nothing to undo'); return; }
+  const e = evts.some(x=>x.remote) ? mine.reduce((a,b)=>evtTs(b)>evtTs(a)?b:a) : mine[0];
   const who = e.plast ? ` #${e.pnum}` : '';
   delEvt(e.id);
   flash(`Undid last${who}`,'cfl');
 }
 function delEvt(id){
   const e=evts.find(x=>x.id===id);if(!e)return;
+  if(e.remote && !confirm('The other phone logged this play. Delete it for both phones?')) return;
   if(e.pts>0&&e.side){
     GAME[e.side].score=Math.max(0,GAME[e.side].score-e.pts);
     document.getElementById(`${e.side}-score`).textContent=GAME[e.side].score;
@@ -2374,6 +2384,345 @@ function delEvt(id){
   scheduleSave();
 }
 function findP(pid,side){return PL[side]?.find(p=>p.id===pid);}
+
+// ══ TANDEM: TWO PHONES, ONE GAME ═════════════════════════════════════════
+// Two people can score the same game. The LEAD phone runs the clock and the
+// period, keeps the scoreboard's live score, and ends the game. The PARTNER
+// phone logs plays too; its clock follows the lead's. Each phone pulls the
+// other's plays every few seconds and rebuilds the score from the combined
+// list, so nobody's work is ever overwritten. Undo only takes back your own
+// last play; deleting the other phone's play asks first.
+//
+// Everything here is quiet on purpose: one question when you join, one note
+// if the other phone takes the clock, one offer if it drops off. A phone
+// scoring alone never pulls anything and behaves exactly as before.
+const TANDEM_KEYS = new Set([
+  '2pt_made','2pt_miss','3pt_made','3pt_miss','putback_made','putback_miss',
+  'sub_in','sub_out','possession_flip','starters_reset',
+  ...SDEFS.map(s=>s.key), ...SDEFS_MORE.map(s=>s.key)
+]);
+const TD = { role:null, lastClk:null, leadGoneOffered:false, finalSeen:false, tick:null, seenDup:new Set() };
+function tdOn(){ return !!(window.MBR && MBR.tandem && MBR.tandem.active && G_game_id && !G_test_mode); }
+function isPartner(){ return tdOn() && TD.role==='partner'; }
+function myDev(){ try{ return MBR.deviceId(); }catch(e){ return ''; } }
+function evtTs(e){
+  if(e.ts) return e.ts;
+  const n=parseInt(String(e.id||'').split('_')[0],10);
+  return isNaN(n)?0:n;
+}
+function sortEvts(){
+  // Game order, newest first: later period, then less time left, then later tap.
+  evts.sort((a,b)=> ((b.period||0)-(a.period||0)) || ((a.clk||0)-(b.clk||0)) || (evtTs(b)-evtTs(a)));
+}
+function tdNotes(r){ try{ return typeof r.notes==='string' ? JSON.parse(r.notes||'{}') : (r.notes||{}); }catch(e){ return {}; } }
+function tdSide(r){ return r.team_id===G_home_team_id ? 'home' : (r.team_id===G_away_team_id ? 'away' : null); }
+
+// Match a play from the other phone to a player here: by number, then by last
+// name. Someone not on this phone's roster is added so nothing gets lost.
+function tdPlayer(side, num, name){
+  if(num==null && !name) return null;
+  const L=PL[side];
+  let p = num!=null ? L.find(x=>String(x.num)===String(num)) : null;
+  if(!p && name){
+    const last=String(name).trim().split(/\s+/).slice(-1)[0].toLowerCase();
+    p=L.find(x=>String(x.last||'').toLowerCase()===last);
+  }
+  if(!p){
+    const n=parseName(name||('#'+num));
+    p={ id:(side==='home'?'h':'a')+'r'+(num!=null?num:L.length+1)+'_'+Math.random().toString(36).slice(2,5),
+        fi:n.fi, first:n.first, last:n.last||('#'+num), num:num!=null?num:0,
+        pts:0, reb:0, ast:0, fouls:0, on:false, starter:false, fgm:0, fga:0, tpm:0, tpa:0 };
+    L.push(p);
+  }
+  return p;
+}
+function tdRowToEvt(r){
+  const side=tdSide(r); if(!side) return null;
+  const nb=tdNotes(r);
+  const p=tdPlayer(side, r.player_num, r.player_name);
+  return {
+    id:'r_'+r.id, sbid:r.id, remote: nb.dev!==myDev(), dev:nb.dev||null,
+    pid:p?p.id:undefined, pnum:p?p.num:undefined, plast:p?p.last:undefined, pfi:p?p.fi:undefined, pfirst:p?p.first:undefined,
+    side, key:r.event_type, period:r.period||1, clk:r.clock_seconds!=null?r.clock_seconds:0,
+    pts:(r.runs!=null?r.runs:getPts(r.event_type)), three:!!nb.three,
+    pt:(r.x!=null && r.y!=null)?{x:r.x,y:r.y}:null,
+    hScore:nb.score?nb.score.home:0, aScore:nb.score?nb.score.away:0,
+    ts:Date.parse(r.created_at)||Date.now(), nb
+  };
+}
+// State that isn't rebuilt from scratch (who's on the floor, timeouts left)
+// moves one play at a time, forwards when a play arrives, back when it goes.
+function tdApplySide(e, dir){
+  const p=e.pid?findP(e.pid,e.side):null;
+  if(e.key==='sub_in' && p) p.on = dir>0;
+  if(e.key==='sub_out' && p) p.on = dir<0;
+  const g=GAME[e.side];
+  if(e.key==='timeout_full'){ g.tof=Math.max(0,Math.min(3,g.tof-dir)); const el=document.getElementById(`${e.side}-tof`); if(el) el.textContent=g.tof; }
+  if(e.key==='timeout_30sec'){ g.to3=Math.max(0,Math.min(2,g.to3-dir)); const el=document.getElementById(`${e.side}-to3`); if(el) el.textContent=g.to3; }
+}
+function tdDot(e){
+  if(!e.pt || e.period!==GAME.period) return;
+  const made=['2pt_made','3pt_made','putback_made'].includes(e.key);
+  addDot(e.pt, made, !!e.three, e.key.startsWith('putback'), e.side);
+  const d=dots.find(x=>x.pend); if(d){ d.eid=e.id; delete d.pend; }
+}
+function tdUndot(id){
+  const d=dots.find(x=>x.eid===id);
+  if(d){ document.getElementById(d.id)?.remove(); dots=dots.filter(x=>x!==d); }
+}
+
+// Both phones logged the same thing?
+//
+// A PURE duplicate is counted once, silently. "Pure" means both phones logged
+// the same play for the same player at the same point in his game: it's John
+// Smith's 2nd foul on both phones, not his 2nd on one and his 3rd on the
+// other. Every play carries the player's running line (pts/reb/ast/stl/blk/
+// fouls after the play; timeouts left for a timeout), so that's an exact test.
+// Both phones keep the same copy (the lower id) and the phone that logged the
+// other copy deletes its own, so the live page and the report count it once too.
+//
+// Same play but a different running line is two real plays (two free throws,
+// one logged on each phone), so both count and nothing pops up.
+function tdSameLine(a, b){
+  const la=a.nb&&a.nb.ln, lb=b.nb&&b.nb.ln;
+  if(la || lb) return !!(la && lb) && ['pts','reb','ast','stl','blk','fouls'].every(k=>(la[k]||0)===(lb[k]||0));
+  const ta=a.nb&&a.nb.tol, tb=b.nb&&b.nb.tol;
+  if(ta || tb) return !!(ta && tb) && ta.full===tb.full && ta.half===tb.half;
+  return false;                                   // nothing to tell them apart by: count both
+}
+function tdDropOwn(e){
+  tdApplySide(e,-1); tdUndot(e.id);
+  evts=evts.filter(x=>x!==e);
+  if(e.sbid){
+    fetch(`${SB_URL}/rest/v1/game_events?id=eq.${e.sbid}`, {
+      method:'DELETE', headers:{apikey:SB_KEY,Authorization:`Bearer ${SB_KEY}`,Prefer:'return=minimal'}
+    }).catch(err=>console.warn('duplicate delete failed',err));
+    try{ queueSave(queueLoad().filter(it=>!(it.row&&it.row.id===e.sbid))); setQueueStatus(); }catch(_){}
+  }
+}
+// Returns true if the incoming play should NOT be added (this phone's copy stands).
+function tdCheckDup(re){
+  const twin=evts.find(o=>!o.remote && o.key===re.key && o.side===re.side && String(o.pnum)===String(re.pnum)
+    && o.period===re.period && Math.abs((o.clk||0)-(re.clk||0))<=4 && Math.abs(evtTs(o)-re.ts)<20000);
+  if(TD.merged && TD.merged.has(re.sbid)) return true;
+  if(!twin) return false;
+  if(twin.sbid && re.sbid && tdSameLine(twin, re)){
+    // Silent: the play is already in, so there's nothing for the scorer to do.
+    if(re.sbid < twin.sbid){ tdDropOwn(twin); return false; }   // theirs stands, mine goes
+    (TD.merged = TD.merged || new Set()).add(re.sbid);            // mine stands; their phone deletes its copy
+    return true;
+  }
+  // Different running lines mean two real plays (one phone had already seen the
+  // other's when it logged its own, like two free throws). Count both, say nothing.
+  return false;
+}
+
+// The clock as the lead phone last reported it, run forward to now.
+function tdNoteClock(r){
+  const nb=tdNotes(r);
+  if(nb.clk_secs==null) return;
+  const at=Date.parse(r.created_at)||0;
+  if(TD.lastClk && TD.lastClk.at>at) return;
+  TD.lastClk={ at, secs:+nb.clk_secs, run:!!nb.clk_run, period:r.period||GAME.period };
+}
+function tdFollowClock(){
+  if(!isPartner() || !TD.lastClk) return;
+  const c=TD.lastClk;
+  const el = c.run ? Math.max(0,(MBR.serverNow()-c.at)/1000) : 0;
+  const secs=Math.max(0, Math.round(c.secs-el));
+  if(c.period!==GAME.period){
+    GAME.period=c.period;
+    const pd=document.getElementById('pdisplay'); if(pd) pd.textContent=PERIOD_LBL(GAME.period);
+    document.getElementById('shot-dots').innerHTML=''; dots=[];
+    ['home','away'].forEach(s=>updFoulsDisplay(s));
+    try{ renderShootStats(); }catch(e){}
+  }
+  GAME.clockSec=secs; GAME.running=c.run && secs>0;
+  updClk();
+}
+
+function tdOnRows(rows){
+  const have=new Map(evts.filter(e=>e.sbid).map(e=>[e.sbid,e]));
+  let added=0, newest=null, stopClock=false;
+  rows.forEach(r=>{
+    if(r.event_type==='clock' || TANDEM_KEYS.has(r.event_type)) tdNoteClock(r);
+    if(!TANDEM_KEYS.has(r.event_type) || have.has(r.id)) return;
+    const e=tdRowToEvt(r); if(!e) return;
+    if(tdCheckDup(e)) return;          // a pure duplicate of a play this phone already has
+    evts.push(e); have.set(e.sbid,e); tdApplySide(e,1); tdDot(e); added++;
+    if(!newest || e.ts>newest.ts) newest=e;
+    if(e.key.startsWith('foul_')||e.key.startsWith('timeout_')) stopClock=true;
+  });
+  if(added){
+    sortEvts();
+    const top=evts[0];
+    if(top && (top.key==='possession_flip')) { GAME.possession=top.side; updPoss(); }
+    else if(top && top.pts>0){ GAME.possession=top.side==='home'?'away':'home'; updPoss(); }
+    const before=GAME.home.score+'-'+GAME.away.score;
+    recomputeFromEvents();
+    // The lead phone keeps the scoreboard current, and stops its clock on the
+    // other phone's fouls and timeouts the same as on its own.
+    if(!isPartner()){
+      if(before!==GAME.home.score+'-'+GAME.away.score) patchLiveScore();
+      if(stopClock && GAME.running){ toggleClock(); }
+    }
+  }
+  tdFollowClock();
+}
+// The other phone undid or fixed a play: bring this phone in line.
+function tdOnIds(rows){
+  const byId=new Map(rows.map(r=>[r.id,r]));
+  let queued=new Set(), editing=new Set();
+  try{ queueLoad().forEach(it=>{ if(it.row&&it.row.id) queued.add(it.row.id); }); }catch(e){}
+  try{ JSON.parse(localStorage.getItem(ED_QUEUE_KEY)||'[]').forEach(r=>editing.add(r.id)); }catch(e){}
+  let changed=false;
+  evts.slice().forEach(e=>{
+    if(!e.sbid || queued.has(e.sbid)) return;
+    const r=byId.get(e.sbid);
+    if(!r){
+      if(!e.remote && Date.now()-evtTs(e)<30000) return;     // may still be on its way up
+      tdApplySide(e,-1); tdUndot(e.id);
+      evts=evts.filter(x=>x!==e); changed=true; return;
+    }
+    if(editing.has(e.sbid)) return;
+    if(r.event_type!==e.key || String(r.player_num??'')!==String(e.pnum??'')){
+      if(!TANDEM_KEYS.has(r.event_type)) return;
+      tdApplySide(e,-1);
+      const side=tdSide(r)||e.side;
+      const p=tdPlayer(side, r.player_num, null);
+      e.key=r.event_type; e.pts=(r.runs!=null?r.runs:getPts(r.event_type));
+      if(e.key.startsWith('3pt')||e.key.startsWith('2pt')) e.three=e.key.startsWith('3pt');
+      e.pid=p?p.id:undefined; e.pnum=p?p.num:undefined; e.plast=p?p.last:undefined; e.pfi=p?p.fi:undefined; e.pfirst=p?p.first:undefined;
+      tdApplySide(e,1); changed=true;
+    }
+  });
+  if(changed){
+    const before=GAME.home.score+'-'+GAME.away.score;
+    recomputeFromEvents();
+    if(!isPartner() && before!==GAME.home.score+'-'+GAME.away.score) patchLiveScore();
+  }
+}
+function tdBadge(){
+  let b=document.getElementById('td-badge');
+  if(!tdOn() || !(MBR.tandem.partners>0 || TD.role==='partner')){ if(b) b.remove(); return; }
+  if(!b){
+    b=document.createElement('div'); b.id='td-badge';
+    b.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:calc(6px + env(safe-area-inset-bottom));z-index:900;'
+      +'font:700 11px/1 "Barlow Condensed",sans-serif;letter-spacing:.08em;padding:5px 10px;border-radius:20px;'
+      +'background:rgba(15,17,23,.82);color:#fff;pointer-events:none;';
+    document.body.appendChild(b);
+  }
+  b.textContent = TD.role==='partner' ? '\u{1F91D} SCORING TOGETHER · OTHER PHONE HAS THE CLOCK'
+                                      : '\u{1F91D} SCORING TOGETHER · YOU HAVE THE CLOCK';
+}
+function tdOnState(st, role){
+  tdBadge();
+  if(st && st.status==='final' && !_gameFinalized && isPartner() && !TD.finalSeen){
+    TD.finalSeen=true;
+    MBR.tandemSyncNow().then(()=>{
+      _gameFinalized=true; GAME.running=false; updClk();
+      MBR.tandemStop(true); clearInterval(TD.tick); tdBadge();
+      localStorage.removeItem('mbr_bb_game');
+      flash(`Final from the other phone: ${GAME.home.short||GAME.home.name} ${GAME.home.score} – ${GAME.away.short||GAME.away.name} ${GAME.away.score}`,'made');
+    });
+    return;
+  }
+  // The lead phone stopped checking in: offer the clock once.
+  if(isPartner() && !MBR.tandem.leadAlive && !TD.leadGoneOffered){
+    TD.leadGoneOffered=true;
+    tdOffer('The other phone dropped off. Take over the clock?', ()=>tdTakeClock(true));
+  }
+  if(MBR.tandem.leadAlive) TD.leadGoneOffered=false;
+}
+function tdOnRole(nw, old){
+  TD.role=nw;
+  if(old==='lead' && nw==='partner'){
+    clearInterval(clkInt); GAME.running=false; updClk();
+    flash('The other phone took the clock — keep logging plays','');
+  }
+  if(old==='partner' && nw==='lead') tdBecomeLead();
+  tdBadge();
+}
+function tdBecomeLead(){
+  tdFollowClock();                       // pick the clock up where the other phone had it
+  const run=GAME.running;
+  GAME.running=false; clearInterval(clkInt);
+  if(run) toggleClock(); else { _lastClkState=null; pushClockState(); }
+  patchLiveScore();
+}
+async function tdTakeClock(quiet){
+  if(!quiet && !confirm('Take over the clock? The other phone keeps logging plays.')) return false;
+  await MBR.tandemSyncNow();
+  const r=await MBR.tandemClaimLead();
+  TD.role=r;
+  if(r==='lead'){ tdBecomeLead(); flash('You have the clock','made'); }
+  tdBadge();
+  return r==='lead';
+}
+// A small, dismissable banner — never a modal that blocks scoring.
+function tdOffer(msg, onYes){
+  document.getElementById('td-offer')?.remove();
+  const d=document.createElement('div'); d.id='td-offer';
+  d.style.cssText='position:fixed;left:10px;right:10px;top:calc(8px + env(safe-area-inset-top));z-index:950;background:#fff;'
+    +'border:1.5px solid #16a34a;border-radius:10px;padding:10px 12px;display:flex;gap:8px;align-items:center;'
+    +'font:600 13px/1.3 "Barlow",sans-serif;color:#0f1117;box-shadow:0 6px 20px rgba(0,0,0,.25)';
+  d.innerHTML=`<div style="flex:1">${msg}</div>
+    <button style="padding:8px 12px;border:none;border-radius:7px;background:#16a34a;color:#fff;font-weight:700">Yes</button>
+    <button style="padding:8px 10px;border:1px solid #d0d3e8;border-radius:7px;background:#fff">Not now</button>`;
+  const [y,n]=d.querySelectorAll('button');
+  y.onclick=()=>{ d.remove(); onYes(); };
+  n.onclick=()=>d.remove();
+  document.body.appendChild(d);
+}
+// Start the link for this game. role: 'lead' | 'partner' | 'keep' (resume).
+async function tdStart(role, pullFirst){
+  if(!G_game_id || G_test_mode || !window.MBR || !MBR.tandemStart) return;
+  clearInterval(TD.tick);
+  TD.tick=setInterval(tdFollowClock, 1000);
+  TD.role = await MBR.tandemStart({ gameId:G_game_id, role, pullFirst:!!pullFirst,
+    onRows:tdOnRows, onIds:tdOnIds, onState:tdOnState, onRole:tdOnRole });
+  // A resumed phone whose game moved on to another phone's clock follows it.
+  if(TD.role==='partner'){ clearInterval(clkInt); GAME.running=false; }
+  tdBadge();
+}
+// Partner joining: use the lead's roster so player numbers line up.
+async function tdLoadLeadRoster(){
+  try{
+    const rows=await sbFetch(`game_events?game_id=eq.${G_game_id}&event_type=eq.roster_set&select=team_id,notes,created_at&order=created_at.desc&limit=10`);
+    ['home','away'].forEach(side=>{
+      const tid=side==='home'?G_home_team_id:G_away_team_id;
+      const r=(rows||[]).find(x=>x.team_id===tid); if(!r) return;
+      const list=tdNotes(r); if(!Array.isArray(list)||!list.length) return;
+      const pfx=side==='home'?'h':'a';
+      PL[side]=list.map((p,i)=>{ const n=parseName(p.name||''); return { id:`${pfx}${i+1}`, fi:n.fi, first:n.first, last:n.last,
+        num:parseInt(p.num)||0, pts:0, reb:0, ast:0, fouls:0, on:!!p.starter, starter:!!p.starter, fgm:0, fga:0, tpm:0, tpa:0 }; });
+    });
+  }catch(e){ console.warn('lead roster', e); }
+}
+// Ask before touching a game someone else is scoring (or already finished),
+// then start it the right way. Returns false if the scorer backed out.
+async function tdBeginGame(){
+  if(!G_game_id || G_test_mode){ enterScorer(); if(G_game_id && !G_test_mode) startGameBackend(); return true; }
+  const choice = await MBR.startGuard({ gameId:G_game_id, allowJoin:true, saveKey:'mbr_bb_game' });
+  if(choice==='cancel' || choice==='watch') return false;
+  if(choice==='join' || choice==='takeover'){
+    await tdLoadLeadRoster();
+    _gameFinalized=false;
+    enterScorer();
+    await tdStart(choice==='join'?'partner':'lead', true);
+    if(choice==='takeover'){
+      sbPatch('games','id=eq.'+G_game_id,{ status:'active' }).catch(()=>{});
+      tdBecomeLead();
+    }
+    flash(choice==='join' ? 'Scoring together — the other phone has the clock' : 'Picked up where it left off','made');
+    return true;
+  }
+  _gameFinalized=false;                   // 'fresh' or 'restart'
+  enterScorer();
+  await startGameBackend();
+  tdStart('lead', false);
+  return true;
+}
 
 // ══ LOG EDITS ═════════════════════════════════
 // Tap a play in the log to fix it: wrong player, made vs missed, 2 vs 3, or the
@@ -2591,7 +2940,8 @@ function renderLog(){
     dot.style.background=e.side==='home'?'var(--hl)':'var(--al)';
     const txt=document.createElement('div');txt.className='ltxt';
     const pn=evtPlayerName(e);
-    txt.textContent=pn?`${pn} — ${getLabel(e.key,e.side)}`:getLabel(e.key,e.side);
+    txt.textContent=(e.dup?'\u26a0 ':'')+(pn?`${pn} — ${getLabel(e.key,e.side)}`:getLabel(e.key,e.side));
+    if(e.remote){ txt.style.fontStyle='italic'; txt.title='Logged on the other phone'; }
     if(edGroup(e.key)){ txt.classList.add('editable'); txt.addEventListener('click',()=>openEdit(e.id)); }
     const clk=document.createElement('div');clk.className='lclk';
     clk.textContent=`${PERIOD_LBL(e.period)} ${fmt(e.clk)}`;
@@ -3029,8 +3379,7 @@ function suTipOff() {
         return;
       }
       errEl.textContent = '';
-      enterScorer();
-      startGameBackend();
+      tdBeginGame();          // asks first if someone is already scoring it
     }).catch(()=>{ errEl.textContent = 'Roster load failed. Use New Game to enter players manually.'; });
     return;
   }
@@ -3074,7 +3423,8 @@ function suTipOff() {
   });
 
   // Already matched a scheduled game (user picked one first): use it as-is.
-  if(G_game_id){ enterScorer(); if(!G_test_mode) startGameBackend(); else scheduleSave(); return; }
+  if(G_game_id && !G_test_mode){ tdBeginGame(); return; }
+  if(G_game_id){ enterScorer(); scheduleSave(); return; }
   if(G_test_mode){ enterScorer(); scheduleSave(); return; }
 
   // Unscheduled New Game — resolve each team; a name that isn't in the schedule
@@ -3120,7 +3470,7 @@ function suTipOff() {
     }
     errEl.textContent=''; errEl.style.color='';
     enterScorer();
-    if(G_game_id) startGameBackend(); else scheduleSave();
+    if(G_game_id){ await startGameBackend(); tdStart('lead', false); } else scheduleSave();
   })().catch(()=>{ errEl.textContent=''; errEl.style.color=''; enterScorer(); scheduleSave(); });
 }
 
@@ -3741,6 +4091,11 @@ function confirmEndGame(){
 }
 async function endGame(){
   qendClose();
+  if(isPartner()){
+    if(!confirm('The other phone runs the clock and normally ends the game. End it from this phone?')) return;
+    if(!(await tdTakeClock(true))) return;
+  }
+  if(tdOn()){ try{ await MBR.tandemSyncNow(); }catch(e){} }   // every play from both phones in the final
   GAME.running=false;clearInterval(clkInt);
   // Always give the scorer the local downloads.
   // Report first: the PDF takes a moment to build and iOS shows one share sheet
@@ -3765,6 +4120,7 @@ async function endGame(){
     await emailGameReport();
     flash('Final saved · report emailed','made');
     localStorage.removeItem('mbr_bb_game');
+    try{ MBR.tandemStop(true); clearInterval(TD.tick); tdBadge(); }catch(e){}
     offerNextGame();
   } else if(G_test_mode){
     flash('Test game ended — nothing saved','');

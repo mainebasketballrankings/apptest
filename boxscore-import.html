@@ -754,7 +754,7 @@ async function parsePdfWithClaude(pdfText, kind) {
     headers: { 'Content-Type': 'application/json',
       'Authorization': `Bearer ${SUPABASE_ANON}` },
     body: JSON.stringify({
-      model: 'claude-sonnet-4-5',
+      model: 'claude-sonnet-5-5',
       // A four-page football box score with both teams' offense, defense and
       // kicking runs well past 4,000 tokens of JSON; the reply got cut off
       // mid-object and failed as "Property name must be a string literal".
@@ -769,7 +769,13 @@ async function parsePdfWithClaude(pdfText, kind) {
   }
 
   const data = await resp.json();
+  // claude-proxy always answers 200, even when Anthropic returned an error,
+  // so the error arrives in the body. Surface it instead of parsing nothing.
+  if (data.type === 'error' || data.error) {
+    throw new Error('AI service: ' + (data.error?.message || JSON.stringify(data.error || data)));
+  }
   const raw  = data.content?.find(b => b.type === 'text')?.text || '';
+  if (!raw.trim()) throw new Error('The AI returned no text (stop reason: ' + (data.stop_reason || 'unknown') + ').');
   if (data.stop_reason === 'max_tokens') {
     throw new Error('The box score was too long to read in one pass (the reply was cut off). Try again, or split the PDF.');
   }

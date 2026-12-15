@@ -459,6 +459,12 @@
         <option value="2027">26-27</option>
         <option value="2026">25-26</option>
         <option value="2025">24-25</option>
+        <option value="2024">23-24</option>
+        <option value="2023">22-23</option>
+        <option value="2021">20-21</option>
+        <option value="2020">19-20</option>
+        <option value="2019">18-19</option>
+        <option value="2018">17-18</option>
       </select>
     </div>
   </div>
@@ -508,7 +514,17 @@
 
 
   // Win point values by class
-  const WIN_PTS = { A: 40, B: 38, C: 36, D: 34, S: 32, '8': 30 };
+  // Class AA existed through 24-25: a win over an AA team is worth 42
+  const WIN_PTS = { AA: 42, A: 40, B: 38, C: 36, D: 34, S: 32, '8': 30 };
+
+  // Past basketball seasons use each team's class/region from THAT season's
+  // rankings snapshot, not today's classification.
+  function isPastSeason(season) {
+    const d = new Date();
+    const cur = (d.getMonth() + 1) >= 7 ? d.getFullYear() + 1 : d.getFullYear();
+    return season < cur;
+  }
+  const CLASS_ORDER = ['AA', 'A', 'B', 'C', 'D', 'S'];
 
   const SPORT_IDS = {
     'basketball':   'b31ab283-b28e-4ba8-9684-b1cf30cea219',
@@ -596,7 +612,26 @@
 
     sel.innerHTML = '';
 
-    if (activeSport === 'basketball') {
+    if (activeSport === 'basketball' && isPastSeason(activeSeason)) {
+      label.textContent = 'Region';
+      const data = await getSportData(SPORT_IDS.basketball, activeSeason, true);
+      if (regionCancelled()) return;
+      const seen = new Map();
+      data.teamList.forEach(t => {
+        if (t.cls && t.regionId && !seen.has(t.regionId))
+          seen.set(t.regionId, { regionId: t.regionId, cls: t.cls, region: t.regionAbbr || '' });
+      });
+      const combos = [...seen.values()].sort((a, b) =>
+        (CLASS_ORDER.indexOf(a.cls) - CLASS_ORDER.indexOf(b.cls)) || a.region.localeCompare(b.region));
+      combos.forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c.regionId;
+        opt.textContent = `${c.cls} ${c.region}`.trim();
+        sel.appendChild(opt);
+      });
+      activeRegion = combos[0]?.regionId || null;
+      if (activeRegion) sel.value = activeRegion;
+    } else if (activeSport === 'basketball') {
       label.textContent = 'Region';
       const { data } = await sb
         .from('team_classifications')
@@ -904,7 +939,11 @@
         fetchAll(o => sb.from('teams')
           .select('id, school_name, logo_url, gender, team_class, team_region, active', o)
           .eq('sport_id', sportId).order('id')),
-        isBasketball
+        isBasketball && isPastSeason(season)
+          ? fetchAll(o => sb.from('rankings_snapshots')
+              .select('team_id, team_class, team_region', o)
+              .eq('season_year', season).eq('is_latest', true).order('team_id'))
+          : isBasketball
           ? fetchAll(o => sb.from('team_classifications')
               .select('team_id, classes ( name ), regions ( id, name, abbreviation ), classification_cycles!inner ( is_current )', o)
               .eq('classification_cycles.is_current', true).order('team_id'))
@@ -922,6 +961,11 @@
 
       const clsById = {};
       clsRows.forEach(r => {
+        if ('team_class' in r) {           // past season: from that season's snapshot
+          if (r.team_class) clsById[r.team_id] = { cls: r.team_class,
+            regionId: `${r.team_class}|${r.team_region || ''}`, regionAbbr: r.team_region || null };
+          return;
+        }
         clsById[r.team_id] = { cls: r.classes?.name || null, regionId: r.regions?.id || null,
                                regionAbbr: r.regions?.abbreviation || null };
       });
@@ -938,7 +982,8 @@
 
       // PI pool: active teams (non-basketball also needs a real class).
       const allTeamIds = teamList
-        .filter(t => t.active && (isBasketball || (t.team_class && t.team_class !== '0')))
+        .filter(t => (t.active || (isBasketball && isPastSeason(season)))
+          && (isBasketball || (t.team_class && t.team_class !== '0')))
         .map(t => t.id);
       const pool = new Set(allTeamIds);
 
@@ -1158,7 +1203,7 @@
       html += `
       <tr class="team-row ${isExp ? 'expanded' : ''}" data-team-id="${team.id}">
         <td class="td-rank">${i + 1}</td>
-        <td><div class="td-team">${logoEl}<span class="team-name-cell">${team.school_name}</span><a href="team.html?team_id=${team.id}" onclick="event.stopPropagation()" style="margin-left:8px;font-size:11px;font-family:'Barlow Condensed',sans-serif;font-weight:700;color:var(--green);text-decoration:none;opacity:0.7" title="Team detail">↗</a></div></td>
+        <td><div class="td-team">${logoEl}<span class="team-name-cell">${team.school_name}</span><a href="team.html?team_id=${team.id}&season=${activeSeason}" onclick="event.stopPropagation()" style="margin-left:8px;font-size:11px;font-family:'Barlow Condensed',sans-serif;font-weight:700;color:var(--green);text-decoration:none;opacity:0.7" title="Team detail">↗</a></div></td>
         <td class="td-num">${recStr}</td>
         ${IS_FOOTBALL ? '' : `<td class="td-num hide-mobile">${pi.toFixed(3)}</td>`}
         <td class="td-num">${heal.toFixed(IS_FOOTBALL ? 4 : 3)}</td>

@@ -267,14 +267,17 @@ async function loadMatchup() {
     if (!latestMap[s.team_id]) latestMap[s.team_id] = s;
   }
 
-  // Fix 2: Only fetch team_classifications for the two teams in this game
-  // (class/region data for all other teams comes from the team join in snapshots)
+  // Current-cycle class/region for EVERY team in this sport, not just the two
+  // in the game. Basketball keeps class/region only in team_classifications
+  // (teams.team_class is null), so without the full map every other team fell
+  // out of the class/region pools and both teams always showed "#1 A | #1 A North".
   const clsMap = {};
-  const twoTeamIds = [home.id, away.id].filter(Boolean);
-  if (twoTeamIds.length) {
+  for (let i = 0; i < sportTeamIds.length; i += 200) {
+    if (myVersion !== _loadVersion) return;
     const { data: clsData } = await sb.from('team_classifications')
-      .select('team_id, classes(name), regions(name, abbreviation)')
-      .in('team_id', twoTeamIds);
+      .select('team_id, classes(name), regions(name, abbreviation), classification_cycles!inner(is_current)')
+      .eq('classification_cycles.is_current', true)
+      .in('team_id', sportTeamIds.slice(i, i + 200));
     if (clsData) for (const row of clsData) {
       clsMap[row.team_id] = {
         cls: row.classes?.name || null,

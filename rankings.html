@@ -353,6 +353,10 @@
       <option value="2026">25-26</option>
       <option value="2025">24-25</option>
       <option value="2024">23-24</option>
+      <option value="2023">22-23</option>
+      <option value="2021">20-21</option>
+      <option value="2020">19-20</option>
+      <option value="2019">18-19</option>
       <option value="2018">17-18</option>
     </select>
     <script>
@@ -424,7 +428,7 @@
   let activeSeason = parseInt(localStorage.getItem('mbr_rankings_season') || '2026');
   // A stale saved season (e.g. 2025 for a fall sport) would load an empty table
   // forever, since nothing on the page can clear it. Drop anything unusable.
-  if (![2018, 2024, 2025, 2026, 2027].includes(activeSeason)) activeSeason = 2026;
+  if (![2018, 2019, 2020, 2021, 2023, 2024, 2025, 2026, 2027].includes(activeSeason)) activeSeason = 2026;
 
   // Season dropdown — default seasons per sport
   const SPORT_DEFAULT_SEASON = {
@@ -542,7 +546,7 @@
   }
 
   // Past seasons show each team's class/region from THAT season's snapshot
-  // (e.g. 17-18 had Class AA); the current season uses today's classifications.
+  // (AA existed through 24-25); the current season uses today's classifications.
   function isPastSeason() {
     const d = new Date();
     const cur = (d.getMonth() + 1) >= 7 ? d.getFullYear() + 1 : d.getFullYear();
@@ -560,7 +564,7 @@
     return REGION_NAMES[abbr] || abbr;
   }
 
-  // Adds a Class AA tab when the loaded season has AA teams (17-18 and earlier).
+  // Adds a Class AA tab when the loaded season has AA teams (AA existed through 24-25).
   let _classTabsKey = '';
   function syncClassTabs() {
     const base = SPORT_CLASSES[activeSport] || ['A','B','C','D','S'];

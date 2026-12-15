@@ -633,33 +633,27 @@
       return;
     }
 
+    // ── Data: one cached load per sport + season ─────────────────
+    // Everything below comes from getSportData(), which pulls the whole
+    // season's games, teams, classifications and ranks once and keeps them in
+    // memory. Switching region or gender then recalculates instantly with no
+    // network calls. (It used to re-run ~15 sequential queries every time,
+    // fetching each game twice with nested joins, then a second identical
+    // pass just to count scheduled games.)
+    const sportId = SPORT_IDS[activeSport];
+    const season  = activeSeason;
+    const data = await getSportData(sportId, season, activeSport === 'basketball');
+    if (cancelled()) return;
+    const minDenom = data.minDenom;
+
     let teams = [];
-
     if (activeSport === 'basketball') {
-      // Basketball: get teams via team_classifications + region
-      const { data: tcData } = await sb
-        .from('team_classifications')
-        .select(`
-          team:team_id ( id, school_name, gender, logo_url ),
-          classes ( name ),
-          regions ( id, name, abbreviation )
-        `)
-        .eq('region_id', activeRegion);
-
-      if (!tcData || !tcData.length) {
-        document.getElementById('tableWrap').innerHTML =
-          '<div class="empty"><h3>No teams found</h3><p>No teams in this region.</p></div>';
-        return;
-      }
-      teams = tcData
-        .filter(tc => tc.team?.gender === activeGender)
-        .map(tc => ({ ...tc.team, class: tc.classes?.name, region: tc.regions?.abbreviation }));
+      teams = data.teamList
+        .filter(t => t.regionId === activeRegion && t.gender === activeGender && t.cls)
+        .map(t => ({ ...t, class: t.cls, region: t.regionAbbr }));
     } else {
-      // Other sports: get teams by sport_id + team_class + team_region
       const SPORTS_NO_REGION = ['lacrosse', 'volleyball'];
       const hasRegion = !SPORTS_NO_REGION.includes(activeSport);
-
-      // activeRegion is 'A|North' for sports with regions, 'A' for LAX
       let classFilter, regionFilter;
       if (hasRegion && activeRegion && activeRegion.includes('|')) {
         [classFilter, regionFilter] = activeRegion.split('|');
@@ -667,233 +661,40 @@
         classFilter  = activeRegion;
         regionFilter = null;
       }
-
-      const q = sb.from('teams')
-        .select('id, school_name, gender, logo_url, team_class, team_region')
-        .eq('sport_id', SPORT_IDS[activeSport])
-        .eq('team_class', classFilter)
-        .eq('active', true);
-
-      if (regionFilter) q.eq('team_region', regionFilter);
-      else if (hasRegion) q.is('team_region', null);
-
-      const singleGender = SPORT_GENDER[activeSport];
-      if (singleGender) {
-        q.eq('gender', singleGender);
-      } else {
-        q.eq('gender', activeGender);
-      }
-
-      const { data: teamData } = await q;
-      teams = (teamData || []).map(t => ({ ...t, class: t.team_class }));
+      const g = SPORT_GENDER[activeSport] || activeGender;
+      teams = data.teamList
+        .filter(t => t.active && t.team_class === classFilter && t.gender === g
+          && (regionFilter ? t.team_region === regionFilter : (!hasRegion || !t.team_region)))
+        .map(t => ({ ...t, class: t.team_class }));
     }
 
-    if (cancelled()) return;
+    teams = teams.filter(t => (t.team_class || t.class) && (t.team_class || t.class) !== '0');
     if (!teams.length) {
       document.getElementById('tableWrap').innerHTML =
         '<div class="empty"><h3>No teams</h3><p>No teams found for this selection.</p></div>';
       return;
     }
 
-    // Filter out teams without class or with class '0' (unclassified/co-op)
-    teams = teams.filter(t => (t.team_class || t.class) && (t.team_class || t.class) !== '0');
+    // Only teams with a rankings snapshot this season (e.g. drops MCI boys lax)
+    if (teams.some(t => data.snapIds.has(t.id))) teams = teams.filter(t => data.snapIds.has(t.id));
 
-    let teamIds = teams.map(t => t.id);
-    const season  = activeSeason;
-    const sportId = SPORT_IDS[activeSport];
+    const snapMap = data.snapMap;
+    const schedCountMap = data.schedCountMap;
+    const getScheduled = (tid) => Math.max(schedCountMap[tid] || 0, minDenom);
 
-    // Filter to only teams that have a rankings snapshot for this season
-    // (excludes teams not playing this year, e.g. MCI boys lax)
-    // rankings_latest has one row per team (its newest season), so this is a few
-    // hundred rows instead of the whole season's history. An older season isn't
-    // in it, so fall back to the full table for that.
-    let { data: snapshotTeams } = await sb
-      .from('rankings_latest')
-      .select('team_id')
-      .in('team_id', teamIds)
-      .eq('season_year', season)
-      .limit(2000);
-    if (!snapshotTeams || !snapshotTeams.length) {
-      ({ data: snapshotTeams } = await sb
-        .from('rankings_snapshots')
-        .select('team_id')
-        .in('team_id', teamIds)
-        .eq('season_year', season)
-        .limit(2000));
-    }
-    if (snapshotTeams && snapshotTeams.length) {
-      const snapshotIds = new Set(snapshotTeams.map(s => s.team_id));
-      teams = teams.filter(t => snapshotIds.has(t.id));
-      teamIds = teams.map(t => t.id);
-    }
-
-    // Season end date cutoffs — keyed by sport + season year
-    // Cutoffs come from the season_cutoffs table, not a constant here. They used
-    // to be hardcoded, and the fall-sport entries were a year late: soccer-2026
-    // read 2026-10-22 for a season played in autumn 2025, so nothing was ever
-    // excluded and playoff results counted toward Heal Points. Reading them from
-    // the database means this page, the nightly stamp and the app can't drift.
-    const effectiveCutoff = await getSeasonCutoff(
-      SPORT_IDS[activeSport], season,
-      activeSport === 'football'
-        ? (activeRegion?.split('|')[0] || activeRegion) : null);
-    // Minimum divisor (soccer dropped it from 12 to 8 for 2026-27).
-    const minDenom = await getMinDenom(SPORT_IDS[activeSport], season);
-
-    // Game select — basketball uses team_classifications for oppClass, others use team_class
-    const gameSelect = activeSport === 'basketball'
-      ? `id, game_date, home_score, away_score, is_neutral_site, status,
-         home_team:home_team_id ( id, school_name, logo_url,
-           team_classifications ( classes ( name ) ) ),
-         away_team:away_team_id ( id, school_name, logo_url,
-           team_classifications ( classes ( name ) ) )`
-      : `id, game_date, home_score, away_score, is_neutral_site, status,
-         home_team:home_team_id ( id, school_name, logo_url, team_class ),
-         away_team:away_team_id ( id, school_name, logo_url, team_class )`;
-
-    // Load ALL teams for this sport to calculate opponent PI correctly
-    const allTeamsQuery = sb.from('teams')
-      .select('id, team_class')
-      .eq('sport_id', sportId)
-      .eq('active', true);
-    // For non-basketball sports, exclude teams with no class (co-op/unclassified)
-    if (activeSport !== 'basketball') allTeamsQuery.not('team_class', 'is', null).neq('team_class', '0');
-    const allTeamsResp = await allTeamsQuery;
-    const allTeamIds = (allTeamsResp.data || []).map(t => t.id);
-
-    // Fetch all games for this sport in chunks if needed
-    const fetchGames = async (field, ids) => {
-      const results = [];
-      const chunkSize = 100;
-      for (let i = 0; i < ids.length; i += chunkSize) {
-        if (cancelled()) return results; // abandon early if a newer load started
-        const chunk = ids.slice(i, i + chunkSize);
-        const q = sb.from('games')
-          .select(gameSelect)
-          .in(field, chunk)
-          .eq('sport_id', sportId)
-          .eq('season_year', season)
-          .neq('status', 'cancelled')
-          .eq('is_tournament', false)
-          .eq('is_preseason', false)   // scrimmages/exhibitions don't count
-          .order('game_date', { ascending: true });
-        if (effectiveCutoff) q.lte('game_date', effectiveCutoff);
-        const { data } = await q;
-        if (data) results.push(...data);
-      }
-      return results;
-    };
-
-    if (cancelled()) return;
-    const [allHomeGames, allAwayGames] = await Promise.all([
-      fetchGames('home_team_id', allTeamIds),
-      fetchGames('away_team_id', allTeamIds),
-    ]);
-
-    const seen = new Set();
-    const allGames = [];
-    for (const g of [...allHomeGames, ...allAwayGames]) {
-      if (!seen.has(g.id)) { seen.add(g.id); allGames.push(g); }
-    }
-
-    // Filter to just the selected region's teams for display
-    const games = allGames.filter(g =>
-      teamIds.includes(g.home_team?.id) || teamIds.includes(g.away_team?.id)
-    );
-
-    // Fetch ALL games (final + scheduled) for schedule length calculation
-    const fetchAllScheduled = async (field, ids) => {
-      const results = [];
-      const chunkSize = 100;
-      for (let i = 0; i < ids.length; i += chunkSize) {
-        if (cancelled()) return results; // abandon early if a newer load started
-        const chunk = ids.slice(i, i + chunkSize);
-        const q = sb.from('games')
-          .select('id, home_team_id, away_team_id')
-          .in(field, chunk)
-          .eq('sport_id', sportId)
-          .eq('season_year', season)
-          .eq('is_tournament', false)
-          .eq('is_preseason', false)
-          .neq('status', 'cancelled');
-        if (effectiveCutoff) q.lte('game_date', effectiveCutoff);
-        const { data } = await q;
-        if (data) results.push(...data);
-      }
-      return results;
-    };
-
-    if (cancelled()) return;
-    const [schedHome, schedAway] = await Promise.all([
-      fetchAllScheduled('home_team_id', allTeamIds),
-      fetchAllScheduled('away_team_id', allTeamIds),
-    ]);
-
-    // Build scheduled game count per team (deduplicated)
-    const schedGameIds = new Set();
-    const schedCountMap = {}; // team_id -> scheduled game count
-    for (const g of [...schedHome, ...schedAway]) {
-      if (schedGameIds.has(g.id)) continue;
-      schedGameIds.add(g.id);
-      schedCountMap[g.home_team_id] = (schedCountMap[g.home_team_id] || 0) + 1;
-      schedCountMap[g.away_team_id] = (schedCountMap[g.away_team_id] || 0) + 1;
-    }
-
-    const getScheduled = (tid) => {
-      const count = schedCountMap[tid] || 0;
-      return Math.max(count, minDenom);
-    };
-
-    // Hide teams that aren't actually playing this season. A team with zero
-    // games scheduled isn't fielding a squad (e.g. John Bapst field hockey,
-    // Valley football), but a stale rankings snapshot from an earlier push
-    // keeps them on the board otherwise.
-    //
-    // The guard matters: in the preseason NOBODY has games loaded yet, and
-    // filtering unconditionally would empty the whole page. So this only
-    // applies once at least one team in the sport has a schedule.
-    const anyScheduled = Object.keys(schedCountMap).length > 0;
-    if (anyScheduled) {
+    // Hide teams with no games scheduled — but only once anyone has a schedule,
+    // or the preseason page would be empty.
+    if (Object.keys(schedCountMap).length > 0) {
       const before = teams.length;
       teams = teams.filter(t => (schedCountMap[t.id] || 0) > 0);
-      teamIds = teams.map(t => t.id);
       if (teams.length !== before) {
         console.log(`[rankings] hid ${before - teams.length} team(s) with no games scheduled`);
       }
     }
+    let teamIds = teams.map(t => t.id);
+    const allGames = data.games;
+    const allTeamIds = data.allTeamIds;
 
-    // Load rank from rankings_snapshots — paginate to avoid .in() size limits
-    const snapMap = {};
-    if (allTeamIds.length) {
-      const snapChunkSize = 200;
-      for (let i = 0; i < allTeamIds.length; i += snapChunkSize) {
-        if (cancelled()) return;
-        const chunk = allTeamIds.slice(i, i + snapChunkSize);
-        // Newest rank per team from rankings_latest; older seasons fall back to
-        // the full snapshot table.
-        let { data: snapData } = await sb
-          .from('rankings_latest')
-          .select('team_id, rank_overall')
-          .eq('season_year', season)
-          .in('team_id', chunk)
-          .limit(2000);
-        if (!snapData || !snapData.length) {
-          ({ data: snapData } = await sb
-            .from('rankings_snapshots')
-            .select('team_id, rank_overall')
-            .eq('season_year', season)
-            .in('team_id', chunk)
-            .order('snapshot_date', { ascending: false })
-            .limit(2000));
-        }
-        if (snapData) {
-          snapData.forEach(s => {
-            if (!snapMap[s.team_id]) snapMap[s.team_id] = { rank: s.rank_overall };
-          });
-        }
-      }
-    }
-    if (cancelled()) return;
 
     // ── Step 1: Calculate PI for ALL teams in the sport ──────────
     // PI = sum of win point values / max(scheduled, minDenom); 0 wins -> 1.0
@@ -990,6 +791,115 @@
       '<div class="empty"><h3>Failed to load</h3><p>Check your connection and try refreshing.</p></div>';
   }
 }
+
+
+  // ── Season data cache ─────────────────────────────────────────
+  // Keyed by sport + season. Holds what every region/gender view needs.
+  const _sportDataCache = {};
+
+  // Fetch every row of a query in 1000-row pages (PostgREST caps a response at
+  // 1000 rows; the old per-chunk game queries were close to being cut off
+  // silently by season's end). First page tells us the total, the rest go in
+  // parallel.
+  async function fetchAll(build) {
+    const PAGE = 1000;
+    const { data, count, error } = await build({ count: 'exact' }).range(0, PAGE - 1);
+    if (error) throw error;
+    const out = data || [];
+    if (count != null && count > PAGE) {
+      const pages = [];
+      for (let from = PAGE; from < count; from += PAGE) pages.push(build().range(from, from + PAGE - 1));
+      const rest = await Promise.all(pages);
+      for (const r of rest) { if (r.error) throw r.error; out.push(...(r.data || [])); }
+    }
+    return out;
+  }
+
+  async function getSportData(sportId, season, isBasketball) {
+    const key = `${sportId}|${season}`;
+    if (_sportDataCache[key]) return _sportDataCache[key];
+    const p = (async () => {
+      const cutoff = await getSeasonCutoff(sportId, season, null);
+      const minDenom = await getMinDenom(sportId, season);
+
+      const [teamRows, clsRows, gameRows] = await Promise.all([
+        fetchAll(o => sb.from('teams')
+          .select('id, school_name, logo_url, gender, team_class, team_region, active', o)
+          .eq('sport_id', sportId).order('id')),
+        isBasketball
+          ? fetchAll(o => sb.from('team_classifications')
+              .select('team_id, classes ( name ), regions ( id, name, abbreviation ), classification_cycles!inner ( is_current )', o)
+              .eq('classification_cycles.is_current', true).order('team_id'))
+          : Promise.resolve([]),
+        fetchAll(o => {
+          let q = sb.from('games')
+            .select('id, game_date, home_team_id, away_team_id, home_score, away_score, is_neutral_site, status', o)
+            .eq('sport_id', sportId).eq('season_year', season)
+            .neq('status', 'cancelled').eq('is_tournament', false).eq('is_preseason', false)
+            .order('id');
+          if (cutoff) q = q.lte('game_date', cutoff);
+          return q;
+        }),
+      ]);
+
+      const clsById = {};
+      clsRows.forEach(r => {
+        clsById[r.team_id] = { cls: r.classes?.name || null, regionId: r.regions?.id || null,
+                               regionAbbr: r.regions?.abbreviation || null };
+      });
+
+      // Team objects in the same shape the calculation below always used.
+      const teamsById = {};
+      const teamList = teamRows.map(t => {
+        const c = clsById[t.id] || {};
+        const obj = { ...t, cls: c.cls || null, regionId: c.regionId || null, regionAbbr: c.regionAbbr || null,
+                      team_classifications: c.cls ? [{ classes: { name: c.cls } }] : [] };
+        teamsById[t.id] = obj;
+        return obj;
+      });
+
+      // PI pool: active teams (non-basketball also needs a real class).
+      const allTeamIds = teamList
+        .filter(t => t.active && (isBasketball || (t.team_class && t.team_class !== '0')))
+        .map(t => t.id);
+      const pool = new Set(allTeamIds);
+
+      const games = [];
+      const schedCountMap = {};
+      for (const g of gameRows) {
+        if (!pool.has(g.home_team_id) && !pool.has(g.away_team_id)) continue;
+        schedCountMap[g.home_team_id] = (schedCountMap[g.home_team_id] || 0) + 1;
+        schedCountMap[g.away_team_id] = (schedCountMap[g.away_team_id] || 0) + 1;
+        games.push({ ...g,
+          home_team: teamsById[g.home_team_id] || { id: g.home_team_id },
+          away_team: teamsById[g.away_team_id] || { id: g.away_team_id } });
+      }
+      games.sort((a, b) => a.game_date.localeCompare(b.game_date));
+
+      // Newest rank per team; an older season isn't in rankings_latest, so fall
+      // back to the full snapshot table.
+      const ids = teamList.map(t => t.id);
+      const snapChunks = async (table) => {
+        const reqs = [];
+        for (let i = 0; i < ids.length; i += 200) {
+          let q = sb.from(table).select('team_id, rank_overall')
+            .eq('season_year', season).in('team_id', ids.slice(i, i + 200));
+          if (table === 'rankings_snapshots') q = q.order('snapshot_date', { ascending: false }).limit(5000);
+          reqs.push(q);
+        }
+        return (await Promise.all(reqs)).flatMap(r => r.data || []);
+      };
+      let snaps = await snapChunks('rankings_latest');
+      if (!snaps.length) snaps = await snapChunks('rankings_snapshots');
+      const snapMap = {};
+      snaps.forEach(s => { if (!snapMap[s.team_id]) snapMap[s.team_id] = { rank: s.rank_overall }; });
+
+      return { teamList, teamsById, allTeamIds, games, schedCountMap, snapMap,
+               snapIds: new Set(Object.keys(snapMap)), minDenom };
+    })();
+    _sportDataCache[key] = p;
+    try { return await p; } catch (e) { delete _sportDataCache[key]; throw e; }
+  }
 
   // ── Render table ───────────────────────────────────────────────
 

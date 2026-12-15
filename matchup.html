@@ -224,7 +224,7 @@ window.mbrAuthCallback = function(user, isPaid) {
   applyGate(isPaid);
   const gameId = new URLSearchParams(window.location.search).get('game_id');
   // Always load today's game switcher
-  const today = new Date().toISOString().slice(0, 10);
+  const today = (function(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');})(new Date()) /* local date, not UTC */;
   loadTodaysGames(gameId, today);
   // loadMatchup already fired on page load — only re-run if paid (to unlock full content)
   if (isPaid && gameId) loadMatchup();
@@ -715,7 +715,7 @@ async function loadTodaysGames(currentGameId, gameDate) {
   // Start loading today's games immediately — don't wait for auth
   // loadMatchup() still gates on isPaid via mbrAuthCallback
   const _gameId = new URLSearchParams(window.location.search).get('game_id');
-  const _today = new Date().toISOString().slice(0, 10);
+  const _today = (function(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');})(new Date()) /* local date, not UTC */;
   loadTodaysGames(_gameId, _today);
   if (_gameId) loadMatchup(); // try loading — applyGate() will show paywall if not paid
 </script>

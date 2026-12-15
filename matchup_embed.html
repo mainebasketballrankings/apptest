@@ -1094,7 +1094,7 @@ async function loadTodaysGames(currentGameId, gameDate) {
 </script>
 <script>
   const _gameId = new URLSearchParams(window.location.search).get('game_id');
-  const _today = new Date().toISOString().slice(0, 10);
+  const _today = (function(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');})(new Date()) /* local date, not UTC */;
   loadTodaysGames(_gameId, _today);
   if (_gameId) loadMatchup();
   else document.getElementById('content').innerHTML = '<div class="state-msg">Select a game above.</div>';

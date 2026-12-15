@@ -367,11 +367,13 @@ function gameCard(g, snaps) {
       <span class="pick-label">Pick</span>
       <span class="pick-team ${pickWon === false ? 'wrong' : ''}">${g.pick_team}</span>
       <span class="pick-spread">+${(+g.spread).toFixed(1)}</span>
+      ${g.projected_total != null ? `<span class="pick-spread" title="Projected combined score">· Total ${(+g.projected_total).toFixed(1)}</span>` : ''}
       ${isFinal ? `<span class="result-icon ${pickWon ? 'correct' : 'wrong'}">${pickWon ? '✓' : '✗'}</span>` : ''}
       ${staxEl(g.stax_index)}
     </div>` : `
     <div class="card-pick">
       <span class="no-pick">No pick</span>
+      ${g.projected_total != null ? `<span class="pick-spread" title="Projected combined score">· Total ${(+g.projected_total).toFixed(1)}</span>` : ''}
       ${staxEl(g.stax_index)}
     </div>`;
 
@@ -415,7 +417,7 @@ const ds = toISO(currentDate);
   const { data: games, error } = await sb
     .from('games')
     .select(`
-      id, status, stax_index, pick_team, spread, is_tournament, event, home_seed, away_seed,
+      id, status, stax_index, pick_team, spread, projected_total, is_tournament, event, home_seed, away_seed,
       home_score, away_score,
       home_team:home_team_id ( id, school_name, logo_url, sport_id, gender ),
       away_team:away_team_id ( id, school_name, logo_url )

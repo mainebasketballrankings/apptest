@@ -269,7 +269,7 @@ async function loadMatchup() {
   // 1. Fetch game
   const { data: game, error: gErr } = await sb.from('games').select(`
     id, game_date, game_time, location, sport_id, season_year,
-    home_score, away_score, status, stax_index, pick_team, spread, win_prob, is_neutral_site,
+    home_score, away_score, status, stax_index, pick_team, spread, projected_total, win_prob, is_neutral_site,
     home_team:home_team_id ( id, school_name, gender, logo_url, team_class, team_region,
       team_classifications ( classes(name), regions(name,abbreviation) ) ),
     away_team:away_team_id ( id, school_name, gender, logo_url, team_class, team_region,
@@ -497,6 +497,7 @@ function buildMatchup({ game, home, away, hSnap, aSnap,
       <span>Model Pick:</span>
       <span class="pick-team-label">${pickName}</span>
       <span class="spread-label">+${Math.abs(game.spread).toFixed(1)}</span>
+      ${game.projected_total != null ? `<span style="color:var(--border)">·</span><span>Total</span><span class="spread-label">${Number(game.projected_total).toFixed(1)}</span>` : ''}
     </div>`;
   }
 

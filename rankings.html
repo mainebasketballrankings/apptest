@@ -353,6 +353,7 @@
       <option value="2026">25-26</option>
       <option value="2025">24-25</option>
       <option value="2024">23-24</option>
+      <option value="2018">17-18</option>
     </select>
     <script>
       (function(){
@@ -423,7 +424,7 @@
   let activeSeason = parseInt(localStorage.getItem('mbr_rankings_season') || '2026');
   // A stale saved season (e.g. 2025 for a fall sport) would load an empty table
   // forever, since nothing on the page can clear it. Drop anything unusable.
-  if (![2024, 2025, 2026, 2027].includes(activeSeason)) activeSeason = 2026;
+  if (![2018, 2024, 2025, 2026, 2027].includes(activeSeason)) activeSeason = 2026;
 
   // Season dropdown — default seasons per sport
   const SPORT_DEFAULT_SEASON = {
@@ -495,7 +496,7 @@
     // within URL length limits. rankings_latest only holds each team's newest
     // season, so an older season comes back empty and falls back to the full
     // snapshot table below.
-    const SNAP_COLS = `team_id, id, rank_overall, rank_class, rank_region, snapshot_date, pi, heal_points, dirigo, mheals_18, wins, losses, avg_pf, avg_pa, sos, pct_perfect, signature_win, ats_record, win_pct, tournament_odds`;
+    const SNAP_COLS = `team_id, id, rank_overall, rank_class, rank_region, snapshot_date, pi, heal_points, dirigo, mheals_18, wins, losses, avg_pf, avg_pa, sos, pct_perfect, signature_win, ats_record, win_pct, tournament_odds, team_class, team_region`;
     const chunkSize = 200;
     let allRows = [];
     for (const table of ['rankings_latest', 'rankings_snapshots']) {
@@ -540,20 +541,42 @@
     renderTable();
   }
 
+  // Past seasons show each team's class/region from THAT season's snapshot
+  // (e.g. 17-18 had Class AA); the current season uses today's classifications.
+  function isPastSeason() {
+    const d = new Date();
+    const cur = (d.getMonth() + 1) >= 7 ? d.getFullYear() + 1 : d.getFullYear();
+    return activeSeason < cur;
+  }
+
   function getClass(row) {
+    if (isPastSeason() && row.team_class) return row.team_class;
     return row.team?.team_class || row.team?.team_classifications?.[0]?.classes?.name || '?';
   }
 
   function getRegion(row) {
+    if (isPastSeason() && row.team_class) return [row.team_class, row.team_region].filter(Boolean).join(' ');
     const abbr = row.team?.team_classifications?.[0]?.regions?.abbreviation || '';
     return REGION_NAMES[abbr] || abbr;
   }
 
-  function updateClassTabs() {
-    const classes = SPORT_CLASSES[activeSport] || ['A','B','C','D','S'];
+  // Adds a Class AA tab when the loaded season has AA teams (17-18 and earlier).
+  let _classTabsKey = '';
+  function syncClassTabs() {
+    const base = SPORT_CLASSES[activeSport] || ['A','B','C','D','S'];
+    const list = allData.some(r => getClass(r) === 'AA') ? ['AA', ...base] : base;
+    const key = activeSport + '|' + list.join(',');
+    if (key === _classTabsKey) return;
+    if (activeClass !== 'all' && !list.includes(activeClass)) activeClass = 'all';
+    updateClassTabs(list);
+  }
+
+  function updateClassTabs(list) {
+    const classes = list || SPORT_CLASSES[activeSport] || ['A','B','C','D','S'];
+    _classTabsKey = activeSport + '|' + classes.join(',');
     const container = document.getElementById('classTabs');
-    container.innerHTML = '<button class="class-tab active" data-class="all">All</button>' +
-      classes.map(c => `<button class="class-tab" data-class="${c}">Class ${c}</button>`).join('');
+    container.innerHTML = `<button class="class-tab${activeClass === 'all' ? ' active' : ''}" data-class="all">All</button>` +
+      classes.map(c => `<button class="class-tab${activeClass === c ? ' active' : ''}" data-class="${c}">Class ${c}</button>`).join('');
     // Rewire clicks
     container.querySelectorAll('.class-tab').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -569,6 +592,7 @@
 
   function renderTable() {
     const genderFilter = SINGLE_GENDER[activeSport] || activeGender;
+    syncClassTabs();
     let rows = allData.filter(r => r.team && r.team.gender === genderFilter);
     if (activeClass !== 'all') rows = rows.filter(r => getClass(r) === activeClass);
 

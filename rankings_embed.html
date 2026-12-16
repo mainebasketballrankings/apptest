@@ -357,12 +357,6 @@
       <option value="2019">18-19</option>
       <option value="2018">17-18</option>
     </select>
-    <script>
-      (function(){
-        var s = localStorage.getItem('mbr_rankings_season');
-        if(s){ var el = document.getElementById('seasonSel'); if(el) el.value = s; }
-      })();
-    </script>
   </div>
 
   <div class="class-tabs" id="classTabs">
@@ -428,7 +422,7 @@
   let activeGender = 'Boys';
   let activeClass  = 'all';
   let activeSport  = localStorage.getItem('mbr_rankings_sport') || 'basketball';
-  let activeSeason = parseInt(localStorage.getItem('mbr_rankings_season') || '2027');
+  let activeSeason;   // always opens on the sport's current season (set below)
   // A season saved on an earlier visit pins the page to it. When a sport's
   // default season moves on (basketball 25-26 -> 26-27), drop the saved one
   // once so returning visitors land on the current season too.
@@ -449,7 +443,9 @@
     // fall tabs had been loading a season with no rows in it at all.)
     'soccer': 2027, 'field-hockey': 2027, 'football': 2027, 'volleyball': 2027,
   };
-  if (![2018, 2019, 2020, 2021, 2023, 2024, 2025, 2026, 2027].includes(activeSeason)) activeSeason = SPORT_DEFAULT_SEASON[activeSport] || 2027;
+  // Open on the current season every visit — a past season someone browsed
+  // (e.g. 17-18) is not remembered.
+  activeSeason = SPORT_DEFAULT_SEASON[activeSport] || 2027;
   let sortCol      = 'dirigo';
   let sortAsc      = false;
   let visibleCols  = { pf: true, pa: true, diff: true, pct: true, sos: true, odds: false };

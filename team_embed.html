@@ -360,6 +360,19 @@ async function sbRpc(fn, params) {
   return r.json();
 }
 
+// All rows of a query, 1000 per page, four pages at a time (PostgREST caps a
+// response at 1000 rows). A season of games is ~3 pages, so it's one round trip.
+async function fetchPages(query, pageSize = 1000, batch = 4) {
+  const out = [];
+  for (let start = 0; ; start += pageSize * batch) {
+    const pages = await Promise.all(Array.from({ length: batch }, (_, i) =>
+      sb(`${query}&limit=${pageSize}&offset=${start + i * pageSize}`)));
+    for (const p of pages) out.push(...(p || []));
+    if ((pages[batch - 1] || []).length < pageSize) break;
+  }
+  return out;
+}
+
 const qp  = n => new URLSearchParams(location.search).get(n);
 const f2  = n => n != null ? (+n).toFixed(2) : '—';
 const fpc = n => n != null ? (+n * 100).toFixed(1) + '%' : '—';
@@ -535,20 +548,27 @@ async function load() {
     // snapshot_date already available from snap[0] (fetched above with select=*)
     const latestSnapDate = stats?.snapshot_date || null;
 
-    const [games, classData, allSnaps, genderTeams, cutoffRows, seasonRows, coachRows] = await Promise.all([
+    // Everything the page needs in one round trip. The season's games are
+    // fetched once (no nested team joins) and every team of this sport+gender
+    // once; finals, schedule counts, classes and opponents all come from those.
+    const [games, classData, allSnaps, teamsAll, cutoffRows, seasonRows, coachRows, seasonGames, siblings] = await Promise.all([
       sb(`games?or=(home_team_id.eq.${tid},away_team_id.eq.${tid})&sport_id=eq.${team.sport_id}&season_year=eq.${seasonYear}&order=game_date.asc&select=*,stats_uploaded`),
       sb(`team_classifications?team_id=eq.${tid}&select=class_id,region_id,classes(name),regions(name)`),
       latestSnapDate
         ? sb(`rankings_snapshots?snapshot_date=eq.${latestSnapDate}&season_year=eq.${seasonYear}&select=team_id,heal_points,rank_overall,rank_class,sos,avg_pf,avg_pa,pct_perfect,team_class,team_region&limit=500`)
         : Promise.resolve([]),
-      sb(`teams?sport_id=eq.${team.sport_id}&gender=eq.${team.gender}&is_hidden=eq.false&select=id&limit=500`),
+      sb(`teams?sport_id=eq.${team.sport_id}&gender=eq.${team.gender}&select=id,school_name,logo_url,gender,team_class,team_region,is_hidden,team_classifications(classes(name))&limit=2000`),
       sb(`season_cutoffs?sport_id=eq.${team.sport_id}&season_year=eq.${seasonYear}&select=class_name,cutoff_date,min_denom`),
       sb(`games?or=(home_team_id.eq.${tid},away_team_id.eq.${tid})&sport_id=eq.${team.sport_id}&select=season_year&limit=2000`),
       // Head coach is stored per season (team_coaches), so a past season shows
       // whoever coached that year. A failure here never breaks the page.
-      sb(`team_coaches?team_id=eq.${tid}&season_year=eq.${seasonYear}&select=head_coach&limit=1`).catch(() => [])
+      sb(`team_coaches?team_id=eq.${tid}&season_year=eq.${seasonYear}&select=head_coach&limit=1`).catch(() => []),
+      fetchPages(`games?sport_id=eq.${team.sport_id}&season_year=eq.${seasonYear}&is_tournament=eq.false&is_preseason=eq.false&status=neq.cancelled&select=id,game_date,home_team_id,away_team_id,home_score,away_score,status&order=id`),
+      sb(`teams?school_name=eq.${encodeURIComponent(team.school_name)}&gender=eq.${team.gender==='Boys'?'Girls':'Boys'}&sport_id=eq.${team.sport_id}&select=id,school_name,gender&limit=1`)
     ]);
-    const genderTeamIds = new Set((genderTeams || []).map(t => t.id));
+    const teamById = {};
+    for (const t of (teamsAll || [])) teamById[t.id] = t;
+    const genderTeamIds = new Set((teamsAll || []).filter(t => !t.is_hidden).map(t => t.id));
 
     // Football: games live-scored in Sport ScoreKeepers have player stats
     // (player_final_stats events) even when no box score was imported, so the
@@ -649,10 +669,12 @@ async function load() {
     const rankAvgPA   = statRank('avg_pa',     tid, false);
     const rankPctPerf = statRank('pct_perfect',tid, true);
 
-    const [allSportFinalGames, allSportScheduled] = await Promise.all([
-      fetchAll(`games?sport_id=eq.${team.sport_id}&is_tournament=eq.false&is_preseason=eq.false&status=eq.final&season_year=eq.${seasonYear}&game_date=lte.${regEnd}&select=id,home_team_id,away_team_id,home_score,away_score,status,home_team:home_team_id(id,team_class,team_classifications(classes(name))),away_team:away_team_id(id,team_class,team_classifications(classes(name)))`),
-      fetchAll(`games?sport_id=eq.${team.sport_id}&is_tournament=eq.false&is_preseason=eq.false&status=neq.cancelled&season_year=eq.${seasonYear}&game_date=lte.${regEnd}&select=id,home_team_id,away_team_id`)
-    ]);
+    // Regular season through this class's cutoff, from the one season download.
+    const regSeasonGames = (seasonGames || []).filter(g => g.game_date <= regEnd);
+    const allSportScheduled = regSeasonGames;
+    const allSportFinalGames = regSeasonGames.filter(g => g.status === 'final').map(g => ({
+      ...g, home_team: teamById[g.home_team_id] || { id: g.home_team_id },
+      away_team: teamById[g.away_team_id] || { id: g.away_team_id } }));
 
     // Filter to same-gender games only
     const genderFinalGames = allSportFinalGames.filter(g => genderTeamIds.has(g.home_team_id) && genderTeamIds.has(g.away_team_id));
@@ -676,23 +698,15 @@ async function load() {
     // Collect all unique team IDs from gender-filtered final games for class lookup
     const allSportTeamIds = [...new Set(genderFinalGames.flatMap(g => [g.home_team_id, g.away_team_id]))];
 
-    // Fetch allSportTeams in chunks of 100 to avoid URL length limits (~250 UUIDs × 37 chars ≈ 9KB)
-    async function fetchTeamChunks(ids, selectStr) {
-      const chunkSize = 100;
-      const results = [];
-      for (let i = 0; i < ids.length; i += chunkSize) {
-        const chunk = ids.slice(i, i + chunkSize);
-        const rows = await sb(`teams?id=in.(${chunk.join(',')})&select=${selectStr}`);
-        results.push(...(rows || []));
-      }
-      return results;
+    // Opponents and class lookups come from teamsAll. Anyone missing from it
+    // (rare: an opponent filed under another sport/gender) is fetched directly.
+    const allSportTeams = teamsAll || [];
+    const missingOpp = oppIds.filter(id => !teamById[id]);
+    if (missingOpp.length) {
+      const extra = await sb(`teams?id=in.(${missingOpp.join(',')})&select=id,school_name,logo_url,gender,team_class,team_region,team_classifications(classes(name))`);
+      for (const t of (extra || [])) teamById[t.id] = t;
     }
-
-    const [oppTeams, allSportTeams, siblings] = await Promise.all([
-      oppIds.length ? sb(`teams?id=in.(${idList})&select=id,school_name,logo_url,gender,team_class`) : [],
-      allSportTeamIds.length ? fetchTeamChunks(allSportTeamIds, 'id,team_class,team_region,team_classifications(classes(name))') : [],
-      sb(`teams?school_name=eq.${encodeURIComponent(team.school_name)}&gender=eq.${team.gender==='Boys'?'Girls':'Boys'}&sport_id=eq.${team.sport_id}&select=id,school_name,gender&limit=1`)
-    ]);
+    const oppTeams = oppIds.map(id => teamById[id]).filter(Boolean);
 
     const tmap = {};
     for (const t of oppTeams) tmap[t.id] = t;

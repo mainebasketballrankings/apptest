@@ -936,7 +936,7 @@
       const cutoff = await getSeasonCutoff(sportId, season, null);
       const minDenom = await getMinDenom(sportId, season);
 
-      const [teamRows, clsRows, gameRows] = await Promise.all([
+      let [teamRows, clsRows, gameRows] = await Promise.all([
         fetchAll(o => sb.from('teams')
           .select('id, school_name, logo_url, gender, team_class, team_region, active', o)
           .eq('sport_id', sportId).order('id')),
@@ -959,6 +959,17 @@
           return q;
         }),
       ]);
+
+      // Some past seasons (e.g. 25-26, pushed live before snapshots carried
+      // class/region) have no class on their snapshots. Fall back to the
+      // classification cycle that covered that season.
+      if (isBasketball && isPastSeason(season) && !clsRows.some(r => r.team_class)) {
+        clsRows = await fetchAll(o => sb.from('team_classifications')
+          .select('team_id, classes ( name ), regions ( id, name, abbreviation ), classification_cycles!inner ( start_year, end_year )', o)
+          .lt('classification_cycles.start_year', season)
+          .gte('classification_cycles.end_year', season)
+          .order('team_id'));
+      }
 
       const clsById = {};
       clsRows.forEach(r => {

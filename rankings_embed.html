@@ -457,7 +457,9 @@
     SN: 'S North', SS: 'S South',
   };
 
-  // Cache: { 'sport|season': { data, latestDate, cachedAt } } — avoids re-fetching on tab revisit
+  // Newest snapshot date per gender for the loaded season (drives "Last updated").
+  let _latestByGender = {};
+  // Cache: { 'sport|season': { data, latestByGender, cachedAt } } — avoids re-fetching on tab revisit
   const _rankCache = {};
   const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
   let _loadVersion = 0;
@@ -469,10 +471,9 @@
     // Serve from cache if available and fresh (within TTL)
     const cached = _rankCache[cacheKey];
     if (cached && (Date.now() - cached.cachedAt) < CACHE_TTL_MS) {
-      const { data, latestDate } = cached;
+      const { data, latestByGender } = cached;
       allData = data;
-      document.getElementById('updatedNote').textContent =
-        'Last updated: ' + new Date(latestDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+      _latestByGender = latestByGender || {};
       renderTable();
       return;
     }
@@ -540,16 +541,21 @@
     }
 
     // All rows are for this sport — find the latest date and filter to it
-    const latestDate = data.reduce((best, r) => r.snapshot_date > best ? r.snapshot_date : best, data[0].snapshot_date);
-    const filtered = data.filter(r => r.snapshot_date === latestDate && r.team != null && !r.team.is_hidden);
+    // Latest snapshot date per gender: boys and girls seasons end on different days,
+    // so one date for both hid a gender whose final snapshot was earlier.
+    const latestByGender = {};
+    for (const r of data) {
+      const g = r.team?.gender; if (!g) continue;
+      if (!latestByGender[g] || r.snapshot_date > latestByGender[g]) latestByGender[g] = r.snapshot_date;
+    }
+    const filtered = data.filter(r => r.team != null && !r.team.is_hidden && r.snapshot_date === latestByGender[r.team.gender]);
 
-    _rankCache[cacheKey] = { data: filtered, latestDate, cachedAt: Date.now() };
+    _rankCache[cacheKey] = { data: filtered, latestByGender, cachedAt: Date.now() };
 
     if (myVersion !== _loadVersion) return; // one final check before mutating shared state
 
     allData = filtered;
-    document.getElementById('updatedNote').textContent =
-      'Last updated: ' + new Date(latestDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+    _latestByGender = latestByGender;
     renderTable();
   }
 
@@ -604,6 +610,10 @@
 
   function renderTable() {
     const genderFilter = SINGLE_GENDER[activeSport] || activeGender;
+    const shownDate = _latestByGender[genderFilter];
+    document.getElementById('updatedNote').textContent = shownDate
+      ? 'Last updated: ' + new Date(shownDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+      : '';
     syncClassTabs();
     let rows = allData.filter(r => r.team && r.team.gender === genderFilter);
     if (activeClass !== 'all') rows = rows.filter(r => getClass(r) === activeClass);

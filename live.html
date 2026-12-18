@@ -144,7 +144,7 @@ html,body{height:100%;background:var(--paper);color:var(--ink);font-family:'DM S
 /* COURT */
 #court-col{display:flex;flex-direction:column;gap:10px;}
 #court-wrap{background:var(--paper2);border:1.5px solid var(--rule);border-radius:var(--r);overflow:hidden;}
-#court-svg-wrap{width:100%;aspect-ratio:776/470;padding:6px;}
+#court-svg-wrap{width:100%;aspect-ratio:844/470;padding:6px;}
 #fsvg{width:100%;height:100%;display:block;}
 #court-legend{display:flex;align-items:center;justify-content:center;gap:16px;padding:5px 10px;border-top:1px solid var(--rule2);font-size:10px;color:var(--ink3);font-family:'DM Mono',monospace;}
 .leg{display:flex;align-items:center;gap:4px;}
@@ -519,11 +519,19 @@ body.sport-football #fb-col{display:flex !important;flex-direction:column;gap:10
             AWAY → RIGHT: fan_x = 790-(sy/380)*390,  fan_y = 10+(sx/460)*420
           3pt arcs use the same polyline technique as the scorer (clipped).
         -->
-        <svg id="fsvg" viewBox="0 0 776 470" preserveAspectRatio="xMidYMid meet">
+        <svg id="fsvg" viewBox="-34 0 844 470" preserveAspectRatio="xMidYMid meet">
           <!-- High school court drawn to scale from NFHS dimensions: 84×50 ft at 9 px/ft.
                Boundary x=10–766, y=10–460. Rim centres 5'3" from each baseline,
                3pt line 19'9" from the rim with straight corner lines; key 12 ft wide, FT line 19 ft. -->
-          <rect width="776" height="470" fill="#e8dcc8"/>
+          <rect x="-34" width="844" height="470" fill="#e8dcc8"/>
+          <!-- Baseline bands: each team's name at the end it shoots at, so a screenshot
+               shows whose shots are whose. Away attacks the left basket, home the right. -->
+          <rect x="-34" y="10" width="44" height="450" fill="#ddd0b8"/>
+          <rect x="766" y="10" width="44" height="450" fill="#ddd0b8"/>
+          <text id="court-name-away" x="-12" y="235" transform="rotate(-90 -12 235)" text-anchor="middle" dominant-baseline="central"
+            font-family="'Playfair Display',serif" font-weight="900" font-size="22" letter-spacing="3" fill="#b09a74"></text>
+          <text id="court-name-home" x="788" y="235" transform="rotate(90 788 235)" text-anchor="middle" dominant-baseline="central"
+            font-family="'Playfair Display',serif" font-weight="900" font-size="22" letter-spacing="3" fill="#b09a74"></text>
           <rect x="10" y="10" width="756" height="450" fill="none" stroke="#c4b090" stroke-width="3" rx="2"/>
           <line x1="388" y1="10" x2="388" y2="181" stroke="#c4b090" stroke-width="2"/>
           <line x1="388" y1="289" x2="388" y2="460" stroke="#c4b090" stroke-width="2"/>
@@ -1369,6 +1377,12 @@ function initView(home,away){
     document.getElementById(s+'-name').textContent=t.name;
     document.getElementById(s+'-panel-name').textContent=t.name;
     if(SPORT==='basketball') renderQtrGrid();
+    const cn=document.getElementById('court-name-'+s);
+    if(cn){
+      cn.textContent=t.name.toUpperCase();
+      cn.removeAttribute('textLength'); cn.removeAttribute('lengthAdjust');
+      try{ if(cn.getComputedTextLength()>420){ cn.setAttribute('textLength','420'); cn.setAttribute('lengthAdjust','spacingAndGlyphs'); } }catch(_){}
+    }
     document.getElementById(s+'-logo').textContent=t.name.charAt(0);
     if(t.logoUrl){
       const el=document.getElementById(s+'-logo');

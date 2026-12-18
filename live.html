@@ -394,21 +394,7 @@ body.sport-football #fb-col{display:flex !important;flex-direction:column;gap:10
               <button class="qtab" onclick="setQtab('fg',this)">FG%</button>
               <button class="qtab" onclick="setQtab('3p',this)">3PT%</button>
             </div>
-            <div class="qtr-grid">
-              <div class="qc lbl"></div>
-              <div class="qc">Q1</div><div class="qc">Q2</div><div class="qc">Q3</div><div class="qc">Q4</div>
-              <div class="qc sep"></div>
-              <div class="qc lbl" style="font-weight:700;color:var(--ink2)">TOT</div>
-              <div class="qc tn" id="qhl">CAM</div>
-              <div class="qc hv" id="qh1">—</div><div class="qc hv" id="qh2">—</div>
-              <div class="qc hv" id="qh3">—</div><div class="qc hv" id="qh4">—</div>
-              <div class="qc sep"></div>
-              <div class="qc tot hv" id="qh-tot">0</div>
-              <div class="qc tn" id="qal">CAP</div>
-              <div class="qc av" id="qa1">—</div><div class="qc av" id="qa2">—</div>
-              <div class="qc av" id="qa3">—</div><div class="qc av" id="qa4">—</div>
-              <div class="qc sep"></div>
-              <div class="qc tot av" id="qa-tot">0</div>
+            <div class="qtr-grid" id="qtr-grid"><!-- built by renderQtrGrid(): Q1–Q4, then OT, 2OT… as they happen --></div>
             </div>
           </div>
         </div>
@@ -874,7 +860,19 @@ const PL = {
 let evts=[], toastTmr=null;
 const fmt = s=>`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
 const findP = (pid,side)=>PL[side]?.find(p=>p.id===pid);
-const PERIODS = ['1st Quarter','2nd Quarter','3rd Quarter','4th Quarter','Overtime'];
+const PERIODS = ['1st Quarter','2nd Quarter','3rd Quarter','4th Quarter'];
+const ORDS = ['','','2nd','3rd','4th','5th','6th'];
+// 'Overtime' for the first OT, then '2nd Overtime', '3rd Overtime'…
+const periodName = p => p<=4 ? PERIODS[p-1] : (p===5 ? 'Overtime' : `${ORDS[p-4]||(p-4)+'th'} Overtime`);
+const periodCol  = p => p<=4 ? 'Q'+p : (p===5 ? 'OT' : (p-4)+'OT');
+// Team fouls: overtime is an extension of the 4th quarter (NFHS), so OT fouls count there.
+const foulQ = p => Math.min(p,4)-1;
+// Per-period arrays start with four quarters; overtime adds a slot per period.
+function growQ(qi){
+  ['qtrs','qreb','qto','qfgm','qfga','qtpm','qtpa'].forEach(k=>['home','away'].forEach(sd=>{
+    while(GAME[k][sd].length<=qi) GAME[k][sd].push(0);
+  }));
+}
 const KLBL = {
   '2pt_made':'2-pt basket','2pt_miss':'2-pt miss','3pt_made':'3-pointer','3pt_miss':'3-pt miss',
   'putback_made':'Putback','putback_miss':'Putback miss',
@@ -988,44 +986,39 @@ function setQtab(tab, btn) {
 }
 
 function renderQtrGrid() {
+  const grid = document.getElementById('qtr-grid');
+  if (!grid) return;
   const q = GAME.period;
-  ['home','away'].forEach(side => {
-    const pre = side==='home' ? 'h' : 'a';
-    for (let i=1; i<=4; i++) {
-      const el = document.getElementById(`q${pre}${i}`);
-      const past = i < q, current = i === q;
-      if (!past && !current) { el.textContent='—'; el.classList.remove('aq'); continue; }
-      el.classList.toggle('aq', current);
-      const qi = i-1;
-      if (activeQtab==='pts') {
-        el.textContent = GAME.qtrs[side][qi];
-      } else if (activeQtab==='reb') {
-        el.textContent = GAME.qreb[side][qi];
-      } else if (activeQtab==='to') {
-        el.textContent = GAME.qto[side][qi];
-      } else if (activeQtab==='fg') {
-        const m=GAME.qfgm[side][qi], a=GAME.qfga[side][qi];
-        el.textContent = a ? Math.round(100*m/a)+'%' : '—';
-      } else { // 3p%
-        const m=GAME.qtpm[side][qi], a=GAME.qtpa[side][qi];
-        el.textContent = a ? Math.round(100*m/a)+'%' : '—';
-      }
-    }
-    // Total column
-    const totEl = document.getElementById(`q${pre}-tot`);
+  const n = Math.max(4, q, GAME.qtrs.home.length, GAME.qtrs.away.length);
+  grid.style.gridTemplateColumns = `52px repeat(${n},1fr) 3px 1fr`;
+  const val = (side, qi) => {
+    if (activeQtab==='pts') return GAME.qtrs[side][qi] ?? 0;
+    if (activeQtab==='reb') return GAME.qreb[side][qi] ?? 0;
+    if (activeQtab==='to')  return GAME.qto[side][qi] ?? 0;
+    const [m,a] = activeQtab==='fg' ? [GAME.qfgm[side][qi],GAME.qfga[side][qi]] : [GAME.qtpm[side][qi],GAME.qtpa[side][qi]];
+    return a ? Math.round(100*m/a)+'%' : '—';
+  };
+  const tot = side => {
     const ts = GAME.ts[side];
-    if (activeQtab==='pts') {
-      totEl.textContent = GAME[side].score;
-    } else if (activeQtab==='reb') {
-      totEl.textContent = ts.reb;
-    } else if (activeQtab==='to') {
-      totEl.textContent = ts.to;
-    } else if (activeQtab==='fg') {
-      totEl.textContent = ts.fga ? Math.round(100*ts.fgm/ts.fga)+'%' : '—';
-    } else { // 3p%
-      totEl.textContent = ts.tpa ? Math.round(100*ts.tpm/ts.tpa)+'%' : '—';
+    if (activeQtab==='pts') return GAME[side].score;
+    if (activeQtab==='reb') return ts.reb;
+    if (activeQtab==='to')  return ts.to;
+    if (activeQtab==='fg')  return ts.fga ? Math.round(100*ts.fgm/ts.fga)+'%' : '—';
+    return ts.tpa ? Math.round(100*ts.tpm/ts.tpa)+'%' : '—';
+  };
+  let h = '<div class="qc lbl"></div>';
+  for (let i=1;i<=n;i++) h += `<div class="qc">${periodCol(i)}</div>`;
+  h += '<div class="qc sep"></div><div class="qc lbl" style="font-weight:700;color:var(--ink2)">TOT</div>';
+  ['home','away'].forEach(side => {
+    const pre = side==='home' ? 'h' : 'a', cls = side==='home' ? 'hv' : 'av';
+    h += `<div class="qc tn" id="q${pre}l">${GAME[side].short2||GAME[side].short||''}</div>`;
+    for (let i=1;i<=n;i++) {
+      const shown = i <= q;
+      h += `<div class="qc ${cls}${i===q?' aq':''}" id="q${pre}${i}">${shown ? val(side,i-1) : '—'}</div>`;
     }
+    h += `<div class="qc sep"></div><div class="qc tot ${cls}" id="q${pre}-tot">${tot(side)}</div>`;
   });
+  grid.innerHTML = h;
 }
 
 function updScoreboard(){
@@ -1034,7 +1027,7 @@ function updScoreboard(){
   document.getElementById('away-score').textContent=GAME.away.score;
   document.getElementById('fan-clock').textContent=fmt(GAME.clockSec);
   document.getElementById('fan-clock').className='sb-clock'+(GAME.running?' running':'');
-  document.getElementById('fan-period').textContent=PERIODS[Math.min(GAME.period-1,4)];
+  document.getElementById('fan-period').textContent=periodName(GAME.period);
   const pd=document.getElementById('poss-disp');
   pd.textContent=GAME[GAME.possession].short2||GAME[GAME.possession].short; pd.className='sb-poss '+GAME.possession;
   ['home','away'].forEach(s=>{
@@ -1137,7 +1130,8 @@ function onEvent(e){
   // Scorer sends no player id, so match on jersey number.
   const p = e.pid ? findP(e.pid,s) : PL[s].find(x=>String(x.num)===String(e.pnum));
   const ts=GAME.ts[s];
-  const qi=e.period-1; // quarter index 0-3
+  const qi=e.period-1; // period index: 0-3 quarters, 4+ overtimes
+  growQ(qi);
   GAME.clockSec=e.clk; GAME.period=e.period;
   e.scoreSnap={home:GAME.home.score,away:GAME.away.score};
 
@@ -1185,8 +1179,8 @@ function onEvent(e){
   } else if(e.key.startsWith('foul_')){
     if(p) p.fouls++;
     GAME[s].fouls++;                         // total fouls — never resets
-    GAME.qFouls[s][qi]++;                    // per-quarter fouls — resets each qtr
-    if(GAME.qFouls[s][qi]===5) toast(`${GAME[opp].name} in the BONUS 🔴`);
+    GAME.qFouls[s][foulQ(e.period)]++;       // per-quarter fouls — resets each qtr, OT counts as the 4th
+    if(GAME.qFouls[s][foulQ(e.period)]===5) toast(`${GAME[opp].name} in the BONUS 🔴`);
   } else if(e.key==='timeout_full'){
     GAME[s].tof=Math.max(0,GAME[s].tof-1); toast(`${GAME[s].name} — full timeout`);
   } else if(e.key==='timeout_30sec'){
@@ -1375,7 +1369,7 @@ function initView(home,away){
     GAME[s].name=t.name; GAME[s].short=t.short; GAME[s].short2=t.short2||t.short;
     document.getElementById(s+'-name').textContent=t.name;
     document.getElementById(s+'-panel-name').textContent=t.name;
-    if(SPORT==='basketball') document.getElementById(s==='home'?'qhl':'qal').textContent=GAME[s].short2;
+    if(SPORT==='basketball') renderQtrGrid();
     document.getElementById(s+'-logo').textContent=t.name.charAt(0);
     if(t.logoUrl){
       const el=document.getElementById(s+'-logo');

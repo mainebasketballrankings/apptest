@@ -13,7 +13,7 @@
   gtag('config', 'G-LMHHJT0QX2');
 </script>
 
-  <title>Maine Basketball Rankings — Tournament Stats</title>
+  <title>Maine Basketball Rankings — Player Stats</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800;900&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -115,8 +115,8 @@
 <div id="mbr-header"></div>
 
 <div class="page">
-  <div class="page-title">Tournament Stats</div>
-  <div class="page-sub">2025–26 Maine Basketball Tournament</div>
+  <div class="page-title">Player Stats</div>
+  <div class="page-sub" id="pageSub">&nbsp;</div>
 
   <div class="view-tabs">
     <button class="view-tab active" data-view="leaders">Stat Leaders</button>
@@ -126,6 +126,15 @@
 
   <div class="filter-bar" id="sharedFilters">
     <div class="filter-group">
+      <span class="filter-label">Stats</span>
+      <button class="filter-btn active" data-type="regular">Regular Season</button>
+      <button class="filter-btn" data-type="tourney">Tournament</button>
+    </div>
+    <div class="filter-group">
+      <span class="filter-label">Season</span>
+      <span class="min-games-wrap" style="margin-left:0"><select id="seasonSel"></select></span>
+    </div>
+    <div class="filter-group">
       <span class="filter-label">Gender</span>
       <button class="filter-btn active" data-gender="Boys">Boys</button>
       <button class="filter-btn" data-gender="Girls">Girls</button>
@@ -133,6 +142,7 @@
     <div class="filter-group">
       <span class="filter-label">Class</span>
       <button class="filter-btn active" data-class="All">All</button>
+      <button class="filter-btn" data-class="AA" style="display:none">AA</button>
       <button class="filter-btn" data-class="A">A</button>
       <button class="filter-btn" data-class="B">B</button>
       <button class="filter-btn" data-class="C">C</button>
@@ -143,7 +153,7 @@
 
   <div id="view-leaders">
     <div id="leadersGrid" class="leaders-grid">
-      <div class="loading-state">Loading tournament data…</div>
+      <div class="loading-state">Loading player stats…</div>
     </div>
   </div>
 
@@ -199,77 +209,169 @@
 const SB_URL    = 'https://vtwupenqieesoktonbzg.supabase.co';
 const SB_KEY    = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ0d3VwZW5xaWVlc29rdG9uYnpnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI0MTA0MzgsImV4cCI6MjA4Nzk4NjQzOH0.OqkqF7NXr5LBQsQ0sl6S2o-kzQqbtBlRCLFszRnUoHA';
 const SPORT_ID  = 'b31ab283-b28e-4ba8-9684-b1cf30cea219';
-const SEASON    = 2026;
+const HDRS      = { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` };
+// School-year-ending convention: 26-27 = 2027 (same rule as mbr-season.js)
+const CUR_SEASON   = (() => { const d = new Date(); return d.getMonth() >= 7 ? d.getFullYear() + 1 : d.getFullYear(); })();
+const FIRST_SEASON = 2026;   // first season with player stats in the database
+const seasonLabel  = y => `${y - 1}–${String(y).slice(-2)}`;
 
 let PLAYERS = [];
 
-async function loadData() {
-  // Fetch teams
-  const teamsRes = await fetch(
-    `${SB_URL}/rest/v1/teams?sport_id=eq.${SPORT_ID}&select=id,school_name,team_class,team_region,gender,team_classifications(classes(name),regions(name))`,
-    { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } }
-  );
-  const teams = await teamsRes.json();
-  const teamMap = {};
-  (teams || []).forEach(t => {
-    const cls = t.team_class || t.team_classifications?.[0]?.classes?.name || '?';
-    const reg = t.team_region || t.team_classifications?.[0]?.regions?.name || '';
-    teamMap[t.id] = { ...t, team_class: cls, team_region: reg };
-  });
-
-  // Fetch players paginated
-  let all = [], offset = 0;
+async function getAll(path) {
+  let out = [], offset = 0;
   while (true) {
-    const res = await fetch(
-      `${SB_URL}/rest/v1/players?sport_id=eq.${SPORT_ID}&season_year=eq.${SEASON}&games=not.is.null` +
-      `&select=name,number,team_id,games,pts,reb,ast,stl,blk,fgm,fga,fgp,tpm,tpa,tpp,ftm,fta,ftp,eff,plusminus,ppg,rpg,apg,efgp,tsp` +
-      `&limit=1000&offset=${offset}`,
-      { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Prefer': 'count=none' } }
-    );
+    const res = await fetch(`${SB_URL}/rest/v1/${path}&limit=1000&offset=${offset}`, { headers: { ...HDRS, 'Prefer': 'count=none' } });
     const batch = await res.json();
-    if (!batch || !batch.length) break;
-    all.push(...batch);
+    if (!Array.isArray(batch) || !batch.length) break;
+    out.push(...batch);
     if (batch.length < 1000) break;
     offset += 1000;
   }
+  return out;
+}
+async function any(path) {
+  const res = await fetch(`${SB_URL}/rest/v1/${path}&limit=1`, { headers: HDRS });
+  const b = await res.json();
+  return Array.isArray(b) && b.length > 0;
+}
 
-  PLAYERS = all.map(p => {
-    const t = teamMap[p.team_id] || {};
+// Seasons that actually have stats of each kind, newest first
+const GAME_FILTER = y => `games.sport_id=eq.${SPORT_ID}&games.season_year=eq.${y}`;
+async function seasonsFor(type) {
+  const years = [];
+  for (let y = CUR_SEASON; y >= FIRST_SEASON; y--) years.push(y);
+  const ok = await Promise.all(years.map(y => type === 'tourney'
+    ? any(`players?sport_id=eq.${SPORT_ID}&season_year=eq.${y}&games=not.is.null&select=id`)
+    : Promise.all([
+        any(`game_stat_imports?stat_type=eq.basketball&select=game_id,games!inner(id)&${GAME_FILTER(y)}`),
+        any(`game_events?event_type=eq.player_final_stats&select=game_id,games!inner(id)&${GAME_FILTER(y)}`),
+      ]).then(r => r[0] || r[1])));
+  return years.filter((y, i) => ok[i]);
+}
+
+// Teams with the class/region that applied in that season
+async function loadTeams(yr) {
+  const teams = await getAll(`teams?sport_id=eq.${SPORT_ID}&select=id,school_name,team_class,team_region,gender,team_classifications(classes(name),regions(name),classification_cycles(start_year,end_year))`);
+  const teamMap = {};
+  (teams || []).forEach(t => {
+    const tcs = t.team_classifications || [];
+    const tc = tcs.find(c => c.classification_cycles && c.classification_cycles.start_year < yr && yr <= c.classification_cycles.end_year) || tcs[0];
+    const cls = t.team_class || tc?.classes?.name || '?';
+    const reg = t.team_region || tc?.regions?.name || '';
+    teamMap[t.id] = { ...t, team_class: cls, team_region: reg };
+  });
+  return teamMap;
+}
+
+function shape(p, t, extra) {
+  return Object.assign({
+    NAME: p.name || '', NUM: p.number || '',
+    TEAM: t.school_name || 'Unknown', CLASS: t.team_class || '?', REGION: t.team_region || '', GENDER: t.gender || 'Boys',
+  }, extra);
+}
+
+// Tournament: the players table's tourney columns
+async function loadTourney(yr, teamMap) {
+  const all = await getAll(`players?sport_id=eq.${SPORT_ID}&season_year=eq.${yr}&games=not.is.null` +
+    `&select=name,number,team_id,games,pts,reb,ast,stl,blk,fgm,fga,fgp,tpm,tpa,tpp,ftm,fta,ftp,eff,plusminus,ppg,rpg,apg,efgp,tsp`);
+  return all.map(p => {
     const games = p.games || 1;
-    return {
-      NAME:      p.name || '',
-      NUM:       p.number || '',
-      TEAM:      t.school_name || 'Unknown',
-      CLASS:     t.team_class || '?',
-      REGION:    t.team_region || '',
-      GENDER:    t.gender || 'Boys',
-      GAMES:     games,
-      PTS:       p.pts || 0,
-      REB:       p.reb || 0,
-      AST:       p.ast || 0,
-      STL:       p.stl || 0,
-      BLK:       p.blk || 0,
-      FGM:       p.fgm || 0,
-      FGA:       p.fga || 0,
-      '3PM':     p.tpm || 0,
-      '3PA':     p.tpa || 0,
-      FTM:       p.ftm || 0,
-      FTA:       p.fta || 0,
-      EFF:       p.eff != null ? +(p.eff / games).toFixed(1) : 0,
-      PLUSMINUS: p.plusminus || 0,
-      PPG:       p.ppg != null ? +p.ppg : 0,
-      RPG:       p.rpg != null ? +p.rpg : 0,
-      APG:       p.apg != null ? +p.apg : 0,
-      FGP:       p.fgp != null ? +p.fgp : 0,
-      '3PP':     p.tpp != null ? +p.tpp : 0,
-      FTP:       p.ftp != null ? +p.ftp : 0,
-      EFGP:      p.efgp != null ? +p.efgp : 0,
-      TSP:       p.tsp != null ? +p.tsp : 0,
-    };
+    return shape(p, teamMap[p.team_id] || {}, {
+      GAMES: games, PTS: p.pts || 0, REB: p.reb || 0, AST: p.ast || 0, STL: p.stl || 0, BLK: p.blk || 0,
+      FGM: p.fgm || 0, FGA: p.fga || 0, '3PM': p.tpm || 0, '3PA': p.tpa || 0, FTM: p.ftm || 0, FTA: p.fta || 0,
+      EFF: p.eff != null ? +(p.eff / games).toFixed(1) : 0, PLUSMINUS: p.plusminus || 0,
+      PPG: p.ppg != null ? +p.ppg : 0, RPG: p.rpg != null ? +p.rpg : 0, APG: p.apg != null ? +p.apg : 0,
+      FGP: p.fgp != null ? +p.fgp : 0, '3PP': p.tpp != null ? +p.tpp : 0, FTP: p.ftp != null ? +p.ftp : 0,
+      EFGP: p.efgp != null ? +p.efgp : 0, TSP: p.tsp != null ? +p.tsp : 0,
+    });
   });
 }
 
+// Regular season: the same two sources as the team pages, regular-season finals only
+//   1. box score imports (game_stat_imports)
+//   2. live-scored games (ScoreKeepers' player_final_stats), for games with no import
+// Per-game averages only count the games where that stat was recorded: a player
+// with points in 4 games and rebounds in 2 gets PPG = pts/4, RPG = reb/2.
+async function loadRegular(yr, teamMap) {
+  const G = `games!inner(status,is_tournament,is_preseason,is_summer,owner_id)&${GAME_FILTER(yr)}&games.status=eq.final`;
+  const [roster, imps, evts] = await Promise.all([
+    getAll(`players?sport_id=eq.${SPORT_ID}&season_year=eq.${yr}&select=id,name,number,team_id&order=id`),
+    getAll(`game_stat_imports?stat_type=eq.basketball&select=game_id,player_id,stats,${G}&order=id`),
+    getAll(`game_events?event_type=eq.player_final_stats&select=game_id,team_id,notes,created_at,${G}&order=created_at.desc`),
+  ]);
+  const regular = g => g && !g.is_tournament && !g.is_preseason && !g.is_summer && !g.owner_id;
+  const norm = s => String(s || '').toLowerCase().replace(/[^a-z]/g, '');
+  const firstNum = s => String(s == null ? '' : s).split('/')[0].trim();
+  const byId = new Map(roster.map(p => [p.id, p]));
+  const byTeam = new Map();
+  roster.forEach(p => { if (!byTeam.has(p.team_id)) byTeam.set(p.team_id, []); byTeam.get(p.team_id).push(p); });
+
+  const KEYS = ['pts','reb','ast','stl','blk','fgm','fga','tpm','tpa','ftm','fta'];
+  const rows = new Map();
+  const rowFor = (key, p) => {
+    if (!rows.has(key)) rows.set(key, { p, gp: 0, sum: {}, n: {}, effS: 0, effN: 0, pmS: 0, pmN: 0 });
+    return rows.get(key);
+  };
+  const has = v => v !== undefined && v !== null && v !== '';
+  const add = (r, d) => {
+    r.gp++;
+    KEYS.forEach(k => { if (has(d[k])) { r.sum[k] = (r.sum[k] || 0) + (+d[k] || 0); r.n[k] = (r.n[k] || 0) + 1; } });
+    if (!has(d.reb) && (has(d.oreb) || has(d.dreb))) { r.sum.reb = (r.sum.reb || 0) + (+d.oreb || 0) + (+d.dreb || 0); r.n.reb = (r.n.reb || 0) + 1; }
+    if (has(d.eff))       { r.effS += +d.eff || 0;       r.effN++; }
+    if (has(d.plusMinus)) { r.pmS  += +d.plusMinus || 0; r.pmN++; }
+  };
+
+  const imported = new Set();
+  for (const i of imps) {
+    if (!regular(i.games)) continue;
+    const p = byId.get(i.player_id); if (!p) continue;
+    let d = i.stats; try { if (typeof d === 'string') d = JSON.parse(d); } catch (e) { continue; }
+    imported.add(i.game_id);
+    add(rowFor(p.id, p), d || {});
+  }
+  const seen = new Set();               // game|team|player — newest wins if End Game was pressed twice
+  for (const e of evts) {
+    if (!regular(e.games) || imported.has(e.game_id)) continue;
+    let d; try { d = JSON.parse(e.notes || '{}'); } catch (x) { continue; }
+    if (!d.name || d.entered === false) continue;
+    const k = e.game_id + '|' + e.team_id + '|' + norm(d.name);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const team = byTeam.get(e.team_id) || [];
+    let p = team.find(x => norm(x.name) === norm(d.name));
+    if (!p && firstNum(d.num)) {
+      const hits = team.filter(x => firstNum(x.number) === firstNum(d.num));
+      if (hits.length === 1) p = hits[0];
+    }
+    add(rowFor(p ? p.id : 't:' + e.team_id + '|' + norm(d.name), p || { name: d.name, number: d.num, team_id: e.team_id }), d);
+  }
+
+  const per = (r, k) => r.n[k] ? +(r.sum[k] / r.n[k]).toFixed(1) : null;
+  const tot = (r, k) => r.n[k] ? r.sum[k] : null;
+  const pct = (r, m, a) => (r.n[a] && r.sum[a] > 0) ? +(r.sum[m] / r.sum[a] * 100).toFixed(1) : null;
+  return [...rows.values()].map(r => shape(r.p, teamMap[r.p.team_id] || {}, {
+    GAMES: r.gp, PTS: tot(r, 'pts') ?? 0, REB: tot(r, 'reb'), AST: tot(r, 'ast'), STL: tot(r, 'stl'), BLK: tot(r, 'blk'),
+    FGM: r.sum.fgm || 0, FGA: r.sum.fga || 0, '3PM': r.sum.tpm || 0, '3PA': r.sum.tpa || 0, FTM: r.sum.ftm || 0, FTA: r.sum.fta || 0,
+    EFF: r.effN ? +(r.effS / r.effN).toFixed(1) : null, PLUSMINUS: r.pmN ? r.pmS : null,
+    PPG: per(r, 'pts'), RPG: per(r, 'reb'), APG: per(r, 'ast'),
+    FGP: pct(r, 'fgm', 'fga'), '3PP': pct(r, 'tpm', 'tpa'), FTP: pct(r, 'ftm', 'fta'),
+  }));
+}
+
+const CACHE = {};
+async function loadData() {
+  const key = statType + '|' + season;
+  if (!CACHE[key]) {
+    const teamMap = await loadTeams(season);
+    CACHE[key] = statType === 'tourney' ? await loadTourney(season, teamMap) : await loadRegular(season, teamMap);
+  }
+  PLAYERS = CACHE[key];
+}
+
 // ── STATE ─────────────────────────────────────────────────────────
+const qs = new URLSearchParams(location.search);
+let statType     = qs.get('type') === 'tourney' ? 'tourney' : 'regular';
+let season       = +qs.get('season') || null;
 let activeView   = 'leaders';
 let activeGender = 'Boys';
 let activeClass  = 'All';
@@ -279,6 +381,62 @@ let minGames     = 3;
 let playerSearch = '';
 let teamSearch   = '';
 let activeTeam   = null;
+const SEASONS    = {};
+
+const MIN_OPTS = {
+  tourney: [[1, '1+'], [2, '2+'], [3, '3 (full tourney)']],
+  regular: [[1, '1+'], [3, '3+'], [5, '5+'], [10, '10+']],
+};
+function setMinOptions() {
+  const sel = document.getElementById('minGames');
+  sel.innerHTML = MIN_OPTS[statType].map(([v, l]) => `<option value="${v}"${v === 3 ? ' selected' : ''}>${l}</option>`).join('');
+  minGames = 3;
+}
+function setSub() {
+  document.getElementById('pageSub').textContent = season
+    ? (statType === 'tourney' ? `${seasonLabel(season)} Maine Basketball Tournament` : `${seasonLabel(season)} Regular Season`)
+    : '';
+}
+function setAA() {
+  const show = PLAYERS.some(p => p.CLASS === 'AA');
+  const btn = document.querySelector('[data-class="AA"]');
+  btn.style.display = show ? '' : 'none';
+  if (!show && activeClass === 'AA') {
+    activeClass = 'All';
+    document.querySelectorAll('[data-class]').forEach(b => b.classList.toggle('active', b.dataset.class === 'All'));
+  }
+}
+function syncUrl() {
+  try { const u = new URL(location.href); u.searchParams.set('type', statType); u.searchParams.set('season', season); history.replaceState(null, '', u); } catch (e) {}
+}
+async function refresh() {
+  setSub();
+  const grid = document.getElementById('leadersGrid');
+  if (!season) {
+    PLAYERS = [];
+    grid.innerHTML = '<div class="empty"><strong>No data</strong>No stats for this selection yet.</div>';
+    render();
+    return;
+  }
+  if (activeView === 'leaders') grid.innerHTML = '<div class="loading-state">Loading player stats…</div>';
+  await loadData();
+  setAA();
+  syncUrl();
+  render();
+}
+async function setType(type) {
+  statType = type;
+  document.querySelectorAll('[data-type]').forEach(b => b.classList.toggle('active', b.dataset.type === type));
+  if (!SEASONS[type]) SEASONS[type] = await seasonsFor(type);
+  const list = SEASONS[type];
+  if (!list.includes(season)) season = list[0] || null;
+  document.getElementById('seasonSel').innerHTML = list.length
+    ? list.map(y => `<option value="${y}"${y === season ? ' selected' : ''}>${seasonLabel(y)}</option>`).join('')
+    : '<option>—</option>';
+  setMinOptions();
+  activeTeam = null;
+  await refresh();
+}
 
 // ── FILTER ────────────────────────────────────────────────────────
 function filtered() {
@@ -307,6 +465,16 @@ document.querySelectorAll('.view-tab').forEach(btn => {
     });
     render();
   });
+});
+
+document.querySelectorAll('[data-type]').forEach(btn => {
+  btn.addEventListener('click', () => { if (btn.dataset.type !== statType) setType(btn.dataset.type); });
+});
+
+document.getElementById('seasonSel').addEventListener('change', e => {
+  season = +e.target.value;
+  activeTeam = null;
+  refresh();
 });
 
 document.querySelectorAll('[data-gender]').forEach(btn => {
@@ -358,6 +526,11 @@ document.getElementById('teamSearch').addEventListener('input', e => {
 });
 
 // ── RENDER ────────────────────────────────────────────────────────
+// A stat with no recorded games is null and shows as a dash, never as 0.0
+const f1  = v => v == null ? '—' : (+v).toFixed(1);
+const fp  = v => v == null ? '—' : (+v).toFixed(1) + '%';
+const fi  = v => v == null ? '—' : v;
+
 function render() {
   if (activeView === 'leaders') renderLeaders();
   else if (activeView === 'players') renderPlayers();
@@ -387,7 +560,7 @@ function renderLeaders() {
     return;
   }
   grid.innerHTML = LEADER_CATS.map(cat => {
-    let sorted = [...pool].sort((a, b) => (b[cat.key] || 0) - (a[cat.key] || 0));
+    let sorted = pool.filter(p => p[cat.key] != null).sort((a, b) => (b[cat.key] || 0) - (a[cat.key] || 0));
     if (['FGP','3PP','FTP'].includes(cat.key)) {
       const attMap = { FGP: 'FGA', '3PP': '3PA', FTP: 'FTA' };
       sorted = sorted.filter(p => (p[attMap[cat.key]] || 0) >= 10);
@@ -429,7 +602,8 @@ function renderPlayers() {
     return;
   }
   body.innerHTML = pool.map((p, i) => {
-    const pm = p.PLUSMINUS > 0 ? `<span style="color:var(--green)">+${p.PLUSMINUS}</span>`
+    const pm = p.PLUSMINUS == null ? '—'
+             : p.PLUSMINUS > 0 ? `<span style="color:var(--green)">+${p.PLUSMINUS}</span>`
              : p.PLUSMINUS < 0 ? `<span style="color:var(--red)">${p.PLUSMINUS}</span>`
              : p.PLUSMINUS;
     return `<tr>
@@ -440,17 +614,17 @@ function renderPlayers() {
       </td>
       <td>${p.GAMES}</td>
       <td>${p.PTS}</td>
-      <td class="${sortCol==='PPG'?'highlight':''}">${(p.PPG||0).toFixed(1)}</td>
-      <td>${p.REB}</td>
-      <td class="${sortCol==='RPG'?'highlight':''}">${(p.RPG||0).toFixed(1)}</td>
-      <td>${p.AST}</td>
-      <td class="${sortCol==='APG'?'highlight':''}">${(p.APG||0).toFixed(1)}</td>
-      <td>${p.STL}</td>
-      <td>${p.BLK}</td>
-      <td>${(p.FGP||0).toFixed(1)}%</td>
-      <td>${(p['3PP']||0).toFixed(1)}%</td>
-      <td>${(p.FTP||0).toFixed(1)}%</td>
-      <td>${(p.EFF||0).toFixed(1)}</td>
+      <td class="${sortCol==='PPG'?'highlight':''}">${f1(p.PPG)}</td>
+      <td>${fi(p.REB)}</td>
+      <td class="${sortCol==='RPG'?'highlight':''}">${f1(p.RPG)}</td>
+      <td>${fi(p.AST)}</td>
+      <td class="${sortCol==='APG'?'highlight':''}">${f1(p.APG)}</td>
+      <td>${fi(p.STL)}</td>
+      <td>${fi(p.BLK)}</td>
+      <td>${fp(p.FGP)}</td>
+      <td>${fp(p['3PP'])}</td>
+      <td>${fp(p.FTP)}</td>
+      <td>${f1(p.EFF)}</td>
       <td>${pm}</td>
     </tr>`;
   }).join('');
@@ -503,21 +677,22 @@ function renderTeamDetail(team) {
   const totalReb = ps.reduce((s, p) => s + (p.REB || 0), 0);
   const totalAst = ps.reduce((s, p) => s + (p.AST || 0), 0);
   const rows = ps.map(p => {
-    const pm = p.PLUSMINUS > 0 ? `<span style="color:var(--green)">+${p.PLUSMINUS}</span>`
+    const pm = p.PLUSMINUS == null ? '—'
+             : p.PLUSMINUS > 0 ? `<span style="color:var(--green)">+${p.PLUSMINUS}</span>`
              : p.PLUSMINUS < 0 ? `<span style="color:var(--red)">${p.PLUSMINUS}</span>`
              : p.PLUSMINUS;
     return `<tr>
       <td class="left" style="color:var(--lgray);font-size:12px;width:36px">#${p.NUM}</td>
       <td class="left"><span class="player-name">${p.NAME}</span></td>
       <td>${p.GAMES}</td>
-      <td>${(p.PPG||0).toFixed(1)}</td>
-      <td>${(p.RPG||0).toFixed(1)}</td>
-      <td>${(p.APG||0).toFixed(1)}</td>
-      <td>${p.STL}</td><td>${p.BLK}</td>
-      <td>${(p.FGP||0).toFixed(1)}%</td>
-      <td>${(p['3PP']||0).toFixed(1)}%</td>
-      <td>${(p.FTP||0).toFixed(1)}%</td>
-      <td>${(p.EFF||0).toFixed(1)}</td><td>${pm}</td>
+      <td>${f1(p.PPG)}</td>
+      <td>${f1(p.RPG)}</td>
+      <td>${f1(p.APG)}</td>
+      <td>${fi(p.STL)}</td><td>${fi(p.BLK)}</td>
+      <td>${fp(p.FGP)}</td>
+      <td>${fp(p['3PP'])}</td>
+      <td>${fp(p.FTP)}</td>
+      <td>${f1(p.EFF)}</td><td>${pm}</td>
     </tr>`;
   }).join('');
   document.getElementById('teamDetail').innerHTML = `
@@ -550,7 +725,7 @@ function renderTeamDetail(team) {
 }
 
 // ── INIT ──────────────────────────────────────────────────────────
-loadData().then(() => renderLeaders());
+setType(statType);
 </script>
 
 <script src="nav.js"></script>

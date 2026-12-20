@@ -1657,12 +1657,18 @@ function resolveSideForRow(p, homeInfo, awayInfo) {
     // A one-team stat sheet (a coach's own book) has no team names anywhere.
     // Then every row belongs to the team whose schedule this upload came from.
     // If any row or the game header does name a team, a blank row stays unknown.
-    const anyNamed = parsedData.game?.home_team || parsedData.game?.away_team
-      || TABS_BY_KIND[currentKind].some(t => (parsedData[t] || []).some(r => (r.team || '').trim()));
-    if (anyNamed || !selectedTeam) return null;
-    if (homeInfo && homeInfo.teamId === selectedTeam.id) return homeInfo;
-    if (awayInfo && awayInfo.teamId === selectedTeam.id) return awayInfo;
-    return null;
+    // Decided once per box score, before any row is stamped below.
+    if (parsedData._oneTeamSheet === undefined) {
+      parsedData._oneTeamSheet = !(parsedData.game?.home_team || parsedData.game?.away_team
+        || TABS_BY_KIND[currentKind].some(t => (parsedData[t] || []).some(r => (r.team || '').trim())));
+    }
+    if (!parsedData._oneTeamSheet || !selectedTeam) return null;
+    const side = (homeInfo && homeInfo.teamId === selectedTeam.id) ? homeInfo
+               : (awayInfo && awayInfo.teamId === selectedTeam.id) ? awayInfo : null;
+    // Write the school onto the row: box_score_json keeps it, and the game page
+    // sorts box score lines by this name.
+    if (side) p.team = selectedTeam.school_name;
+    return side;
   }
   const home = (parsedData.game.home_team || '').trim().toLowerCase();
   const away = (parsedData.game.away_team || '').trim().toLowerCase();

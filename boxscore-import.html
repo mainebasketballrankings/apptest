@@ -1526,6 +1526,13 @@ async function pushToSupabase(forceReplace = false) {
       }
     }
 
+    // Nothing matched a team: don't flag the game as uploaded, or the schedule
+    // shows stats that the season totals never received.
+    if (!pushed && !(currentGame?.stats_uploaded && !forceReplace)) {
+      throw new Error("No player lines could be matched to either team, so nothing was saved. "
+        + "Check that the box score shows team names, or upload it from that team's schedule.");
+    }
+
     if (currentGame?.id) {
       // Store full parsed box score for game page reconstruction
       const boxScore = { game: parsedData.game };
@@ -1646,7 +1653,17 @@ function resolveTeamForRow(p, homeInfo, awayInfo) {
 
 function resolveSideForRow(p, homeInfo, awayInfo) {
   const rowTeam = (p.team || '').trim().toLowerCase();
-  if (!rowTeam) return null;
+  if (!rowTeam) {
+    // A one-team stat sheet (a coach's own book) has no team names anywhere.
+    // Then every row belongs to the team whose schedule this upload came from.
+    // If any row or the game header does name a team, a blank row stays unknown.
+    const anyNamed = parsedData.game?.home_team || parsedData.game?.away_team
+      || TABS_BY_KIND[currentKind].some(t => (parsedData[t] || []).some(r => (r.team || '').trim()));
+    if (anyNamed || !selectedTeam) return null;
+    if (homeInfo && homeInfo.teamId === selectedTeam.id) return homeInfo;
+    if (awayInfo && awayInfo.teamId === selectedTeam.id) return awayInfo;
+    return null;
+  }
   const home = (parsedData.game.home_team || '').trim().toLowerCase();
   const away = (parsedData.game.away_team || '').trim().toLowerCase();
 

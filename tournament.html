@@ -188,6 +188,7 @@
             <th data-col="3PP">3P%</th>
             <th data-col="FTP">FT%</th>
             <th data-col="EFF">EFF</th>
+            <th data-col="AEFF">aEFF</th>
             <th data-col="PLUSMINUS">+/-</th>
           </tr>
         </thead>
@@ -255,7 +256,7 @@ async function seasonsFor(type) {
 async function loadTeams(yr) {
   const [teams, snaps] = await Promise.all([
     getAll(`teams?sport_id=eq.${SPORT_ID}&select=id,school_name,team_class,team_region,gender,team_classifications(classes(name),regions(name),classification_cycles(start_year,end_year))`),
-    getAll(`rankings_latest?season_year=eq.${yr}&team_class=not.is.null&select=team_id,team_class,team_region`),
+    getAll(`rankings_latest?season_year=eq.${yr}&select=team_id,team_class,team_region,sos`),
   ]);
   const snapBy = new Map(snaps.map(s => [s.team_id, s]));
   const teamMap = {};
@@ -264,8 +265,9 @@ async function loadTeams(yr) {
     const tc = tcs.find(c => c.classification_cycles && c.classification_cycles.start_year < yr && yr <= c.classification_cycles.end_year) || tcs[0];
     const sn = snapBy.get(t.id);
     const cls = sn?.team_class || t.team_class || tc?.classes?.name || '?';
+    const sos = sn?.sos != null ? +sn.sos : null;
     const reg = sn?.team_region || t.team_region || tc?.regions?.name || '';
-    teamMap[t.id] = { ...t, team_class: cls, team_region: reg };
+    teamMap[t.id] = { ...t, team_class: cls, team_region: reg, sos };
   });
   return teamMap;
 }
@@ -274,6 +276,7 @@ function shape(p, t, extra) {
   return Object.assign({
     NAME: p.name || '', NUM: p.number || '',
     TEAM: t.school_name || 'Unknown', CLASS: t.team_class || '?', REGION: t.team_region || '', GENDER: t.gender || 'Boys',
+    SOS: t.sos ?? null,
   }, extra);
 }
 
@@ -370,7 +373,16 @@ async function loadData() {
   const key = statType + '|' + season;
   if (!CACHE[key]) {
     const teamMap = await loadTeams(season);
-    CACHE[key] = statType === 'tourney' ? await loadTourney(season, teamMap) : await loadRegular(season, teamMap);
+    const rows = statType === 'tourney' ? await loadTourney(season, teamMap) : await loadRegular(season, teamMap);
+    // aEFF = EFF × (team SOS / highest SOS that season). Boys and girls are
+    // ranked separately, so each is measured against its own gender's top SOS.
+    const maxSos = {};
+    Object.values(teamMap).forEach(t => { if (t.sos != null) maxSos[t.gender] = Math.max(maxSos[t.gender] || 0, t.sos); });
+    rows.forEach(p => {
+      const m = maxSos[p.GENDER];
+      p.AEFF = (p.EFF != null && p.SOS != null && m) ? +(p.EFF * p.SOS / m).toFixed(1) : null;
+    });
+    CACHE[key] = rows;
   }
   PLAYERS = CACHE[key];
 }
@@ -557,6 +569,7 @@ const LEADER_CATS = [
   { key: '3PP',  label: '3-Point %',         fmt: v => v.toFixed(1) + '%' },
   { key: 'FTP',  label: 'Free Throw %',      fmt: v => v.toFixed(1) + '%' },
   { key: 'EFF',  label: 'Efficiency',        fmt: v => v },
+  { key: 'AEFF', label: 'Adjusted Efficiency (aEFF)', fmt: v => v.toFixed(1) },
 ];
 
 function renderLeaders() {
@@ -605,7 +618,7 @@ function renderPlayers() {
     return sortAsc ? av - bv : bv - av;
   });
   if (!pool.length) {
-    body.innerHTML = '<tr><td colspan="16" style="text-align:center;padding:40px;color:var(--lgray)">No players found</td></tr>';
+    body.innerHTML = '<tr><td colspan="17" style="text-align:center;padding:40px;color:var(--lgray)">No players found</td></tr>';
     return;
   }
   body.innerHTML = pool.map((p, i) => {
@@ -632,6 +645,7 @@ function renderPlayers() {
       <td>${fp(p['3PP'])}</td>
       <td>${fp(p.FTP)}</td>
       <td>${f1(p.EFF)}</td>
+      <td>${f1(p.AEFF)}</td>
       <td>${pm}</td>
     </tr>`;
   }).join('');
@@ -699,7 +713,7 @@ function renderTeamDetail(team) {
       <td>${fp(p.FGP)}</td>
       <td>${fp(p['3PP'])}</td>
       <td>${fp(p.FTP)}</td>
-      <td>${f1(p.EFF)}</td><td>${pm}</td>
+      <td>${f1(p.EFF)}</td><td>${f1(p.AEFF)}</td><td>${pm}</td>
     </tr>`;
   }).join('');
   document.getElementById('teamDetail').innerHTML = `
@@ -723,7 +737,7 @@ function renderTeamDetail(team) {
             <th class="left" colspan="2">Player</th>
             <th>G</th><th>PPG</th><th>RPG</th><th>APG</th>
             <th>STL</th><th>BLK</th><th>FG%</th><th>3P%</th><th>FT%</th>
-            <th>EFF</th><th>+/-</th>
+            <th>EFF</th><th>aEFF</th><th>+/-</th>
           </tr></thead>
           <tbody>${rows}</tbody>
         </table>

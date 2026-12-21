@@ -708,6 +708,9 @@ async function init() {
   wireDateNav(gameId);
   const ht      = g.home_team || {};
   const at      = g.away_team || {};
+  // Set before the first render: rowsForSide() matches rows by team id.
+  window._htId  = g.home_team_id;
+  window._atId  = g.away_team_id;
   const isFinal = g.status === 'final';
   const sport   = SPORT_LABELS[g.sport_id] || 'Game';
 
@@ -1190,7 +1193,12 @@ function basketballBoxFromBsj(bsj, homeId, homeName, awayId, awayName) {
     // check the longer school name first so "South Portland" doesn't land on "Portland"
     const order = (homeName || '').length >= (awayName || '').length
       ? [[homeId, homeName], [awayId, awayName]] : [[awayId, awayName], [homeId, homeName]];
-    const hit = order.find(([, nm]) => teamIs(r.team, nm));
+    // An exact name wins outright, so a "Portland" row never lands on South Portland.
+    // team_id (stamped by the importer) settles it; names are the fallback for
+    // older imports, and an exact name wins so "Valley" never lands on Medomak Valley.
+    const norm = x => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const hit = (r.team_id && order.find(([id]) => id === r.team_id))
+      || order.find(([, nm]) => norm(r.team) === norm(nm)) || order.find(([, nm]) => teamIs(r.team, nm));
     if (!hit) return;
     (byTeam[hit[0]] = byTeam[hit[0]] || []).push(r);
   });
@@ -1341,8 +1349,8 @@ function renderBatting(bsj, homeName, awayName) {
   const rows = bsj.batting || [];
   if (!rows.length) return '<div class="no-boxscore"><strong>No batting data</strong></div>';
 
-  const homeRows = rows.filter(p => teamIs(p.team, homeName));
-  const awayRows = rows.filter(p => teamIs(p.team, awayName));
+  const homeRows = rowsForSide(rows, window._htId, homeName, awayName);
+  const awayRows = rowsForSide(rows, window._atId, awayName, homeName);
 
   function playerRows(players, isHome) {
     return players.map(p => {
@@ -1421,8 +1429,8 @@ function renderFieldBox(cat, bsj, homeName, awayName) {
   const rows = (bsj && bsj[spec.key]) || [];
   if (!rows.length) return `<div class="no-boxscore"><strong>${spec.empty}</strong></div>`;
 
-  const homeRows = rows.filter(p => teamIs(p.team, homeName));
-  const awayRows = rows.filter(p => teamIs(p.team, awayName));
+  const homeRows = rowsForSide(rows, window._htId, homeName, awayName);
+  const awayRows = rowsForSide(rows, window._atId, awayName, homeName);
 
   const playerRows = (players, isHome) => players.map(p => `<tr>
       <td class="left player-name">${resolvedName(p, isHome)}${p.number ? `<span class="pos-tag">#${esc2(p.number)}</span>` : ''}</td>
@@ -1457,8 +1465,8 @@ function renderPitching(bsj, homeName, awayName) {
   const rows = bsj.pitching || [];
   if (!rows.length) return '<div class="no-boxscore"><strong>No pitching data</strong></div>';
 
-  const homeRows = rows.filter(p => teamIs(p.team, homeName));
-  const awayRows = rows.filter(p => teamIs(p.team, awayName));
+  const homeRows = rowsForSide(rows, window._htId, homeName, awayName);
+  const awayRows = rowsForSide(rows, window._atId, awayName, homeName);
 
   function playerRows(players, isHome) {
     return players.map(p => {
@@ -1505,12 +1513,30 @@ function showBoxTab(tab, btn) {
     : renderPitching(bsj, window._htName, window._atName);
 }
 
+// Name fallback for rows without a team_id. Whole words only: matching inside
+// words put Easton's players under East Grand ("east" is inside "easton").
+// Rows for one side of the game: by team_id when the importer stamped one,
+// otherwise by name (exact name first, so a "Portland" row stays off South Portland).
+function rowsForSide(rows, teamId, schoolName, otherName) {
+  const norm = x => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return rows.filter(p => {
+    if (p.team_id) return p.team_id === teamId;
+    if (norm(p.team) === norm(schoolName)) return true;
+    if (norm(p.team) === norm(otherName)) return false;
+    return teamIs(p.team, schoolName) && !(teamIs(p.team, otherName) && otherName.length > schoolName.length);
+  });
+}
+
 function teamIs(teamName, schoolName) {
   if (!teamName || !schoolName) return false;
-  const tn = teamName.toLowerCase();
-  const sn = schoolName.toLowerCase();
-  return tn.includes(sn) || sn.includes(tn) ||
-    sn.split(' ').some(w => w.length > 3 && tn.includes(w));
+  const words = s => s.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
+  const tw = words(teamName), sw = words(schoolName);
+  if (!tw.length || !sw.length) return false;
+  const tn = ' ' + tw.join(' ') + ' ', sn = ' ' + sw.join(' ') + ' ';
+  // Whole-phrase containment only ("Greely High School" / "Greely"). A shared
+  // word isn't enough: Valley, Medomak Valley, Mountain Valley and Penobscot
+  // Valley all share one.
+  return tn.includes(sn) || sn.includes(tn);
 }
 
 // ── SEASON CONTEXT ───────────────────────────────────

@@ -1732,7 +1732,17 @@ async function reversePreviousImport(gameId) {
 // to the away team, creating phantom players on that roster. Here it matches
 // each side explicitly and returns null when the answer isn't clear, so the
 // caller skips the row instead of filing it under the wrong school.
+// The answer is stamped on the row as team_id (the way the Excel files give
+// every team a code), so box_score_json says exactly whose line it is and the
+// game page never has to guess from names like Valley / Medomak Valley /
+// Mountain Valley / Penobscot Valley, or a nickname like "Lady Bears".
 function resolveTeamForRow(p, homeInfo, awayInfo) {
+  const t = pickTeamForRow(p, homeInfo, awayInfo);
+  if (t) p.team_id = t.teamId;
+  return t;
+}
+
+function pickTeamForRow(p, homeInfo, awayInfo) {
   const side = resolveSideForRow(p, homeInfo, awayInfo);
   if (!side) return null;
   // PDFs sometimes file a section under the wrong team (a whole block of

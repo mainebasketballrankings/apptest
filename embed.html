@@ -487,6 +487,21 @@
       transition: all 0.15s;
     }
     .live-btn:hover { background: var(--green); color: #fff; }
+    /* What stats a final has, and the way to add or upgrade them. */
+    .stats-src {
+      font-family: 'Barlow Condensed', sans-serif;
+      font-weight: 700; font-size: 11px;
+      letter-spacing: 0.5px; text-transform: uppercase;
+      padding: 4px 8px; border-radius: 5px;
+      white-space: nowrap; flex-shrink: 0;
+      text-decoration: none; transition: all 0.15s;
+    }
+    .stats-src.full  { border: 1px solid #b6dfcc; background: #f0faf5; color: #1a7a4a; }
+    .stats-src.full:hover { background: #1a7a4a; color: #fff; }
+    .stats-src.book  { border: 1px solid #f0d48a; background: #fff8e6; color: #9a6b00; }
+    .stats-src.book:hover { background: #9a6b00; color: #fff; }
+    .stats-src.none  { border: 1px solid #f5c8b8; background: #fff3ee; color: #ee6730; }
+    .stats-src.none:hover { background: #ee6730; color: #fff; }
     /* Top performer line under a final's notes. Set automatically from the
        app's final stat lines (games.top_performer), so it only appears on
        games scored live in the app. */
@@ -1154,7 +1169,7 @@
       id, game_date, game_time, location, status, new_date, stream_url, stax_index, event,
       is_neutral_site, is_tournament, is_summer, home_seed, away_seed,
       home_score, away_score, home_score_live, away_score_live, game_clock, notes, quarter_scores,
-      app_scored, top_performer,
+      app_scored, top_performer, stats_uploaded, stats_source,
       home_team:home_team_id ( id, school_name, gender, logo_url, stream_url, team_class,
         team_classifications ( classes ( name ) ) ),
       away_team:away_team_id ( id, school_name, gender, logo_url, team_class,
@@ -2215,6 +2230,22 @@
       <input type="text" name="clock_time" class="si-time"${tval} placeholder="4:00" pattern="^([0-9]{1,2}:[0-5][0-9])?$" title="Format: 4:00" />`;
   }
 
+  // Sports the box score importer handles; the rest get no "+ Stats".
+  const IMPORT_SPORTS = ['basketball','baseball','softball','football','soccer','field-hockey'];
+  // Same labels as the team page: PDF, App, Book (points only, from a coach's
+  // scorebook) or nothing yet. Book and nothing link to the importer, opened on
+  // this game, so stats can be added or upgraded to a PDF.
+  function statsSrcEl(g, sport) {
+    const view = `https://www.mainebasketballrankings.com/game/?id=${g.id}`;
+    const imp  = `https://app.mainebasketballrankings.com/boxscore-import.html?team_id=${g.home_team.id}&game_id=${g.id}`;
+    const pdf  = g.stats_uploaded && g.stats_source !== 'book';
+    if (pdf)          return `<a class="stats-src full" href="${view}" target="_blank" rel="noopener" title="Full box score from a PDF">PDF</a>`;
+    if (g.app_scored) return `<a class="stats-src full" href="https://app.mainebasketballrankings.com/live.html?game_id=${g.id}" target="_blank" rel="noopener" title="Full game report from the ScoreKeepers app">App</a>`;
+    if (g.stats_source === 'book') return `<a class="stats-src book" href="${imp}" target="_blank" rel="noopener" title="Points only, from the scorebook. Upload a PDF box score to add rebounds, assists, steals and more.">Book ↑</a>`;
+    if (!IMPORT_SPORTS.includes(sport)) return '';
+    return `<a class="stats-src none" href="${imp}" target="_blank" rel="noopener" title="Upload a box score PDF${sport === 'basketball' ? ' or scorebook photos' : ''}">+ Stats</a>`;
+  }
+
   function card(g, notesMap = {}, sport = activeSport) {
     const home    = g.home_team;
     const away    = g.away_team;
@@ -2367,7 +2398,7 @@
           ${staxEl(g.stax_index)}
           ${streamUrl ? streamIconEl(streamUrl) : ''}
           ${isLive && g.app_scored ? `<a href="https://app.mainebasketballrankings.com/live.html?game_id=${g.id}" class="live-btn" target="_blank">LIVE</a>` : ''}
-          ${isFinal && g.app_scored ? `<a href="https://app.mainebasketballrankings.com/live.html?game_id=${g.id}" class="live-btn" target="_blank" title="Full game report">STATS</a>` : ''}
+          ${isFinal ? statsSrcEl(g, g._sport || sport) : ''}
           ${!isFinal && !isPPD && !isLive ? `<button class="ppd-btn" data-ppd-id="${g.id}">PPD</button>` : ''}
           ${isPPD ? `<button class="ppd-btn" data-ppd-id="${g.id}" style="border-color:#c0392b;color:#c0392b">Edit PPD</button>` : ''}
         </div>

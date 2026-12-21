@@ -212,7 +212,7 @@ const SPORT_ID  = 'b31ab283-b28e-4ba8-9684-b1cf30cea219';
 const HDRS      = { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` };
 // School-year-ending convention: 26-27 = 2027 (same rule as mbr-season.js)
 const CUR_SEASON   = (() => { const d = new Date(); return d.getMonth() >= 7 ? d.getFullYear() + 1 : d.getFullYear(); })();
-const FIRST_SEASON = 2026;   // first season with player stats in the database
+const FIRST_SEASON = 2017;   // earliest basketball season in the database; empty seasons are left out of the dropdown
 const seasonLabel  = y => `${y - 1}–${String(y).slice(-2)}`;
 
 let PLAYERS = [];
@@ -249,15 +249,22 @@ async function seasonsFor(type) {
   return years.filter((y, i) => ok[i]);
 }
 
-// Teams with the class/region that applied in that season
+// Teams with the class/region that applied in that season: that season's
+// final ranking first (it carries AA in the years AA existed), then the
+// classification cycle covering the season, then the current one.
 async function loadTeams(yr) {
-  const teams = await getAll(`teams?sport_id=eq.${SPORT_ID}&select=id,school_name,team_class,team_region,gender,team_classifications(classes(name),regions(name),classification_cycles(start_year,end_year))`);
+  const [teams, snaps] = await Promise.all([
+    getAll(`teams?sport_id=eq.${SPORT_ID}&select=id,school_name,team_class,team_region,gender,team_classifications(classes(name),regions(name),classification_cycles(start_year,end_year))`),
+    getAll(`rankings_latest?season_year=eq.${yr}&team_class=not.is.null&select=team_id,team_class,team_region`),
+  ]);
+  const snapBy = new Map(snaps.map(s => [s.team_id, s]));
   const teamMap = {};
   (teams || []).forEach(t => {
     const tcs = t.team_classifications || [];
     const tc = tcs.find(c => c.classification_cycles && c.classification_cycles.start_year < yr && yr <= c.classification_cycles.end_year) || tcs[0];
-    const cls = t.team_class || tc?.classes?.name || '?';
-    const reg = t.team_region || tc?.regions?.name || '';
+    const sn = snapBy.get(t.id);
+    const cls = sn?.team_class || t.team_class || tc?.classes?.name || '?';
+    const reg = sn?.team_region || t.team_region || tc?.regions?.name || '';
     teamMap[t.id] = { ...t, team_class: cls, team_region: reg };
   });
   return teamMap;

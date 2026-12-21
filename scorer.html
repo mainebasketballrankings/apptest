@@ -4300,7 +4300,12 @@ async function seasonAverages(side){
   const KEYS=['pts','fgm','fga','tpm','tpa','ftm','fta','reb','ast','stl','blk','to'];
   const rows=new Map();
   const rowFor=(key,num,name)=>{ if(!rows.has(key)) rows.set(key,Object.assign({num,name,gp:0},Object.fromEntries(KEYS.map(k=>[k,0])))); return rows.get(key); };
-  const add=(r,d)=>{ r.gp++; KEYS.forEach(k=>{ r[k]+=+d[k]||0; }); };
+  // Per-game averages divide only by the games that tracked each stat (a
+  // scorebook game has points and free throws, no rebounds or assists).
+  const has=v=>v!==undefined&&v!==null&&v!=='';
+  const add=(r,d)=>{ r.gp++; r.n=r.n||{};
+    KEYS.forEach(k=>{ if(has(d[k])){ r[k]+=+d[k]||0; r.n[k]=(r.n[k]||0)+1; } });
+    if(!has(d.reb)&&(has(d.oreb)||has(d.dreb))){ r.reb+=(+d.oreb||0)+(+d.dreb||0); r.n.reb=(r.n.reb||0)+1; } };
   const match=(name,num)=>{
     let p=pl.find(x=>norm(x.name)===norm(name));
     if(!p && num!=null && num!==''){ const h=pl.filter(x=>String(x.number||'').split('/')[0].trim()===String(num)); if(h.length===1) p=h[0]; }
@@ -4384,7 +4389,7 @@ async function generateCSV(){
     hdr(`SEASON AVERAGES — ${GAME[side].name.toUpperCase()} (regular season, ${sa.includesTonight?'including this game':'before this game'})`);
     row('#','Player','GP','PTS','PPG','RPG','APG','SPG','BPG','TPG','FG%','3P%','FT%');
     const pg=(v,n)=>n?(v/n).toFixed(1):'—', pc=(m,a)=>a?(100*m/a).toFixed(1)+'%':'—';
-    sa.rows.forEach(r=>row(r.num??'',r.name,r.gp,r.pts,pg(r.pts,r.gp),pg(r.reb,r.gp),pg(r.ast,r.gp),pg(r.stl,r.gp),pg(r.blk,r.gp),pg(r.to,r.gp),
+    sa.rows.forEach(r=>row(r.num??'',r.name,r.gp,r.pts,pg(r.pts,r.n.pts),pg(r.reb,r.n.reb),pg(r.ast,r.n.ast),pg(r.stl,r.n.stl),pg(r.blk,r.n.blk),pg(r.to,r.n.to),
       pc(r.fgm,r.fga),pc(r.tpm,r.tpa),pc(r.ftm,r.fta)));
     row('');
   }

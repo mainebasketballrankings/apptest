@@ -581,7 +581,7 @@ async function loadSchedule(team) {
 
   const { data: games, error } = await sb
     .from('games')
-    .select(`id, game_date, status, home_score, away_score, stats_uploaded,
+    .select(`id, game_date, status, home_score, away_score, stats_uploaded, stats_source,
       home_team_id,away_team_id,
       home_team:home_team_id(id, school_name),
       away_team:away_team_id(id, school_name)`)
@@ -612,7 +612,8 @@ async function loadSchedule(team) {
     const oppScore = isHome ? g.away_score : g.home_score;
     const isFinal  = g.status === 'final';
     const uploaded = !!g.stats_uploaded;
-    if (uploaded) uploadedCount++;
+    const isBook   = g.stats_source === 'book';
+    if (uploaded && !isBook) uploadedCount++;
 
     const dateStr = g.game_date
       ? new Date(g.game_date + 'T12:00:00').toLocaleDateString('en-US', { month:'short', day:'numeric' })
@@ -626,16 +627,18 @@ async function loadSchedule(team) {
       resultHtml = '<span class="score-n">Scheduled</span>';
     }
 
-    const statsCell = uploaded
+    const statsCell = isBook
+      ? '<span class="tag-pending" title="Points only, from the scorebook">Book</span>'
+      : uploaded
       ? '<span class="tag-uploaded">✓ Uploaded</span>'
       : isFinal ? '<span class="tag-pending">Pending</span>' : '<span class="score-n">—</span>';
 
     // Serialize safely for inline handler
     const gSafe = encodeGame(g);
     const actionCell = isFinal
-      ? `<button class="btn btn-sm ${uploaded ? 'btn-ghost' : 'btn-orange'}"
+      ? `<button class="btn btn-sm ${uploaded && !isBook ? 'btn-ghost' : 'btn-orange'}"
            onclick="openModal(decodeGame('${gSafe}'))">
-           ${uploaded ? 'Re-import' : 'Upload PDF'}
+           ${isBook ? 'Upgrade to PDF' : uploaded ? 'Re-import' : 'Upload PDF'}
          </button>`
       : '';
 
@@ -662,7 +665,13 @@ async function loadSchedule(team) {
         <tbody>${rows}</tbody>
       </table>
     </div>`;
+
+  // Opened from a team page's "+ Stats" / "Book ↑" link: go straight to that game.
+  const wantGame = new URLSearchParams(location.search).get('game_id');
+  const g = wantGame && games.find(x => x.id === wantGame && x.status === 'final');
+  if (g && !openedFromLink) { openedFromLink = true; openModal(g); }
 }
+let openedFromLink = false;
 
 // Safe game serialization for inline onclick (avoids quote issues)
 function encodeGame(g) {
@@ -699,7 +708,11 @@ function openModal(game) {
   document.getElementById('modalMeta').textContent  =
     `${dateStr}${myScore !== null ? ' · ' + myScore + '–' + oppScore : ''}`;
 
-  if (game.stats_uploaded) {
+  if (game.stats_source === 'book') {
+    const wb = document.getElementById('warnBox');
+    wb.textContent = 'This game has scorebook stats (points only). Importing a PDF box score replaces them with the full stats.';
+    wb.classList.add('active');
+  } else if (game.stats_uploaded) {
     const wb = document.getElementById('warnBox');
     wb.textContent = '⚠ Stats were already imported for this game. Re-importing will remove the previous import for this game first, then re-push — no double-counting.';
     wb.classList.add('active');
@@ -1304,6 +1317,8 @@ async function checkConflictThenPush() {
   btn.disabled = true; btn.textContent = 'Checking…';
 
   try {
+    // Scorebook stats are only a stand-in: a PDF always replaces them.
+    if (currentGame?.stats_source === 'book' && currentGame?.id) return pushToSupabase(true);
     if (currentGame?.stats_uploaded && currentGame?.id) {
       const { data: existing } = await sb.from('game_stat_imports')
         .select('player_id, stat_type, stats')
@@ -1583,6 +1598,7 @@ async function pushToSupabase(forceReplace = false) {
       TABS_BY_KIND[currentKind].forEach(tab => { boxScore[tab] = parsedData[tab]; });
       await sb.from('games').update({
         stats_uploaded: true,
+        stats_source: 'pdf',
         box_score_json: boxScore,
       }).eq('id', currentGame.id);
     }

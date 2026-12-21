@@ -76,6 +76,8 @@
     .stats-pill.uploaded { background: #f0faf5; color: #1a7a4a; border: 1px solid #b6dfcc; }
     .stats-pill.pending  { background: #fff3ee; color: #ee6730; border: 1px solid #f5c8b8; cursor: pointer; }
     .stats-pill.pending:hover { background: #ee6730; color: #fff; }
+    .stats-pill.book     { background: #fff8e6; color: #9a6b00; border: 1px solid #f0d48a; }
+    .stats-pill.book:hover { background: #9a6b00; color: #fff; }
 
     /* STAT CARDS */
     .stat-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; margin-bottom: 16px; }
@@ -436,6 +438,25 @@ function healsCalc(games, tid, smap, regEnd, getScheduled, sportKey) {
   return { pi, heals: healSum * 10, played, denom, details };
 }
 
+// What stats a final has, best first: a PDF box score, the ScoreKeepers app,
+// the scorebook (points and free throws only), or nothing. A book game links
+// to the importer so a PDF can replace it; PDF and App games open the box score.
+function statsSource(g, hasApp) {
+  if (g.stats_uploaded && g.stats_source !== 'book') return 'pdf';
+  if (hasApp) return 'app';
+  if (g.stats_source === 'book') return 'book';
+  return '';
+}
+function statsPill(g, team, hasApp) {
+  const src = statsSource(g, hasApp);
+  const view = 'https://www.mainebasketballrankings.com/game/?id=' + g.id;
+  const imp  = `boxscore-import.html?team_id=${team.id}&game_id=${g.id}`;
+  if (src === 'pdf') return `<a class="stats-pill uploaded" href="${view}" target="_blank" rel="noopener" title="Full box score from a PDF">📊 PDF</a>`;
+  if (src === 'app') return `<a class="stats-pill uploaded" href="${view}" target="_blank" rel="noopener" title="Full stats from the ScoreKeepers app">📊 App</a>`;
+  if (src === 'book') return `<a class="stats-pill book" href="${imp}" target="_blank" rel="noopener" title="Points only, from the scorebook. Upload a PDF box score to add rebounds, assists, steals and more.">Book ↑</a>`;
+  return `<a class="stats-pill pending" href="${imp}" target="_blank" rel="noopener" title="Import box score stats">+ Stats</a>`;
+}
+
 // ── Basketball regular-season stats ─────────────────────────────────────────
 // Two sources, merged per player, regular-season finals only:
 //   1. box score imports (game_stat_imports, stat_type 'basketball')
@@ -460,11 +481,22 @@ async function bballSeasonHtml(tid, games, players) {
     if (!rows.has(key)) rows.set(key, Object.assign({ number, name, gp: 0 }, Object.fromEntries(KEYS.map(k => [k, 0]))));
     return rows.get(key);
   };
-  const add = (r, d) => { r.gp++; KEYS.forEach(k => { r[k] += +d[k] || 0; }); };
+  // Each per-game average divides only by the games that tracked that stat, so
+  // a scorebook game (points and free throws only) doesn't drag down RPG/APG.
+  const has = v => v !== undefined && v !== null && v !== '';
+  const add = (r, d) => {
+    r.gp++; r.n = r.n || {};
+    KEYS.forEach(k => { if (has(d[k])) { r[k] += +d[k] || 0; r.n[k] = (r.n[k] || 0) + 1; } });
+    if (!has(d.reb) && (has(d.oreb) || has(d.dreb))) { r.reb += (+d.oreb || 0) + (+d.dreb || 0); r.n.reb = (r.n.reb || 0) + 1; }
+  };
   const byId = new Map(players.map(p => [p.id, p]));
 
+  // A scorebook import (points only) gives way to app stats for the same game.
+  const bookIds = new Set((games || []).filter(g => g.stats_source === 'book').map(g => g.id));
+  const appIds  = new Set((evts || []).map(e => e.game_id));
   const imported = new Set();
   for (const i of (imps || [])) {
+    if (bookIds.has(i.game_id) && appIds.has(i.game_id)) continue;
     const p = byId.get(i.player_id); if (!p) continue;
     let d = i.stats; try { if (typeof d === 'string') d = JSON.parse(d); } catch (e) { continue; }
     imported.add(i.game_id);
@@ -490,13 +522,13 @@ async function bballSeasonHtml(tid, games, players) {
 
   const pg  = (v, n) => n ? (v / n).toFixed(1) : '—';
   const pct = (m, a) => a ? (m / a * 100).toFixed(1) : '—';
-  const list = [...rows.values()].sort((a, b) => (b.pts / b.gp) - (a.pts / a.gp));
+  const list = [...rows.values()].sort((a, b) => (b.pts / (b.n.pts || 1)) - (a.pts / (a.n.pts || 1)));
   const body = list.map(r => `<tr>
       <td class="rt-num">${r.number != null && r.number !== '' ? parseInt(r.number) || r.number : '—'}</td>
       <td class="rt-name">${r.name || ''}</td><td class="rt-stat-gap"></td>
       <td class="rt-stat">${r.gp}</td><td class="rt-stat">${r.pts}</td>
-      <td class="rt-stat">${pg(r.pts, r.gp)}</td><td class="rt-stat">${pg(r.reb, r.gp)}</td><td class="rt-stat">${pg(r.ast, r.gp)}</td>
-      <td class="rt-stat">${pg(r.stl, r.gp)}</td><td class="rt-stat">${pg(r.blk, r.gp)}</td>
+      <td class="rt-stat">${pg(r.pts, r.n.pts)}</td><td class="rt-stat">${pg(r.reb, r.n.reb)}</td><td class="rt-stat">${pg(r.ast, r.n.ast)}</td>
+      <td class="rt-stat">${pg(r.stl, r.n.stl)}</td><td class="rt-stat">${pg(r.blk, r.n.blk)}</td>
       <td class="rt-stat">${pct(r.fgm, r.fga)}</td><td class="rt-stat">${pct(r.tpm, r.tpa)}</td><td class="rt-stat">${pct(r.ftm, r.fta)}</td>
     </tr>`).join('');
   return `
@@ -579,7 +611,7 @@ async function load() {
     const IMPORT_EXTRA_IDS = [FB_SPORT_ID, 'ff80a695-0e78-4432-98f2-141b2b571e0e', '1054869a-20d4-465f-8ca9-4bc4d2bafe1b',
                               'b31ab283-b28e-4ba8-9684-b1cf30cea219'];
     let liveStatGames = new Set();
-    if (team.sport_id === FB_SPORT_ID) {
+    if (team.sport_id === FB_SPORT_ID || team.sport_id === 'b31ab283-b28e-4ba8-9684-b1cf30cea219') {
       const finIds = (games || []).filter(g => g.status === 'final').map(g => g.id);
       if (finIds.length) {
         try {
@@ -998,10 +1030,7 @@ async function load() {
         </td>
         <td class="sc ${won?'w':lost?'l':''}">
           <span class="rbadge ${res==='W'?'W':res==='L'?'L':''}">${res}</span> ${scoreTxt}
-          ${fin && (isSpring || IMPORT_EXTRA_IDS.includes(team.sport_id)) ? ((g.stats_uploaded || liveStatGames.has(g.id))
-            ? `<a class="stats-pill uploaded" href="https://www.mainebasketballrankings.com/game/?id=${g.id}" target="_blank" rel="noopener" title="View box score">📊</a>`
-            : `<a class="stats-pill pending" href="boxscore-import.html?team_id=${team.id}" target="_blank" rel="noopener" title="Import box score stats">+ Stats</a>`
-          ) : ''}
+          ${fin && (isSpring || IMPORT_EXTRA_IDS.includes(team.sport_id)) ? statsPill(g, team, liveStatGames.has(g.id)) : ''}
         </td>
         <td class="dc ${df>0?'p':df<0?'n':''} hsm">${df!==null?(df>0?'+':'')+df:''}</td>
         <td class="hsm">

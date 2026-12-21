@@ -262,7 +262,13 @@
 
     .placeholder { padding: 28px; text-align: center; color: var(--lgray); font-size: 13px; }
     .sched-summary { font-size: 12px; color: var(--lgray); padding: 10px 12px 4px; }
-  </style>
+      .headline-box { margin: 12px 0 4px; }
+    .headline-box label { display: block; font-size: 12px; font-weight: 600; color: var(--gray, #555); margin-bottom: 4px; }
+    .headline-box label span { font-weight: 400; color: var(--lgray, #999); }
+    .headline-box input { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; padding: 8px 10px;
+      border: 1px solid var(--border, #e2e2e2); border-radius: 6px; }
+    .headline-box input:focus { outline: none; border-color: #ee6730; }
+</style>
 </head>
 <body>
 
@@ -340,6 +346,11 @@
             <thead id="prevHead"></thead>
             <tbody id="prevBody"></tbody>
           </table>
+        </div>
+        <div class="headline-box">
+          <label for="headlineInput">Game headline <span>(optional)</span></label>
+          <input type="text" id="headlineInput" maxlength="140"
+            placeholder="e.g. Jimmy Smith game winner in 2OT. Leave blank to show the top performer." />
         </div>
         <div class="preview-footer">
           <div class="prev-summary" id="prevSummary"></div>
@@ -581,7 +592,7 @@ async function loadSchedule(team) {
 
   const { data: games, error } = await sb
     .from('games')
-    .select(`id, game_date, status, home_score, away_score, stats_uploaded, stats_source,
+    .select(`id, game_date, status, home_score, away_score, stats_uploaded, stats_source, top_performer,
       home_team_id,away_team_id,
       home_team:home_team_id(id, school_name),
       away_team:away_team_id(id, school_name)`)
@@ -695,6 +706,9 @@ function openModal(game) {
   currentKind = sportKind(selectedTeam?.sport_id);
   teamPlayersCache = {};  // clear cache so rosters reload fresh for this game
   resetModalState();
+  // A coach's own headline from an earlier upload comes back for editing.
+  document.getElementById('headlineInput').value =
+    (game.top_performer && game.top_performer.custom) ? (game.top_performer.line || '') : '';
   document.querySelector('#dropZone .drop-label').textContent = currentKind === 'basketball'
     ? 'Drop a PDF box score or scorebook photos here' : 'Drop PDF box score here';
   document.getElementById('dropSub').textContent = currentKind === 'basketball'
@@ -1472,6 +1486,21 @@ async function pushBasketball(homeInfo, awayInfo) {
   return pushed;
 }
 
+// The card under a final shows one line: the coach's headline when given, or
+// else the top performer, picked from the box score the way the app picks it.
+async function saveHeadline() {
+  if (!currentGame?.id) return;
+  const text = (document.getElementById('headlineInput').value || '').trim();
+  if (text) {
+    await sb.from('games').update({ top_performer: { custom: true, line: text } }).eq('id', currentGame.id);
+  } else {
+    if (currentGame.top_performer?.custom) {
+      await sb.from('games').update({ top_performer: null }).eq('id', currentGame.id);
+    }
+    await sb.rpc('mbr_refresh_top_performer', { p_game: currentGame.id });
+  }
+}
+
 async function pushToSupabase(forceReplace = false) {
   const btn = document.getElementById('btnConfirm');
   btn.disabled = true; btn.textContent = 'Pushing…';
@@ -1483,6 +1512,7 @@ async function pushToSupabase(forceReplace = false) {
     } else if (currentGame?.stats_uploaded && !forceReplace && currentGame?.id) {
       // Keep previous — just close
       showStep('success');
+      await saveHeadline();
       document.getElementById('successMsg').textContent = 'Previous import kept — no changes made.';
       return;
     }
@@ -1606,6 +1636,7 @@ async function pushToSupabase(forceReplace = false) {
         stats_source: parsedData._book ? 'book' : 'pdf',
         box_score_json: boxScore,
       }).eq('id', currentGame.id);
+      await saveHeadline();
     }
 
     document.getElementById('successMsg').textContent =

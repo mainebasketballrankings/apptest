@@ -502,9 +502,9 @@
     .stats-src.book:hover { background: #9a6b00; color: #fff; }
     .stats-src.none  { border: 1px solid #f5c8b8; background: #fff3ee; color: #ee6730; }
     .stats-src.none:hover { background: #ee6730; color: #fff; }
-    /* Top performer line under a final's notes. Set automatically from the
-       app's final stat lines (games.top_performer), so it only appears on
-       games scored live in the app. */
+    /* Top performer line under a final's notes (games.top_performer): picked
+       from the app's stat lines or an imported box score, or a coach's own
+       headline from the importer. */
     .top-perf { display: block; color: var(--gray); font-size: 11px; line-height: 1.4; }
     .top-perf + .top-perf, .card-meta .notes-text + .top-perf { margin-top: 2px; }
     .top-perf strong { color: var(--black); font-weight: 600; }
@@ -2357,11 +2357,13 @@
     // State-aware footer meta
     let footerMeta;
     if (isFinal) {
-      const tp = g.app_scored && g.top_performer && g.top_performer.name ? g.top_performer : null;
+      // Top performer from the app, an imported box score, or a coach's own
+      // headline (custom: true), which is shown as written.
+      const tp = g.top_performer && (g.top_performer.name || g.top_performer.custom) ? g.top_performer : null;
       const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-      const tpEl = tp
-        ? `<span class="top-perf"><strong>${esc(tp.name)}</strong>${(tp.short || tp.team) ? ` (${esc(tp.short || tp.team)})` : ''}${tp.line ? `: ${esc(tp.line)}` : ''}</span>`
-        : '';
+      const tpEl = !tp ? ''
+        : tp.custom ? `<span class="top-perf"><strong>${esc(tp.line)}</strong></span>`
+        : `<span class="top-perf"><strong>${esc(tp.name)}</strong>${(tp.short || tp.team) ? ` (${esc(tp.short || tp.team)})` : ''}${tp.line ? `: ${esc(tp.line)}` : ''}</span>`;
       const notesContent = notes
         ? `<span class="notes-text">${notes}</span>${tpEl}`
         : (tpEl || '—');

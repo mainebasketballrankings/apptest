@@ -968,19 +968,28 @@ async function init() {
     });
   }
 
-  // Basketball: live scorer first, imported PDF second, then an import link
+  // Basketball: live scorer first, imported PDF or scorebook second, then an
+  // import link. A scorebook has points, 2s, 3s and free throws only, so it
+  // gets its own narrower table and a link to upgrade it with a PDF.
   if (isBasketball) {
+    const importUrl = `boxscore-import.html?team_id=${g.home_team_id}&game_id=${g.id}`;
     loadFootballBox(g.id).then(box => {
-      if (!box) box = basketballBoxFromBsj(bsj, g.home_team_id, ht.school_name,
-                                                 g.away_team_id, at.school_name);
+      let book = false;
+      if (!box) {
+        box = basketballBoxFromBsj(bsj, g.home_team_id, ht.school_name,
+                                        g.away_team_id, at.school_name);
+        book = !!box && (g.stats_source === 'book' || !!(bsj && bsj._book));
+      }
       const el = document.getElementById('boxContent');
       if (!el) return;
-      el.innerHTML = box
-        ? renderBasketballBox(box, g.home_team_id, g.away_team_id, ht.school_name, at.school_name)
-        : `<div class="no-boxscore">
+      el.innerHTML = !box
+        ? `<div class="no-boxscore">
             <strong>No box score yet</strong>
-            <a href="boxscore-import.html?team_id=${g.home_team_id}" target="_blank" rel="noopener">Import stats from a PDF box score →</a>
-          </div>`;
+            <a href="${importUrl}" target="_blank" rel="noopener">Import stats from a PDF box score or scorebook photos →</a>
+          </div>`
+        : book
+        ? renderBookBox(box, g.home_team_id, g.away_team_id, ht.school_name, at.school_name, importUrl)
+        : renderBasketballBox(box, g.home_team_id, g.away_team_id, ht.school_name, at.school_name);
     });
   }
 
@@ -1241,6 +1250,46 @@ function renderBasketballBox(box, homeId, awayId, homeName, awayName) {
   if (!away && !home) return `<div class="no-boxscore"><strong>No player stats</strong></div>`;
   const span = cols.length + 1;
   return `<table class="box" id="basketballTable">
+    <thead><tr><th class="left">Player</th>${cols.map(([h]) => `<th>${h}</th>`).join('')}</tr></thead>
+    <tbody>
+      ${away ? `<tr class="team-divider"><td colspan="${span}">${esc2(awayName)} (Away)</td></tr>${away}` : ''}
+      ${home ? `<tr class="team-divider"><td colspan="${span}">${esc2(homeName)} (Home)</td></tr>${home}` : ''}
+    </tbody>
+  </table>`;
+}
+
+// Scorebook box score: what a paper book records and nothing more. 2s and 3s
+// are makes only (books don't log misses), free throws are made-attempted.
+function renderBookBox(box, homeId, awayId, homeName, awayName, importUrl) {
+  const n = v => { const x = Number(v); return isNaN(x) ? 0 : x; };
+  const cols = [
+    ['PTS', p => n(p.pts), p => n(p.pts) >= 10],
+    ['2PT', p => n(p.fg2)],
+    ['3PT', p => n(p.tpm)],
+    ['FT',  p => `${n(p.ftm)}-${n(p.fta)}`],
+  ];
+  function teamRows(list) {
+    if (!list || !list.length) return '';
+    const players = list.slice().sort((a, b) => n(b.pts) - n(a.pts));
+    const body = players.map(p => {
+      const num = (p.number != null && p.number !== '') ? p.number : (p.num ?? '');
+      return `<tr>
+        <td class="left player-name">${esc2(p.name || p.last || '')}${num !== '' ? `<span class="pos-tag">#${esc2(num)}</span>` : ''}</td>
+        ${cols.map(([, get, hot]) => `<td class="${hot && hot(p) ? 'highlight' : ''}">${get(p)}</td>`).join('')}
+      </tr>`;
+    }).join('');
+    const t = {};
+    ['pts','fg2','tpm','ftm','fta'].forEach(k => t[k] = players.reduce((s, p) => s + n(p[k]), 0));
+    return body + `<tr class="bb-total"><td class="left">Team</td>${cols.map(([, get]) => `<td>${get(t)}</td>`).join('')}</tr>`;
+  }
+  const away = teamRows(box[awayId]), home = teamRows(box[homeId]);
+  if (!away && !home) return `<div class="no-boxscore"><strong>No player stats</strong></div>`;
+  const span = cols.length + 1;
+  return `<div style="padding:10px 14px;font-size:12px;color:var(--gray);border-bottom:1px solid var(--border);background:#fffaf0">
+      From the scorebook: points, 2s, 3s and free throws only.
+      <a href="${importUrl}" target="_blank" rel="noopener" style="color:var(--orange);font-weight:600;text-decoration:none">Upload a PDF box score to add rebounds, assists and more →</a>
+    </div>
+    <table class="box" id="basketballTable" style="min-width:0">
     <thead><tr><th class="left">Player</th>${cols.map(([h]) => `<th>${h}</th>`).join('')}</tr></thead>
     <tbody>
       ${away ? `<tr class="team-divider"><td colspan="${span}">${esc2(awayName)} (Away)</td></tr>${away}` : ''}

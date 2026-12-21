@@ -736,9 +736,28 @@ async function extractPdfText(file) {
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i);
     const cont = await page.getTextContent();
-    text += cont.items.map(it => it.str).join(' ') + '\n';
+    text += pageTextByRows(cont.items) + '\n';
   }
   return text;
+}
+
+// Some exports (Hudl's Stats Report) write their tables one column block at a
+// time, so the raw text order puts a whole column of numbers after another and
+// the parser can't tell which row a value belongs to. Rebuild the page as
+// visual lines instead: group text by its height on the page, then read each
+// line left to right.
+function pageTextByRows(items) {
+  const parts = items.filter(it => it.str && it.str.trim())
+    .map(it => ({ s: it.str, x: it.transform[4], y: it.transform[5],
+                  h: Math.abs(it.transform[3]) || it.height || 8 }));
+  parts.sort((a, b) => b.y - a.y || a.x - b.x);
+  const lines = [];
+  for (const p of parts) {
+    const line = lines[lines.length - 1];
+    if (line && Math.abs(line.y - p.y) <= Math.max(2, p.h * 0.4)) line.parts.push(p);
+    else lines.push({ y: p.y, parts: [p] });
+  }
+  return lines.map(l => l.parts.sort((a, b) => a.x - b.x).map(p => p.s).join(' ')).join('\n');
 }
 
 // ── CLAUDE PARSE ─────────────────────────────────────
@@ -974,6 +993,14 @@ CRITICAL RULES:
 - "number" = digits only, no # symbol.
 - "team" must exactly match the team name used in "home_team" or "away_team" above.
 - Ignore minutes, +/-, efficiency and percentage columns — percentages are computed from made/attempted.
+- Hudl "Stats Report" (sections named Four Factors, Shooting, Two Pointers, Three Pointers, Free Throws, Scoring, Advanced Scoring, Rebounding, Assists and Turnovers, Defense), one row per athlete in every section:
+  - Its Scoring section's "PF" means POINTS FOR — that is pts, never fouls. Personal fouls are the "FOUL" column of the Defense section → fls.
+  - Shooting FGM/FGA are all field goals; 3FGM/3FGA → tpm/tpa; FTM/FTA → ftm/fta.
+  - Rebounding: OREB → oreb, DREB → dreb, REB → reb. Skip OREB%/DREB%.
+  - Assists and Turnovers: AST → ast, TO → to (not TO%).
+  - Defense: STL → stl, BLK → blk. Ignore DEFL (deflections) and CHG (charges taken).
+  - Ignore Four Factors, PA, PPP, PPG, Advanced Scoring (TP, PoT, SCP, PiP), GP, +/- and MINS.
+  - Match every section's values to the athlete by the # and name on the same row.
 
 Box score text:
 ${pdfText}`;

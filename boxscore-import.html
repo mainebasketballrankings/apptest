@@ -980,9 +980,27 @@ ${pdfText}`;
 }
 
 // ── PLAYER MATCHING ───────────────────────────────────
+// Captain asterisks ("Olivia Childs *") and suffixes ("Ernest Dore IV") used to
+// make the last word of a roster name "*" or "iv", so the PDF player never
+// matched and a duplicate got created. Last names skip both.
+const NAME_SUFFIX = /^(jr|sr|ii|iii|iv|v)$/;
+function cleanName(name) {
+  return (name || '').replace(/\*/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function lastNameKey(name) {
+  const words = cleanName(name).toLowerCase().split(' ')
+    .map(w => w.replace(/[^a-z]/g, '')).filter(Boolean);
+  while (words.length > 1 && NAME_SUFFIX.test(words[words.length - 1])) words.pop();
+  return words[words.length - 1] || '';
+}
+function pdfLastName(p) {
+  const l = lastNameKey(p.last);
+  return (l && !NAME_SUFFIX.test(l)) ? l : lastNameKey(p.name);
+}
+
 function matchPlayer(p, roster) {
   const pool = roster || existingPlayers;
-  const last = (p.last || '').toLowerCase().replace(/[^a-z]/g, '');
+  const last = pdfLastName(p);
   const num  = (p.number || '').toString().trim();
 
   // Normalize roster number to string for comparison
@@ -990,7 +1008,7 @@ function matchPlayer(p, roster) {
 
   // 1. Number + last name contains
   let m = pool.find(ep => {
-    const epLast = ep.name?.split(' ').pop()?.toLowerCase().replace(/[^a-z]/g, '') || '';
+    const epLast = lastNameKey(ep.name);
     return epNum(ep) === num && epLast && last && epLast.includes(last);
   });
   if (m) return m;
@@ -998,7 +1016,7 @@ function matchPlayer(p, roster) {
   // 2. Last name (+ first initial when several share it). Rosters go stale
   //    on jersey numbers (a kicker listed #11 who wears #14 in the PDF), so a
   //    name match beats a number match.
-  const lastOf = ep => ep.name?.split(' ').pop()?.toLowerCase().replace(/[^a-z]/g, '') || '';
+  const lastOf = ep => lastNameKey(ep.name);
   if (last.length > 1) {
     const hits = pool.filter(ep => lastOf(ep) === last);
     if (hits.length === 1) return hits[0];
@@ -1017,10 +1035,9 @@ function matchPlayer(p, roster) {
 
 // True when the row's last name is on this roster (number not required).
 function nameOnRoster(p, roster) {
-  const last = (p.last || '').toLowerCase().replace(/[^a-z]/g, '');
+  const last = pdfLastName(p);
   if (last.length < 2) return false;
-  return (roster || []).some(ep =>
-    (ep.name?.split(' ').pop()?.toLowerCase().replace(/[^a-z]/g, '') || '') === last);
+  return (roster || []).some(ep => lastNameKey(ep.name) === last);
 }
 
 // Which DB team does a PDF team name refer to? Compares against the actual
@@ -1703,13 +1720,13 @@ async function ensurePlayer(p, teamId, sportId, roster) {
     team_id:     teamId,
     sport_id:    sportId,
     season_year: SEASON_YEAR,
-    name:        p.name,
+    name:        cleanName(p.name),
     number:      p.number,
     position:    p.position || null,
   }).select('id').single();
 
   if (error) { console.error('Create player:', error); return null; }
-  const newP = { id: data.id, name: p.name, number: p.number, season_year: SEASON_YEAR };
+  const newP = { id: data.id, name: cleanName(p.name), number: p.number, season_year: SEASON_YEAR };
   roster.push(newP);
   if (teamPlayersCache[teamId]) teamPlayersCache[teamId].push(newP);
   return data.id;

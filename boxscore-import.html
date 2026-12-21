@@ -317,10 +317,10 @@
       <!-- A: Upload -->
       <div id="stepUpload">
         <div class="drop-zone" id="dropZone">
-          <input type="file" id="fileInput" accept=".pdf" />
+          <input type="file" id="fileInput" accept=".pdf,image/*" multiple />
           <div class="drop-icon">📄</div>
           <div class="drop-label">Drop PDF box score here</div>
-          <div class="drop-sub">or click to browse · PDF files only</div>
+          <div class="drop-sub" id="dropSub">or click to browse · PDF files only</div>
         </div>
       </div>
 
@@ -695,6 +695,11 @@ function openModal(game) {
   currentKind = sportKind(selectedTeam?.sport_id);
   teamPlayersCache = {};  // clear cache so rosters reload fresh for this game
   resetModalState();
+  document.querySelector('#dropZone .drop-label').textContent = currentKind === 'basketball'
+    ? 'Drop a PDF box score or scorebook photos here' : 'Drop PDF box score here';
+  document.getElementById('dropSub').textContent = currentKind === 'basketball'
+    ? 'or click to browse · a PDF, or 1–4 photos of the book (both teams’ pages)'
+    : 'or click to browse · PDF files only';
 
   const isHome   = game.home_team?.id === selectedTeam?.id;
   const opp      = isHome ? game.away_team?.school_name : game.home_team?.school_name;
@@ -1212,7 +1217,7 @@ const GENERIC_TAB_COLS = {
 function renderTab(tab) {
   const rows  = parsedData[tab] || [];
   const isBat = tab === 'batting';
-  const genCols = GENERIC_TAB_COLS[tab];
+  const genCols = (tab === 'basketball' && parsedData?._book) ? BOOK_COLS : GENERIC_TAB_COLS[tab];
 
   if (genCols) {
     document.getElementById('prevHead').innerHTML =
@@ -1450,14 +1455,14 @@ async function pushGenericTab(tab, homeInfo, awayInfo) {
 // these rows, since nothing else was changed.
 async function pushBasketball(homeInfo, awayInfo) {
   let pushed = 0;
-  const keys = GENERIC_TAB_COLS.basketball.map(([k]) => k);
+  const keys = parsedData._book ? BOOK_SAVE : GENERIC_TAB_COLS.basketball.map(([k]) => k);
   for (const p of (parsedData.basketball || [])) {
     const teamInfo = resolveTeamForRow(p, homeInfo, awayInfo);
     if (!teamInfo) continue;
     const pid = await ensurePlayer(p, teamInfo.teamId, teamInfo.sportId, teamInfo.roster);
     if (!pid) continue;
     const line = Object.fromEntries(keys.map(k => [k, +p[k] || 0]));
-    if (!line.reb && (line.oreb || line.dreb)) line.reb = line.oreb + line.dreb;
+    if (!parsedData._book && !line.reb && (line.oreb || line.dreb)) line.reb = line.oreb + line.dreb;
     await sb.from('game_stat_imports').upsert({
       game_id: currentGame.id, player_id: pid, stat_type: 'basketball',
       stats: JSON.stringify(line)
@@ -1598,7 +1603,7 @@ async function pushToSupabase(forceReplace = false) {
       TABS_BY_KIND[currentKind].forEach(tab => { boxScore[tab] = parsedData[tab]; });
       await sb.from('games').update({
         stats_uploaded: true,
-        stats_source: 'pdf',
+        stats_source: parsedData._book ? 'book' : 'pdf',
         box_score_json: boxScore,
       }).eq('id', currentGame.id);
     }
@@ -1791,6 +1796,14 @@ async function handleFile(file) {
     const text = await extractPdfText(file);
     if (text.trim().length < 80) throw new Error('Could not extract text — is this a scanned image PDF?');
     const parsed = await parsePdfWithClaude(text, currentKind);
+    await finishParse(parsed);
+  } catch (err) {
+    showStep('upload');
+    showError('Parse failed: ' + err.message);
+  }
+}
+
+async function finishParse(parsed) {
     // Use game's known team IDs directly — no fuzzy matching needed
     const homeId = currentGame.home_team_id || currentGame.home_team?.id;
     const awayId = currentGame.away_team_id || currentGame.away_team?.id;
@@ -1825,13 +1838,133 @@ async function handleFile(file) {
       const only = [...teamsWithRows][0];
       const nm = allTeams.find(t => t.id === only.teamId)?.school_name || 'One team';
       const wb = document.getElementById('warnBox');
-      wb.textContent = (wb.classList.contains('active') ? wb.textContent + ' ' : '') + `ℹ Only ${nm} has player stats in this PDF (the other team wasn't tracked by name). Just ${nm}'s players will be imported.`;
+      wb.textContent = (wb.classList.contains('active') ? wb.textContent + ' ' : '') + `ℹ Only ${nm} has player stats in this ${parsed._book ? 'book' : 'PDF'} (the other team wasn't tracked by name). Just ${nm}'s players will be imported.`;
       wb.classList.add('active');
     }
+    if (parsed._book) bookWarnings(parsed);
+}
+
+// ── SCOREBOOK PHOTOS (basketball) ─────────────────────
+// A coach's paper book: points, 2s, 3s and free throws per player, nothing
+// else. Only pts/ftm/fta are saved (no shot attempts, so 2s and 3s would
+// inflate FG%), and the game is marked stats_source 'book' so a PDF can
+// replace it later.
+const BOOK_COLS = [['pts','PTS'],['fg2','2s'],['tpm','3s'],['ftm','FTM'],['fta','FTA']];
+const BOOK_SAVE = ['pts','ftm','fta'];
+
+async function handleFiles(list) {
+  const files = [...(list || [])];
+  if (!files.length) return;
+  const pdf = files.find(f => f.type === 'application/pdf');
+  if (pdf) return handleFile(pdf);
+  const imgs = files.filter(f => /^image\//.test(f.type));
+  if (!imgs.length) return showError('Please select a PDF, or photos of the scorebook.');
+  if (currentKind !== 'basketball') return showError('Scorebook photos only work for basketball. Please upload a PDF.');
+  if (imgs.length > 4) return showError('Up to 4 photos at a time, please.');
+  if (currentGame?.stats_uploaded && currentGame?.stats_source !== 'book') {
+    return showError('This game already has a full box score. A scorebook would only replace it with points.');
+  }
+  return handleBook(imgs);
+}
+
+async function handleBook(imgs) {
+  document.getElementById('errorBox').className = 'error-box';
+  document.getElementById('parsingSub').textContent = 'Reading the scorebook: points, 2s, 3s and free throws';
+  showStep('parsing');
+  try {
+    const images = await Promise.all(imgs.map(shrinkImage));
+    const homeId = currentGame.home_team_id || currentGame.home_team?.id;
+    const awayId = currentGame.away_team_id || currentGame.away_team?.id;
+    const [homeInfo, awayInfo] = await Promise.all([loadTeamInfo(homeId), loadTeamInfo(awayId)]);
+    const parsed = await parseBookWithClaude(images, homeInfo, awayInfo);
+    parsed._book = true;
+    // The prompt is given our own team names, so no flip check is needed.
+    parsed.game = Object.assign(parsed.game || {}, { home_team: teamName(homeId), away_team: teamName(awayId) });
+    await finishParse(parsed);
   } catch (err) {
     showStep('upload');
-    showError('Parse failed: ' + err.message);
+    showError('Couldn’t read the book: ' + err.message);
   }
+}
+
+// Phone photos run 3–12 MB; Claude reads a 1,800px JPEG just as well and the
+// request stays small.
+const teamName = id => allTeams.find(t => t.id === id)?.school_name || '';
+
+async function shrinkImage(file) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const scale = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  const url = c.toDataURL('image/jpeg', 0.85);
+  return url.slice(url.indexOf(',') + 1);
+}
+
+async function parseBookWithClaude(images, homeInfo, awayInfo) {
+  const names = info => (info?.roster || []).map(p => `${p.number ?? ''} ${p.name}`.trim()).join('; ') || '(no roster on file)';
+  const home = teamName(homeInfo?.teamId) || 'Home', away = teamName(awayInfo?.teamId) || 'Away';
+  const prompt = `These photos are pages of a paper basketball scorebook for one game: ${away} at ${home}. Each team has its own page (it may be rotated). Read every player listed on each page.
+
+Our rosters, to help with handwriting (use the roster spelling when a handwritten name is clearly the same player; keep the book's name if it is not on the roster):
+${home}: ${names(homeInfo)}
+${away}: ${names(awayInfo)}
+
+Return ONLY valid JSON, no markdown:
+{
+  "game": { "home_team": "${home}", "away_team": "${away}", "home_score": number, "away_score": number },
+  "basketball": [
+    { "team": "${home} or ${away}, exactly", "name": "First Last", "last": "Last", "number": "digits only",
+      "pts": 0, "fg2": 0, "tpm": 0, "ftm": 0, "fta": 0 }
+  ],
+  "warnings": ["short note for anything you could not read or that does not add up"]
+}
+
+RULES:
+- Take each player's numbers from the SCORING SUMMARY columns at the right of their row (FG 2's, 3's, FTA, FTM, TP): fg2 = 2-point field goals made, tpm = 3-pointers made, fta/ftm = free throws attempted/made, pts = TP. The marks inside the quarter boxes drift between rows, so use them only to fill a summary cell that is blank.
+- Check every player: pts must equal 2*fg2 + 3*tpm + ftm. Check every team: the players' pts must add up to that team's final score. Put any mismatch in "warnings"; do not change numbers to force a match.
+- Final scores come from the FINAL SCORE box (or the running score).
+- Include every player listed, even with no points. Never invent players. Do not return team, totals or coach rows.
+- Ignore personal fouls, time-outs, team fouls, turnovers and quarters played.
+- The team for each page comes from its TEAM line; also look for B/W (or home/visitor) marks that tie a page to a team.`;
+  const content = images.map(data => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }));
+  content.push({ type: 'text', text: prompt });
+  const resp = await fetch('https://vtwupenqieesoktonbzg.supabase.co/functions/v1/claude-proxy', {
+    method: 'POST', cache: 'no-store',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SUPABASE_ANON}` },
+    body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 8000, messages: [{ role: 'user', content }] })
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || data.type === 'error' || data.error) throw new Error(data.error?.message || `API ${resp.status}`);
+  const raw = data.content?.find(b => b.type === 'text')?.text || '';
+  let body = raw.replace(/```json\n?|```/g, '').trim();
+  const a = body.indexOf('{'), b = body.lastIndexOf('}');
+  if (a >= 0 && b > a) body = body.slice(a, b + 1);
+  try { return JSON.parse(body); }
+  catch (e) { console.error('[book] unparseable reply:', raw); throw new Error('the reply wasn’t readable. Try again, or retake the photos.'); }
+}
+
+// Show the reader's own notes plus our arithmetic checks above the preview.
+function bookWarnings(parsed) {
+  const notes = [...(parsed.warnings || [])];
+  const sums = {};
+  for (const p of parsed.basketball || []) {
+    const calc = 2 * (+p.fg2 || 0) + 3 * (+p.tpm || 0) + (+p.ftm || 0);
+    if (calc !== (+p.pts || 0)) notes.push(`${p.name}: 2s/3s/FTs make ${calc}, but TP says ${p.pts}.`);
+    const side = resolveSideForRow(p, parsed._homeInfo, parsed._awayInfo);
+    if (side) sums[side.teamId] = (sums[side.teamId] || 0) + (+p.pts || 0);
+  }
+  const hId = currentGame.home_team_id || currentGame.home_team?.id, aId = currentGame.away_team_id || currentGame.away_team?.id;
+  [[hId, currentGame.home_score], [aId, currentGame.away_score]].forEach(([id, score]) => {
+    if (sums[id] != null && score != null && sums[id] !== score) {
+      notes.push(`${allTeams.find(t => t.id === id)?.school_name || 'A team'}'s players add up to ${sums[id]}, but the final is ${score}.`);
+    }
+  });
+  const wb = document.getElementById('warnBox');
+  const head = 'Scorebook: only points and free throws are saved. Check names and numbers below before pushing.';
+  wb.textContent = [wb.classList.contains('active') ? wb.textContent : '', head, ...notes.map(n => '⚠ ' + n)].filter(Boolean).join('\n');
+  wb.style.whiteSpace = 'pre-line';
+  wb.classList.add('active');
 }
 
 // ── HELPERS ───────────────────────────────────────────
@@ -1867,12 +2000,12 @@ document.getElementById('modalOverlay').addEventListener('click', e => {
 });
 const dropZone  = document.getElementById('dropZone');
 const fileInput = document.getElementById('fileInput');
-fileInput.addEventListener('change', () => { if (fileInput.files[0]) handleFile(fileInput.files[0]); });
+fileInput.addEventListener('change', () => handleFiles(fileInput.files));
 dropZone.addEventListener('dragover',  e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
 dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
 dropZone.addEventListener('drop', e => {
   e.preventDefault(); dropZone.classList.remove('drag-over');
-  if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+  handleFiles(e.dataTransfer.files);
 });
 document.getElementById('btnConfirm').addEventListener('click', checkConflictThenPush);
 document.getElementById('btnRestart').addEventListener('click', () => showStep('upload'));

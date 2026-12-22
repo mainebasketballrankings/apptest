@@ -67,8 +67,13 @@
     .awards { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
     .awards .lbl { font-size: 11px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; color: var(--lgray); margin-right: 4px; }
     .award { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 14px; background: #fff8e6; color: #7a5600; border: 1px solid #f0d48a; border-radius: 4px; padding: 2px 8px; }
-    .award .yr { color: #b08a2e; font-weight: 500; }
+    .award .yr { opacity: .75; font-weight: 500; }
     .award .det { font-weight: 500; }
+    .award.top { background: #d4a017; color: #2b1d00; border-color: #b8860b; }
+    .award.silver { background: #f1f3f5; color: #444c55; border-color: #c4cad1; }
+    .award.bronze { background: #fbefe6; color: #7a4520; border-color: #e0b48f; }
+    .award.hof { background: #1f2a44; color: #fff; border-color: #1f2a44; }
+    .hist-note { margin-top: 18px; color: var(--lgray); font-size: 14px; }
     .sport-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 16px; }
     .sport-tab { font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 13px; letter-spacing: .4px; text-transform: uppercase; padding: 5px 14px; border-radius: 20px; border: 1.5px solid var(--green); color: var(--green); background: #fff; cursor: pointer; }
     .sport-tab.on { background: var(--green); color: #fff; }
@@ -124,6 +129,7 @@ const SPORT_IDS = (window.MBREmbed && MBREmbed.SPORT_IDS) || {
   soccer: 'ff80a695-0e78-4432-98f2-141b2b571e0e', field_hockey: '1054869a-20d4-465f-8ca9-4bc4d2bafe1b',
   football: 'fa905ca5-f416-409b-81ac-777179ee5576', volleyball: 'e26b0fcc-0000-0000-0000-000000000000'
 };
+const BASKETBALL_ID = SPORT_IDS.basketball;
 const SPORT_BY_ID = Object.fromEntries(Object.entries(SPORT_IDS).map(([k, v]) => [v, k]));
 const SPORT_LABEL = { basketball: 'Basketball', football: 'Football', baseball: 'Baseball', softball: 'Softball',
   soccer: 'Soccer', field_hockey: 'Field Hockey', lacrosse: 'Lacrosse', volleyball: 'Volleyball' };
@@ -292,11 +298,15 @@ async function load() {
   }
 
   const [ath, rows, awards] = await Promise.all([
-    sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year`),
+    sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year,placeholder`),
     sb(`players?athlete_id=eq.${aid}&select=${PLAYER_COLS},teams(id,school_name,gender,logo_url,team_class,team_region)&order=season_year.desc`),
-    sb(`athlete_awards?athlete_id=eq.${aid}&select=season_year,award,detail,sport_id&order=season_year.desc,award.asc`).catch(() => []),
+    sb(`athlete_awards?athlete_id=eq.${aid}&select=season_year,award,detail,school,sport_id&order=season_year.desc,award.asc`).catch(() => []),
   ]);
-  if (!rows.length) { document.getElementById('app').innerHTML = `<div class="empty-state">We couldn't find that player.</div>`; return; }
+  if (!rows.length) {
+    // Historical award winner with no roster on file yet.
+    if (ath[0] && awards && awards.length) { renderHistorical(ath[0], awards); return; }
+    document.getElementById('app').innerHTML = `<div class="empty-state">We couldn't find that player.</div>`; return;
+  }
   rows.forEach(r => { r.sport = SPORT_BY_ID[r.sport_id] || 'other'; r.team = r.teams || {}; });
 
   const ids = rows.map(r => r.id);
@@ -434,10 +444,59 @@ function headHtml(sport) {
       ${others.length ? `<div class="p-prev">Also played for ${others.map(o => `${teamLink(o)} (${[...new Set(o.seasons)].sort().map(seasonLabel).join(', ')})`).join(', ')}</div>` : ''}
       ${allStars.length ? `<div class="p-prev">${[...new Set(allStars.map(r => r.team.school_name))].map(esc).join(', ')} (Lobster Bowl ${[...new Set(allStars.map(r => r.season_year))].map(seasonLabel).join(', ')})</div>` : ''}
       <div class="bio-row">${bio.map(([l, v]) => `<div class="bio"><span class="lbl">${l}</span><span class="val">${esc(v)}</span></div>`).join('')}</div>
-      ${STATE.awards.length ? `<div class="awards"><span class="lbl">Awards</span>${STATE.awards.map(a =>
-        `<span class="award">${esc(a.award)}${a.detail ? ` <span class="det">${esc(a.detail)}</span>` : ''} <span class="yr">${seasonLabel(a.season_year)}</span></span>`).join('')}</div>` : ''}
+      ${awardsHtml(STATE.awards)}
     </div>
   </div>`;
+}
+
+// Awards, most prestigious first: Mr./Miss Basketball (and the Fitzpatrick),
+// then Gatorade POTY, then all-state teams by tier, then the Hall of Fame.
+function awardRank(a) {
+  const n = a.award || '', d = a.detail || '';
+  if (/^(Mr\.|Miss) Basketball$|Fitzpatrick/.test(n)) return 1;
+  if (/Gatorade/.test(n)) return 2;
+  if (/All-(State|Maine)/.test(n)) return 3 + (/Second/.test(d) ? 0.2 : /Third/.test(d) ? 0.4 : 0);
+  if (/HOF|Hall of Fame/.test(n)) return 5;
+  return 4;
+}
+function awardClass(a) {
+  const r = awardRank(a);
+  if (r <= 2) return 'top';
+  if (r === 5) return 'hof';
+  if (/Second/.test(a.detail || '')) return 'silver';
+  if (/Third/.test(a.detail || '')) return 'bronze';
+  return '';
+}
+function awardsHtml(list, showSchool) {
+  if (!list || !list.length) return '';
+  const sorted = [...list].sort((x, y) => awardRank(x) - awardRank(y) || y.season_year - x.season_year);
+  return `<div class="awards"><span class="lbl">Awards</span>${sorted.map(a => {
+    const hof = awardRank(a) === 5;
+    const name = hof ? 'Maine Basketball Hall of Fame' : a.award;
+    const det = hof ? (a.detail && a.detail !== 'Player' ? a.detail : '') : (a.detail || '');
+    const yr = hof ? `Class of ${a.season_year}` : seasonLabel(a.season_year);
+    const sch = showSchool && a.school ? ` · ${esc(a.school)}` : '';
+    return `<span class="award ${awardClass(a)}">${esc(name)}${det ? ` <span class="det">${esc(det)}</span>` : ''} <span class="yr">${yr}${sch}</span></span>`;
+  }).join('')}</div>`;
+}
+
+// A kid we only know from award lists (BDN All-Maine, Mr./Miss, HOF) — no roster yet.
+function renderHistorical(ath, awards) {
+  const schools = [...new Set(awards.filter(a => a.school).sort((x, y) => x.season_year - y.season_year).map(a => a.school))];
+  const playing = awards.filter(a => awardRank(a) !== 5).map(a => a.season_year);
+  const span = playing.length ? (Math.min(...playing) === Math.max(...playing) ? seasonLabel(playing[0]) : `${seasonLabel(Math.min(...playing))} to ${seasonLabel(Math.max(...playing))}`) : '';
+  const initials = ath.name.replace(/[“”"]/g, '').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+  document.title = `${ath.name} — Maine Basketball Rankings`;
+  document.getElementById('app').innerHTML = `
+  <div class="p-header">
+    <div class="p-logo-fb">${initials}</div>
+    <div class="p-info">
+      <div><span class="p-name">${esc(ath.name)}</span></div>
+      ${schools.length || span ? `<div class="p-school">${schools.map(esc).join(', ')}${schools.length && span ? '<span class="muted">·</span>' : ''}${span ? `<span>${span}</span>` : ''}</div>` : ''}
+      ${awardsHtml(awards, schools.length > 1)}
+    </div>
+  </div>
+  <div class="hist-note">No game stats on file for this player yet.</div>`;
 }
 
 function sportBody(sport) {
@@ -580,12 +639,19 @@ function gameLog(sport, slog) {
     if (my !== seq) return;
     const by = {};
     rows.forEach(r => (by[r.athlete_id] = by[r.athlete_id] || []).push(r));
+    // Historical award winners have no roster rows; list them by their award years and school.
+    const noRows = ath.filter(a => !by[a.id]).map(a => a.id);
+    let aw = [];
+    if (noRows.length) { try { aw = await sb(`athlete_awards?athlete_id=in.(${noRows.join(',')})&select=athlete_id,season_year,award,school`); } catch (e) {} }
+    if (my !== seq) return;
+    aw.forEach(w => { if (/HOF/.test(w.award)) return; (by[w.athlete_id] = by[w.athlete_id] || []).push({ season_year: w.season_year, sport_id: BASKETBALL_ID, teams: w.school ? { school_name: w.school } : null }); });
+    aw.forEach(w => { if (!by[w.athlete_id]) by[w.athlete_id] = [{ season_year: w.season_year, sport_id: BASKETBALL_ID, teams: null, hofOnly: true }]; });
     const school = list => { const r = (list || []).find(x => x.teams && x.teams.team_region !== 'Lobster Bowl' && x.teams.team_class !== 'ALL') || (list || [])[0]; return r && r.teams ? r.teams.school_name : ''; };
     const sports = list => [...new Set((list || []).map(r => SPORT_LABEL[SPORT_BY_ID[r.sport_id]]).filter(Boolean))].join(', ');
     const items = ath.filter(a => by[a.id]).sort((x, y) => Math.max(...by[y.id].map(r => r.season_year)) - Math.max(...by[x.id].map(r => r.season_year)) || x.name.localeCompare(y.name));
     box.innerHTML = items.map(a => {
       const list = by[a.id], last = Math.max(...list.map(r => r.season_year)), first = Math.min(...list.map(r => r.season_year));
-      const span = first === last ? seasonLabel(last) : `${seasonLabel(first)} to ${seasonLabel(last)}`;
+      const span = list[0].hofOnly ? `Hall of Fame ${last}` : first === last ? seasonLabel(last) : `${seasonLabel(first)} to ${seasonLabel(last)}`;
       return `<a class="psr" href="${SITE}/player/?athlete=${a.id}" target="_top"><span class="nm">${esc(a.name)}</span>
         <span class="sub">${esc(school(list))} · ${esc(sports(list))}<br>${a.grad_year ? `Class of ${a.grad_year} · ` : ''}${span}</span></a>`;
     }).join('') || '<div class="psr-empty">No players found.</div>';

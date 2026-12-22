@@ -617,6 +617,12 @@ async function fetchSchedule(teamId, season) {
   return (data || []).filter(g => !g.is_summer && !g.owner_id && g.status !== 'cancelled');
 }
 
+async function fetchCoach(teamId, season) {
+  const { data } = await _sb.from('team_coaches').select('head_coach')
+    .eq('team_id', teamId).eq('season_year', season).limit(1);
+  return (data && data[0] && data[0].head_coach) || '';
+}
+
 async function fetchRoster(teamId, season) {
   const { data } = await _sb.from('players').select('*')
     .eq('team_id', teamId).eq('season_year', season).limit(200);
@@ -819,6 +825,8 @@ function buildPacketHTML(mx, sched, rosters) {
   const where = game.location || (game.is_neutral_site ? 'Neutral site' : home.school_name);
   const clsLine = mx.homeCls === mx.awayCls ? `Class ${mx.homeCls || '?'}` : 'Cross-class';
   const rec = s => s.wins != null ? `${s.wins}-${s.losses ?? 0}` : '—';
+  const coachOf = isHome => (rosters.coach && (isHome ? rosters.coach.home : rosters.coach.away)) || '';
+  const coachLine = team => { const c = coachOf(team.id === home.id); return c ? `<div class="coach">Head coach: <b>${esc(c)}</b></div>` : ''; };
 
   // ── Page 1: matchup ──
   const row = (label, aVal, hVal, aRank = '', hRank = '') =>
@@ -854,10 +862,10 @@ function buildPacketHTML(mx, sched, rosters) {
     <div class="when">${esc(dateLong)}${game.game_time ? ' · ' + fmtTime(game.game_time) : ''} · ${esc(where)}</div>
     <div class="teams">
       <div><div class="tn">${esc(away.school_name)}</div><div class="tr">${rec(aSnap)}${aSnap.rank_overall ? ' · #' + aSnap.rank_overall + ' state' : ''}</div>
-        <div class="tc">${esc([mx.awayCls, mx.awayRegName].filter(Boolean).join(' '))}</div></div>
+        <div class="tc">${esc([mx.awayCls, mx.awayRegName].filter(Boolean).join(' '))}</div>${coachOf(false) ? `<div class="tc">Coach: ${esc(coachOf(false))}</div>` : ''}</div>
       <div class="vs">at</div>
       <div><div class="tn">${esc(home.school_name)}</div><div class="tr">${rec(hSnap)}${hSnap.rank_overall ? ' · #' + hSnap.rank_overall + ' state' : ''}</div>
-        <div class="tc">${esc([mx.homeCls, mx.homeRegName].filter(Boolean).join(' '))}</div></div>
+        <div class="tc">${esc([mx.homeCls, mx.homeRegName].filter(Boolean).join(' '))}</div>${coachOf(true) ? `<div class="tc">Coach: ${esc(coachOf(true))}</div>` : ''}</div>
     </div>
     ${probLine}${pickLine}
     <table class="cmp">
@@ -938,7 +946,7 @@ function buildPacketHTML(mx, sched, rosters) {
     return `
     <section class="pg">
       <h1 class="sm">${esc(team.school_name)} roster <span>${list.length} players</span></h1>
-      ${src}
+      ${coachLine(team)}${src}
       <table class="ros"><thead><tr>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead>
       <tbody>${list.map(p => `<tr>${cols.map(c => `<td>${c[1](p)}</td>`).join('')}</tr>`).join('')}</tbody></table>
     </section>`;
@@ -946,7 +954,7 @@ function buildPacketHTML(mx, sched, rosters) {
   // Basketball: both rosters on one page, stacked full width so there's room
   // for a season line per player (GP, per-game averages, shooting).
   const bbBlock = (team, list, meta) => {
-    if (!list.length) return `<div class="bbt"><h2>${esc(team.school_name)}</h2><div class="note">No roster loaded.</div></div>`;
+    if (!list.length) return `<div class="bbt"><h2>${esc(team.school_name)}</h2>${coachLine(team)}<div class="note">No roster loaded.</div></div>`;
     const has = k => list.some(p => p[k] != null && String(p[k]).trim() !== '');
     const anyStats = list.some(p => p._bb);
     const pg  = (r, k) => r && r.n[k] ? (r[k] / r.n[k]).toFixed(1) : '—';
@@ -973,7 +981,7 @@ function buildPacketHTML(mx, sched, rosters) {
     const src = meta && meta.games
       ? `<div class="note">Season stats from ${meta.games} game${meta.games > 1 ? 's' : ''}${meta.book ? ` (${meta.book} from the scorebook: points and free throws only)` : ''}. Averages count only the games that recorded each stat.${list.some(p => p._appOnly) ? ' † = in an app game roster but not this roster.' : ''}</div>`
       : `<div class="note">No box scores yet this season.</div>`;
-    return `<div class="bbt"><h2>${esc(team.school_name)} <span>${list.length} players</span></h2>${src}
+    return `<div class="bbt"><h2>${esc(team.school_name)} <span>${list.length} players</span></h2>${coachLine(team)}${src}
       <table class="ros bbr"><thead><tr>${cols.map(c => `<th class="${c[2] || ''}">${c[0]}</th>`).join('')}</tr></thead>
       <tbody>${list.map(p => `<tr>${cols.map(c => `<td class="${c[2] || ''}">${c[1](p)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   };
@@ -1026,6 +1034,7 @@ function buildPacketHTML(mx, sched, rosters) {
     .rk { font-weight: 400; color: #777; font-size: 10px; }
     .meet { padding-left: 16px; font-size: 12px; }
     .note { color: #666; font-size: 10px; margin-bottom: 8px; }
+    .coach { font-size: 11px; margin: 0 0 3px; }
     .two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
     .sch td { padding: 3px 4px; border-bottom: 1px solid #e5e5e5; vertical-align: top; }
     .sch td:first-child { width: 34px; color: #666; }
@@ -1071,9 +1080,10 @@ async function printPacket() {
   if (w) w.document.write('<p style="font-family:sans-serif;padding:24px">Building game packet…</p>');
   if (btn) { btn.disabled = true; btn.textContent = 'Building packet…'; }
   try {
-    const [sh, sa, rh, ra] = await Promise.all([
+    const [sh, sa, rh, ra, ch, ca] = await Promise.all([
       fetchSchedule(mx.home.id, mx.game.season_year), fetchSchedule(mx.away.id, mx.game.season_year),
       fetchRoster(mx.home.id, mx.game.season_year),   fetchRoster(mx.away.id, mx.game.season_year),
+      fetchCoach(mx.home.id, mx.game.season_year).catch(() => ''), fetchCoach(mx.away.id, mx.game.season_year).catch(() => ''),
     ]);
     let rosters;
     if (mx.sportName === 'Basketball') {
@@ -1093,6 +1103,7 @@ async function printPacket() {
         meta: { home: { pdf: imported(sh), app: ah.games }, away: { pdf: imported(sa), app: aa.games } },
       };
     }
+    rosters.coach = { home: ch, away: ca };
     const html = buildPacketHTML(mx, { home: sh, away: sa }, rosters);
     if (w) {
       w.document.open(); w.document.write(html); w.document.close();

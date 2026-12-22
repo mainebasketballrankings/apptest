@@ -75,6 +75,8 @@
     .tag { font-family: 'Barlow Condensed', sans-serif; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; padding: 1px 5px; border-radius: 3px; margin-left: 5px; vertical-align: middle; }
     .tag.t { background: #e8f1fb; color: #1565c0; }
     .tag.b { background: #fff8e6; color: #9a6b00; }
+    .tag.p { background: #f0f0f0; color: #777; }
+    tr.nostat td:not(.l) { color: #c8c8c8; }
     .season-hd { font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 15px; margin: 14px 0 6px; color: var(--black); }
     .season-hd span { color: var(--lgray); font-weight: 600; }
     .muted { color: var(--lgray); }
@@ -235,7 +237,10 @@ LOG_COLS.field_hockey = LOG_COLS.lacrosse = LOG_COLS.soccer;
 
 const colKeys = c => c[2] || [c[1]];
 const colVal = (c, r) => typeof c[1] === 'function' ? c[1](r) : (has(r[c[1]]) ? r[c[1]] : null);
-const groupsFor = (sport, rows) => (LOG_COLS[sport] || []).map(g => ({ ...g, cols: g.cols.filter(c => rows.some(r => colKeys(c).some(k => has(r[k]) && (sport === 'basketball' || num(r[k]) !== 0)))) }))
+const BB_CORE = ['PTS', 'REB', 'AST', 'STL', 'BLK', 'FG', '3P', 'FT'];
+const groupsFor = (sport, rows) => (LOG_COLS[sport] || []).map(g => ({ ...g, cols: g.cols.filter(c =>
+    (sport === 'basketball' && BB_CORE.includes(c[0])) ||
+    rows.some(r => colKeys(c).some(k => has(r[k]) && (sport === 'basketball' || num(r[k]) !== 0)))) }))
   .filter(g => g.cols.length);
 
 // Season totals straight from the roster row (Tournament for basketball).
@@ -302,6 +307,18 @@ async function load() {
     seenEvt.add(k);
     const sport = SPORT_BY_ID[g.sport_id] || 'basketball';
     games.set(g.id, { g, sport, team_id: ev.team_id, src: 'app', s: fromApp(sport, d) });
+  }
+
+  // The whole schedule for every team-season on the card, so the log shows
+  // each game whether or not stats were kept for it.
+  const scheds = await Promise.all(rows.map(r => sbAll(`games?season_year=eq.${r.season_year}&sport_id=eq.${r.sport_id}` +
+    `&or=(home_team_id.eq.${r.team_id},away_team_id.eq.${r.team_id})&owner_id=is.null&select=${GAME_COLS},event&order=game_date.asc`)
+    .then(list => list.filter(g => !g.is_summer && g.status !== 'cancelled' && g.status !== 'postponed')
+      .map(g => ({ g, sport: r.sport, team_id: r.team_id }))).catch(() => [])));
+  for (const list of scheds) for (const x of list) {
+    const e = games.get(x.g.id);
+    if (e) { e.g = { ...e.g, event: x.g.event }; continue; }
+    games.set(x.g.id, { g: x.g, sport: x.sport, team_id: x.team_id, src: null, s: {} });
   }
 
   const oppIds = [...new Set([...games.values()].map(e => e.g.home_team_id === e.team_id ? e.g.away_team_id : e.g.home_team_id))];
@@ -389,7 +406,7 @@ const teamOf = (r) => `<a href="${SITE}/team/?id=${r.team_id}" target="_blank" r
 
 // Basketball: regular season from game lines (imports + app), tournament from the roster row.
 function basketballSeasons(srows, slog) {
-  const reg = slog.filter(e => !e.g.is_tournament && !e.g.is_preseason && !e.g.is_summer);
+  const reg = slog.filter(e => e.src && !e.g.is_tournament && !e.g.is_preseason && !e.g.is_summer);
   const K = ['pts', 'reb', 'ast', 'stl', 'blk', 'fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta'];
   const seasons = [...new Set(srows.map(r => r.season_year))].sort((a, b) => b - a);
   const regRows = [], trnRows = [];
@@ -428,7 +445,7 @@ function seasonTable(sport, srows, slog) {
   const sumKeys = r => (LOG_COLS[sport] || []).flatMap(g => g.cols.flatMap(colKeys));
   srows = srows.map(r => {
     if (sumKeys(r).some(k => has(r[k]) && num(r[k]) !== 0)) return r;
-    const lines = slog.filter(e => e.g.season_year === r.season_year && e.team_id === r.team_id);
+    const lines = slog.filter(e => e.src && e.g.season_year === r.season_year && e.team_id === r.team_id);
     if (!lines.length) return r;
     const t = { ...r, games: lines.length };
     lines.forEach(e => Object.entries(e.s).forEach(([k, v]) => { t[k] = num(t[k]) + num(v); }));
@@ -440,7 +457,7 @@ function seasonTable(sport, srows, slog) {
   const top = named ? `<tr><th class="l"></th><th class="l"></th><th></th>${groups.map(g => `<th class="grp" colspan="${g.cols.length}">${g.name || ''}</th>`).join('')}</tr>` : '';
   const head = `<tr><th class="l">Season</th><th class="l">Team</th><th>G</th>${groups.map(g => g.cols.map(c => `<th>${c[0]}</th>`).join('')).join('')}</tr>`;
   const body = srows.map(r => {
-    const gp = has(r.games) ? r.games : (slog.filter(e => e.g.season_year === r.season_year).length || '—');
+    const gp = has(r.games) ? r.games : (slog.filter(e => e.src && e.g.season_year === r.season_year).length || '—');
     return `<tr><td class="l">${seasonLabel(r.season_year)}</td><td class="l">${teamOf(r)}</td><td>${gp}</td>${groups.map(g => g.cols.map(c => { const v = colVal(c, r); return `<td>${has(v) ? esc(v) : '—'}</td>`; }).join('')).join('')}</tr>`;
   }).join('');
   return `<div class="section"><div class="section-header"><span>Season stats</span></div><div class="tbl-wrap"><table><thead>${top}${head}</thead><tbody>${body}</tbody></table></div></div>`;
@@ -454,26 +471,31 @@ function rosterOnly(srows) {
 
 function gameLog(sport, slog) {
   if (!slog.length) return '';
-  const groups = groupsFor(sport, slog.map(e => e.s));
+  const groups = groupsFor(sport, slog.filter(e => e.src).map(e => e.s));
   const named = groups.some(g => g.name);
   const seasons = [...new Set(slog.map(e => e.g.season_year))].sort((a, b) => b - a);
   const { oppName } = STATE;
   let h = `<div class="section"><div class="section-header"><span>Game log</span>${sport === 'basketball' && slog.some(e => e.src === 'book') ? '<span class="note"><span class="tag b">Book</span> scorebook: points and free throws only</span>' : ''}</div>`;
   for (const y of seasons) {
-    const lines = slog.filter(e => e.g.season_year === y);
+    const lines = slog.filter(e => e.g.season_year === y).sort((p, q) => p.g.game_date.localeCompare(q.g.game_date));
+    const withStats = lines.filter(e => e.src).length;
     const top = named ? `<tr><th class="l"></th><th class="l"></th><th class="l"></th>${groups.map(g => `<th class="grp" colspan="${g.cols.length}">${g.name || ''}</th>`).join('')}</tr>` : '';
     const head = `<tr><th class="l">Date</th><th class="l">Opponent</th><th class="l">Result</th>${groups.map(g => g.cols.map(c => `<th>${c[0]}</th>`).join('')).join('')}</tr>`;
     const body = lines.map(e => {
       const g = e.g, home = g.home_team_id === e.team_id, oid = home ? g.away_team_id : g.home_team_id;
       const my = home ? g.home_score : g.away_score, their = home ? g.away_score : g.home_score;
-      const res = has(my) && has(their) ? `<a class="${my > their ? 'res-w' : my < their ? 'res-l' : ''}" href="${SITE}/game/?id=${g.id}" target="_blank" rel="noopener">${my > their ? 'W' : my < their ? 'L' : 'T'} ${my}-${their}</a>` : '—';
+      const res = g.status === 'final' && has(my) && has(their)
+        ? `<a class="${my > their ? 'res-w' : my < their ? 'res-l' : ''}" href="${SITE}/game/?id=${g.id}" target="_blank" rel="noopener">${my > their ? 'W' : my < their ? 'L' : 'T'} ${my}-${their}</a>`
+        : `<a class="muted" href="${SITE}/game/?id=${g.id}" target="_blank" rel="noopener">${g.status === 'final' ? 'Final' : 'Upcoming'}</a>`;
       const d = new Date(g.game_date + 'T12:00:00');
-      const tags = (g.is_tournament ? '<span class="tag t">Tourney</span>' : '') + (e.src === 'book' ? '<span class="tag b">Book</span>' : '');
-      return `<tr><td class="l">${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</td>
+      const tags = (g.is_tournament ? `<span class="tag t" title="${esc(g.event || '')}">${esc(g.event ? String(g.event).split('·').pop().trim() : 'Tourney')}</span>` : '')
+        + (g.is_preseason ? '<span class="tag p">Pre</span>' : '') + (e.src === 'book' ? '<span class="tag b">Book</span>' : '');
+      return `<tr${e.src ? '' : ' class="nostat"'}><td class="l">${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</td>
         <td class="l">${home ? 'vs' : '@'} <a href="${SITE}/team/?id=${oid}" target="_blank" rel="noopener">${esc(oppName[oid] || 'Opponent')}</a>${tags}</td><td class="l">${res}</td>
         ${groups.map(gr => gr.cols.map(c => { const v = colVal(c, e.s); return `<td>${has(v) ? esc(v) : '—'}</td>`; }).join('')).join('')}</tr>`;
     }).join('');
-    h += `<div class="season-hd">${seasonLabel(y)} <span>· ${lines.length} game${lines.length === 1 ? '' : 's'}</span></div>
+    const team = (STATE.rows.find(r => r.sport === sport && r.season_year === y) || {}).team || {};
+    h += `<div class="season-hd">${seasonLabel(y)} ${esc(team.school_name || '')} <span>· ${lines.length} game${lines.length === 1 ? '' : 's'}${withStats === 0 ? ' · no game stats on file' : withStats < lines.length ? ` · stats for ${withStats}` : ''}</span></div>
       <div class="tbl-wrap"><table><thead>${top}${head}</thead><tbody>${body}</tbody></table></div>`;
   }
   return h + '</div>';

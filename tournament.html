@@ -149,6 +149,14 @@
       <button class="filter-btn" data-class="D">D</button>
       <button class="filter-btn" data-class="S">S</button>
     </div>
+    <div class="filter-group">
+      <span class="filter-label">Region</span>
+      <span class="min-games-wrap" style="margin-left:0"><select id="regionSel"><option value="All">All</option></select></span>
+    </div>
+    <div class="filter-group">
+      <span class="filter-label">Conference</span>
+      <span class="min-games-wrap" style="margin-left:0"><select id="confSel"><option value="All">All</option></select></span>
+    </div>
   </div>
 
   <div id="view-leaders">
@@ -254,10 +262,13 @@ async function seasonsFor(type) {
 // final ranking first (it carries AA in the years AA existed), then the
 // classification cycle covering the season, then the current one.
 async function loadTeams(yr) {
-  const [teams, snaps] = await Promise.all([
+  const [teams, snaps, schools] = await Promise.all([
     getAll(`teams?sport_id=eq.${SPORT_ID}&select=id,school_name,team_class,team_region,gender,team_classifications(classes(name),regions(name),classification_cycles(start_year,end_year))`),
     getAll(`rankings_latest?season_year=eq.${yr}&select=team_id,team_class,team_region,sos`),
+    // Conference is on the school (current membership), matched by name.
+    getAll(`schools?conference=not.is.null&select=school_name,conference`).catch(() => []),
   ]);
+  const confBy = new Map((schools || []).map(s => [s.school_name, s.conference]));
   const snapBy = new Map(snaps.map(s => [s.team_id, s]));
   const teamMap = {};
   (teams || []).forEach(t => {
@@ -267,7 +278,7 @@ async function loadTeams(yr) {
     const cls = sn?.team_class || t.team_class || tc?.classes?.name || '?';
     const sos = sn?.sos != null ? +sn.sos : null;
     const reg = sn?.team_region || t.team_region || tc?.regions?.name || '';
-    teamMap[t.id] = { ...t, team_class: cls, team_region: reg, sos };
+    teamMap[t.id] = { ...t, team_class: cls, team_region: reg, sos, conference: confBy.get(t.school_name) || '' };
   });
   return teamMap;
 }
@@ -275,7 +286,7 @@ async function loadTeams(yr) {
 function shape(p, t, extra) {
   return Object.assign({
     NAME: p.name || '', NUM: p.number || '',
-    TEAM: t.school_name || 'Unknown', CLASS: t.team_class || '?', REGION: t.team_region || '', GENDER: t.gender || 'Boys',
+    TEAM: t.school_name || 'Unknown', CLASS: t.team_class || '?', REGION: t.team_region || '', CONF: t.conference || '', GENDER: t.gender || 'Boys',
     SOS: t.sos ?? null,
   }, extra);
 }
@@ -394,6 +405,8 @@ let season       = +qs.get('season') || null;
 let activeView   = 'leaders';
 let activeGender = 'Boys';
 let activeClass  = 'All';
+let activeRegion = 'All';
+let activeConf   = 'All';
 let sortCol      = 'PPG';
 let sortAsc      = false;
 let minGames     = 3;
@@ -425,6 +438,19 @@ function setAA() {
     document.querySelectorAll('[data-class]').forEach(b => b.classList.toggle('active', b.dataset.class === 'All'));
   }
 }
+// Region and conference lists come from the players loaded, so they only offer
+// choices that have stats. A choice that disappears (new season) falls back to All.
+function setRegionConfOptions() {
+  const fill = (id, key, cur) => {
+    const vals = [...new Set(PLAYERS.map(p => p[key]).filter(Boolean))].sort();
+    const keep = vals.includes(cur) ? cur : 'All';
+    document.getElementById(id).innerHTML = ['All', ...vals]
+      .map(v => `<option value="${v}"${v === keep ? ' selected' : ''}>${v}</option>`).join('');
+    return keep;
+  };
+  activeRegion = fill('regionSel', 'REGION', activeRegion);
+  activeConf   = fill('confSel', 'CONF', activeConf);
+}
 function syncUrl() {
   try { const u = new URL(location.href); u.searchParams.set('type', statType); u.searchParams.set('season', season); history.replaceState(null, '', u); } catch (e) {}
 }
@@ -440,6 +466,7 @@ async function refresh() {
   if (activeView === 'leaders') grid.innerHTML = '<div class="loading-state">Loading player stats…</div>';
   await loadData();
   setAA();
+  setRegionConfOptions();
   syncUrl();
   render();
 }
@@ -458,19 +485,19 @@ async function setType(type) {
 }
 
 // ── FILTER ────────────────────────────────────────────────────────
-function filtered() {
-  return PLAYERS.filter(p =>
-    p.GENDER === activeGender &&
+function scopeOk(p) {
+  return p.GENDER === activeGender &&
     (activeClass === 'All' || p.CLASS === activeClass) &&
-    p.GAMES >= minGames
-  );
+    (activeRegion === 'All' || p.REGION === activeRegion) &&
+    (activeConf === 'All' || p.CONF === activeConf);
+}
+
+function filtered() {
+  return PLAYERS.filter(p => scopeOk(p) && p.GAMES >= minGames);
 }
 
 function teamFiltered() {
-  return PLAYERS.filter(p =>
-    p.GENDER === activeGender &&
-    (activeClass === 'All' || p.CLASS === activeClass)
-  );
+  return PLAYERS.filter(scopeOk);
 }
 
 // ── VIEW SWITCHING ────────────────────────────────────────────────
@@ -514,6 +541,13 @@ document.querySelectorAll('[data-class]').forEach(btn => {
     activeTeam = null;
     render();
   });
+});
+
+document.getElementById('regionSel').addEventListener('change', e => {
+  activeRegion = e.target.value; activeTeam = null; render();
+});
+document.getElementById('confSel').addEventListener('change', e => {
+  activeConf = e.target.value; activeTeam = null; render();
 });
 
 document.querySelectorAll('#playersTable th[data-col]').forEach(th => {

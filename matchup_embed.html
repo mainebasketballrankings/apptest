@@ -607,7 +607,7 @@ function esc(s) {
 
 async function fetchSchedule(teamId, season) {
   const { data } = await _sb.from('games')
-    .select(`id, game_date, game_time, status, home_score, away_score, is_tournament, is_summer, event, owner_id, stats_uploaded,
+    .select(`id, game_date, game_time, status, home_score, away_score, is_tournament, is_preseason, is_summer, event, owner_id, stats_uploaded, stats_source,
              home_team_id, away_team_id,
              home_team:home_team_id(school_name), away_team:away_team_id(school_name)`)
     .eq('season_year', season)
@@ -687,6 +687,79 @@ function mergeAppStats(roster, lines, sport) {
   }
   const num = p => { const n = parseInt(p.number, 10); return isNaN(n) ? 999 : n; };
   return out.sort((a, b) => num(a) - num(b));
+}
+
+// ── Basketball season stats ──
+// Basketball box scores don't go into the players table: imports live in
+// game_stat_imports and app games in player_final_stats events. Same merge as
+// the team page's Regular Season Stats: an import wins over the app for the
+// same game, except a scorebook import (points only), which gives way to it.
+// Each average divides only by the games that recorded that stat, so a book
+// game counts toward PPG but not RPG or APG.
+async function fetchBballSeason(teamId, schedule, roster) {
+  const games = schedule.filter(g => g.status === 'final' && !g.is_tournament && !g.is_preseason);
+  if (!games.length) return { rows: [], games: 0 };
+  const ids = games.map(g => g.id);
+  const pids = roster.map(p => p.id).filter(Boolean);
+  const [impRes, evRes] = await Promise.all([
+    pids.length ? _sb.from('game_stat_imports').select('game_id, player_id, stats')
+      .eq('stat_type', 'basketball').in('game_id', ids).in('player_id', pids).limit(5000) : { data: [] },
+    _sb.from('game_events').select('game_id, notes, created_at')
+      .eq('event_type', 'player_final_stats').eq('team_id', teamId).in('game_id', ids)
+      .order('created_at', { ascending: false }).limit(3000),
+  ]);
+  const imps = impRes.data || [], evts = evRes.data || [];
+  const norm = x => String(x || '').toLowerCase().replace(/[^a-z]/g, '');
+  const firstNum = x => String(x == null ? '' : x).split('/')[0].trim();
+  const KEYS = ['pts','fgm','fga','tpm','tpa','ftm','fta','reb','ast','stl','blk','to'];
+  const has = v => v !== undefined && v !== null && v !== '';
+  const rows = new Map();
+  const rowFor = (key, base) => {
+    if (!rows.has(key)) rows.set(key, Object.assign({ gp: 0, n: {} }, base, Object.fromEntries(KEYS.map(k => [k, 0]))));
+    return rows.get(key);
+  };
+  const add = (r, d) => {
+    r.gp++;
+    KEYS.forEach(k => { if (has(d[k])) { r[k] += +d[k] || 0; r.n[k] = (r.n[k] || 0) + 1; } });
+    if (!has(d.reb) && (has(d.oreb) || has(d.dreb))) { r.reb += (+d.oreb || 0) + (+d.dreb || 0); r.n.reb = (r.n.reb || 0) + 1; }
+  };
+  const byId = new Map(roster.map(p => [p.id, p]));
+  const bookIds = new Set(games.filter(g => g.stats_source === 'book').map(g => g.id));
+  const appIds = new Set(evts.map(e => e.game_id));
+  const imported = new Set();
+  for (const i of imps) {
+    if (bookIds.has(i.game_id) && appIds.has(i.game_id)) continue;
+    const p = byId.get(i.player_id); if (!p) continue;
+    let d = i.stats; try { if (typeof d === 'string') d = JSON.parse(d); } catch (e) { continue; }
+    imported.add(i.game_id);
+    add(rowFor(p.id, { player: p }), d || {});
+  }
+  const seen = new Set();   // game|player: newest wins if End Game was pressed twice
+  for (const e of evts) {
+    if (imported.has(e.game_id)) continue;
+    let d; try { d = JSON.parse(e.notes || '{}'); } catch (x) { continue; }
+    if (!d.name || d.entered === false) continue;
+    const k = e.game_id + '|' + norm(d.name);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    let p = roster.find(x => norm(x.name) === norm(d.name));
+    if (!p && firstNum(d.num)) {
+      const hits = roster.filter(x => firstNum(x.number) === firstNum(d.num));
+      if (hits.length === 1) p = hits[0];
+    }
+    add(rowFor(p ? p.id : 'n:' + norm(d.name), p ? { player: p } : { player: { number: d.num, name: d.name, _appOnly: true } }), d);
+  }
+  const counted = new Set([...imported, ...[...appIds].filter(id => !imported.has(id))]);
+  return { rows: [...rows.values()], games: counted.size };
+}
+
+// Roster plus season lines, in roster order; players who only appear in the
+// app's game rosters go at the end with a †.
+function mergeBballSeason(roster, season) {
+  const byPlayer = new Map(season.rows.filter(r => r.player.id).map(r => [r.player.id, r]));
+  const out = roster.map(p => Object.assign({}, p, { _bb: byPlayer.get(p.id) || null }));
+  season.rows.filter(r => !r.player.id).forEach(r => out.push(Object.assign({}, r.player, { _bb: r })));
+  return out;
 }
 
 // A few season numbers per player, only the ones that aren't zero.
@@ -870,32 +943,47 @@ function buildPacketHTML(mx, sched, rosters) {
       <tbody>${list.map(p => `<tr>${cols.map(c => `<td>${c[1](p)}</td>`).join('')}</tr>`).join('')}</tbody></table>
     </section>`;
   };
-  // Basketball rosters are short, so both share one page, side by side.
-  // Pronunciation tucks under the name so the columns stay narrow.
-  const rosterCol = (team, list, meta) => {
-    const src = meta && (meta.pdf || meta.app)
-      ? `<div class="note">Season: ${[meta.pdf ? `${meta.pdf} imported` : '', meta.app ? `${meta.app} app-scored` : ''].filter(Boolean).join(' + ')}${list.some(p => p._appOnly) ? ' · † not on this roster' : ''}</div>` : '';
-    if (!list.length) return `<div class="sch"><h2>${esc(team.school_name)}</h2><div class="note">No roster loaded.</div></div>`;
+  // Basketball: both rosters on one page, stacked full width so there's room
+  // for a season line per player (GP, per-game averages, shooting).
+  const bbBlock = (team, list, meta) => {
+    if (!list.length) return `<div class="bbt"><h2>${esc(team.school_name)}</h2><div class="note">No roster loaded.</div></div>`;
     const has = k => list.some(p => p[k] != null && String(p[k]).trim() !== '');
+    const anyStats = list.some(p => p._bb);
+    const pg  = (r, k) => r && r.n[k] ? (r[k] / r.n[k]).toFixed(1) : '—';
+    const pct = (r, m, a) => r && r[a] ? Math.round(r[m] / r[a] * 100) + '%' : '—';
     const cols = [
-      ['#', p => esc(p.number ?? '')],
+      ['#', p => esc(p.number ?? ''), 'num'],
       ['Name', p => esc(p.name || [p.first_name, p.last_name].filter(Boolean).join(' ')) + (p._appOnly ? ' †' : '')
-        + (p.pronunciation ? `<div class="say">${esc(p.pronunciation)}</div>` : '')],
+        + (p.pronunciation ? `<div class="say">${esc(p.pronunciation)}</div>` : ''), 'nm'],
       ...(has('position') ? [['Pos', p => esc(p.position ?? '')]] : []),
       ...(has('grade') ? [['Gr', p => esc(p.grade ?? '')]] : []),
       ...(has('height') ? [['Ht', p => esc(p.height ?? '')]] : []),
-      ...(list.some(p => keyStats(p, sportName)) ? [['Season', p => esc(keyStats(p, sportName))]] : []),
+      ...(anyStats ? [
+        ['GP',  p => p._bb ? p._bb.gp : '—', 'st'],
+        ['PPG', p => pg(p._bb, 'pts'), 'st b'],
+        ['RPG', p => pg(p._bb, 'reb'), 'st'],
+        ['APG', p => pg(p._bb, 'ast'), 'st'],
+        ['SPG', p => pg(p._bb, 'stl'), 'st'],
+        ['BPG', p => pg(p._bb, 'blk'), 'st'],
+        ['FG%', p => pct(p._bb, 'fgm', 'fga'), 'st'],
+        ['3P%', p => pct(p._bb, 'tpm', 'tpa'), 'st'],
+        ['FT%', p => pct(p._bb, 'ftm', 'fta'), 'st'],
+      ] : []),
     ];
-    return `<div class="sch"><h2>${esc(team.school_name)} <span>${list.length}</span></h2>${src}
-      <table class="ros bk"><thead><tr>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead>
-      <tbody>${list.map(p => `<tr>${cols.map(c => `<td>${c[1](p)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    const src = meta && meta.games
+      ? `<div class="note">Season stats from ${meta.games} game${meta.games > 1 ? 's' : ''}${meta.book ? ` (${meta.book} from the scorebook: points and free throws only)` : ''}. Averages count only the games that recorded each stat.${list.some(p => p._appOnly) ? ' † = in an app game roster but not this roster.' : ''}</div>`
+      : `<div class="note">No box scores yet this season.</div>`;
+    return `<div class="bbt"><h2>${esc(team.school_name)} <span>${list.length} players</span></h2>${src}
+      <table class="ros bbr"><thead><tr>${cols.map(c => `<th class="${c[2] || ''}">${c[0]}</th>`).join('')}</tr></thead>
+      <tbody>${list.map(p => `<tr>${cols.map(c => `<td class="${c[2] || ''}">${c[1](p)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   };
   const oneRosterPage = sportName === 'Basketball';
   const rosterPages = oneRosterPage
     ? ((rosters.away.length || rosters.home.length) ? `
     <section class="pg">
-      <h1 class="sm">Rosters</h1>
-      <div class="two">${rosterCol(away, rosters.away, rosters.meta && rosters.meta.away)}${rosterCol(home, rosters.home, rosters.meta && rosters.meta.home)}</div>
+      <h1 class="sm">Rosters &amp; season stats</h1>
+      ${bbBlock(away, rosters.away, rosters.meta && rosters.meta.away)}
+      ${bbBlock(home, rosters.home, rosters.meta && rosters.meta.home)}
     </section>` : '')
     : rosterPage(away, rosters.away, rosters.meta && rosters.meta.away) + rosterPage(home, rosters.home, rosters.meta && rosters.meta.home);
 
@@ -954,6 +1042,12 @@ function buildPacketHTML(mx, sched, rosters) {
     .ros.bk th { padding: 2px 3px; }
     .ros.bk td:first-child { width: 22px; }
     .ros .say { color: #777; font-size: 9px; font-style: italic; line-height: 1.1; }
+    .bbt { break-inside: avoid; page-break-inside: avoid; margin-bottom: 16px; }
+    .ros.bbr td { font-size: 10.5px; padding: 2px 4px; vertical-align: top; }
+    .ros.bbr th { padding: 2px 4px; }
+    .ros.bbr .num { width: 24px; }
+    .ros.bbr .st { text-align: right; width: 38px; font-variant-numeric: tabular-nums; }
+    .ros.bbr td.b { font-weight: 700; }
     .foot { text-align: center; color: #999; font-size: 9px; margin-top: 14px; }
     @media print {
       .bar { display: none; }
@@ -981,14 +1075,24 @@ async function printPacket() {
       fetchSchedule(mx.home.id, mx.game.season_year), fetchSchedule(mx.away.id, mx.game.season_year),
       fetchRoster(mx.home.id, mx.game.season_year),   fetchRoster(mx.away.id, mx.game.season_year),
     ]);
-    // Fold in games scored live in the app (not PDF-imported).
-    const [ah, aa] = await Promise.all([fetchAppStats(mx.home.id, sh), fetchAppStats(mx.away.id, sa)]);
-    const imported = list => list.filter(g => g.status === 'final' && g.stats_uploaded).length;
-    const rosters = {
-      home: mergeAppStats(rh, ah.lines, mx.sportName),
-      away: mergeAppStats(ra, aa.lines, mx.sportName),
-      meta: { home: { pdf: imported(sh), app: ah.games }, away: { pdf: imported(sa), app: aa.games } },
-    };
+    let rosters;
+    if (mx.sportName === 'Basketball') {
+      const [bh, ba] = await Promise.all([fetchBballSeason(mx.home.id, sh, rh), fetchBballSeason(mx.away.id, sa, ra)]);
+      const books = list => list.filter(g => g.status === 'final' && g.stats_source === 'book').length;
+      rosters = {
+        home: mergeBballSeason(rh, bh), away: mergeBballSeason(ra, ba),
+        meta: { home: { games: bh.games, book: books(sh) }, away: { games: ba.games, book: books(sa) } },
+      };
+    } else {
+      // Fold in games scored live in the app (not PDF-imported).
+      const [ah, aa] = await Promise.all([fetchAppStats(mx.home.id, sh), fetchAppStats(mx.away.id, sa)]);
+      const imported = list => list.filter(g => g.status === 'final' && g.stats_uploaded).length;
+      rosters = {
+        home: mergeAppStats(rh, ah.lines, mx.sportName),
+        away: mergeAppStats(ra, aa.lines, mx.sportName),
+        meta: { home: { pdf: imported(sh), app: ah.games }, away: { pdf: imported(sa), app: aa.games } },
+      };
+    }
     const html = buildPacketHTML(mx, { home: sh, away: sa }, rosters);
     if (w) {
       w.document.open(); w.document.write(html); w.document.close();

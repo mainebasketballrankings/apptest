@@ -676,7 +676,7 @@ async function load() {
 
     const headCoach = coachRows?.[0]?.head_coach || '';
     const coachHtml = headCoach
-      ? `<span class="meta-sep">|</span><span>Head Coach: <strong>${headCoach.replace(/[<>&"]/g, '')}</strong></span>`
+      ? `<span class="meta-sep">|</span><span data-hof-name="${headCoach.replace(/[<>&"]/g, '')}">Head Coach: <strong>${headCoach.replace(/[<>&"]/g, '')}</strong></span>`
       : '';
 
     // Rank computation — deferred until after genderTeamIds is loaded
@@ -1425,6 +1425,7 @@ async function load() {
       ${summerHtml}
       ${adBannerHtml}
       ${rosterHtml}`;
+    if (window.MBREmbed && MBREmbed.tagHOF) MBREmbed.tagHOF(app);
 
     document.title = `${team.school_name} ${SPORT_NAME[sport] || ''} — Maine Basketball Rankings`;
 

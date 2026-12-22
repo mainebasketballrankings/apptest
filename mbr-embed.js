@@ -104,7 +104,58 @@
     return url;
   }
 
+  // Maine Basketball Hall of Fame tag. Put data-hof-name="Coach Name" on any
+  // element that shows a person's name and call tagHOF(); inductees get a small
+  // HOF badge linking to their player card.
+  var hofPromise = null;
+  function hofKey(n) {
+    var t = String(n || '').replace(/["“”][^"“”]*["“”]/g, ' ').replace(/\b(Jr|Sr|II|III|IV)\.?\b/gi, ' ')
+      .toLowerCase().replace(/[^a-z\s-]/g, '').split(/[\s-]+/).filter(Boolean);
+    return t;
+  }
+  function loadHOF() {
+    if (!hofPromise) {
+      hofPromise = fetch(CONFIG.SUPABASE_URL + '/rest/v1/athlete_awards?award=eq.Maine%20Basketball%20HOF&athlete_id=not.is.null' +
+        '&select=season_year,detail,athlete_id,athletes(name)', { headers: { apikey: CONFIG.SUPABASE_KEY, Authorization: 'Bearer ' + CONFIG.SUPABASE_KEY } })
+        .then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; });
+    }
+    return hofPromise;
+  }
+  function hofMatch(list, name) {
+    var t = hofKey(name);
+    if (t.length < 2) return null;
+    var first = t[0], last = t[t.length - 1];
+    for (var i = 0; i < list.length; i++) {
+      var h = hofKey(list[i].athletes && list[i].athletes.name);
+      if (h.length < 2) continue;
+      // Same first name and the last name matches either the inductee's last
+      // name or (for married names) any later part of it.
+      if (h[0] === first && h.slice(1).indexOf(last) !== -1) return list[i];
+    }
+    return null;
+  }
+  function tagHOF(root) {
+    var els = (root || document).querySelectorAll('[data-hof-name]:not([data-hof-done])');
+    if (!els.length) return Promise.resolve();
+    return loadHOF().then(function (list) {
+      Array.prototype.forEach.call(els, function (el) {
+        el.setAttribute('data-hof-done', '1');
+        var m = hofMatch(list, el.getAttribute('data-hof-name'));
+        if (!m) return;
+        var a = document.createElement('a');
+        a.href = 'https://www.mainebasketballrankings.com/player/?athlete=' + m.athlete_id;
+        a.target = '_top';
+        a.title = 'Maine Basketball Hall of Fame · Class of ' + m.season_year + (m.detail ? ' (' + m.detail + ')' : '');
+        a.textContent = "HOF '" + String(m.season_year).slice(-2);
+        a.style.cssText = 'display:inline-block;margin-left:6px;padding:1px 6px;border-radius:4px;background:#1f2a44;color:#fff;' +
+          'font-size:11px;font-weight:700;letter-spacing:.5px;line-height:1.5;vertical-align:middle;text-decoration:none;';
+        el.appendChild(a);
+      });
+    });
+  }
+
   global.MBREmbed = {
+    tagHOF: tagHOF,
     config: CONFIG,
     SPORT_IDS: SPORT_IDS,
     initResize: initResize,

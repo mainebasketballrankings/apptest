@@ -214,6 +214,8 @@
     .rt-name { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 16px; white-space: nowrap; position: sticky; left: 0; background: var(--white); z-index: 2; }
     tbody tr:nth-child(even) .rt-name { background: var(--white); }
     tbody tr:hover .rt-name { background: #f8f8f8; }
+    .rt-name a.plink { color: inherit; text-decoration: none; }
+    .rt-name a.plink:hover { color: var(--green); text-decoration: underline; }
     .rt-pos   { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 13px; color: var(--gray); text-align: center !important; white-space: nowrap; min-width: 60px; }
     .rt-grade { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 12px; color: var(--black); text-align: center !important; width: 36px; }
     .rt-pron  { font-size: 12px; color: var(--gray); font-family: 'Barlow', sans-serif; text-align: center !important; width: 100px; white-space: nowrap; letter-spacing: 0.2px; }
@@ -464,6 +466,15 @@ function statsPill(g, team, hasApp) {
 //      with no import, so a game entered both ways counts once.
 // Tourney Stats live in the players table's ppg/rpg/… columns and are shown
 // separately in the roster table.
+// Player card link: the roster row's id, or team + name for app-only lines.
+const PLAYER_URL = 'https://www.mainebasketballrankings.com/player/';
+function plink(name, pid, teamId, num) {
+  if (!name) return '';
+  const n = num != null && num !== '' ? `&num=${encodeURIComponent(num)}` : '';
+  const href = pid ? `${PLAYER_URL}?id=${pid}` : (teamId ? `${PLAYER_URL}?team=${teamId}&name=${encodeURIComponent(name)}${n}` : '');
+  return href ? `<a class="plink" href="${href}" target="_blank" rel="noopener">${name}</a>` : name;
+}
+
 async function bballSeasonHtml(tid, games, players) {
   const finals = (games || []).filter(g => g.status === 'final' && !g.is_tournament && !g.is_preseason && !g.is_summer).map(g => g.id);
   if (!finals.length) return '';
@@ -478,7 +489,7 @@ async function bballSeasonHtml(tid, games, players) {
   const KEYS = ['pts','fgm','fga','tpm','tpa','ftm','fta','reb','ast','stl','blk','to'];
   const rows = new Map();               // player key -> {number, name, gp, ...}
   const rowFor = (key, number, name) => {
-    if (!rows.has(key)) rows.set(key, Object.assign({ number, name, gp: 0 }, Object.fromEntries(KEYS.map(k => [k, 0]))));
+    if (!rows.has(key)) rows.set(key, Object.assign({ number, name, gp: 0, pid: String(key).startsWith('n:') ? null : key }, Object.fromEntries(KEYS.map(k => [k, 0]))));
     return rows.get(key);
   };
   // Each per-game average divides only by the games that tracked that stat, so
@@ -525,7 +536,7 @@ async function bballSeasonHtml(tid, games, players) {
   const list = [...rows.values()].sort((a, b) => (b.pts / (b.n.pts || 1)) - (a.pts / (a.n.pts || 1)));
   const body = list.map(r => `<tr>
       <td class="rt-num">${r.number != null && r.number !== '' ? parseInt(r.number) || r.number : '—'}</td>
-      <td class="rt-name">${r.name || ''}</td><td class="rt-stat-gap"></td>
+      <td class="rt-name">${plink(r.name, r.pid, tid, r.number)}</td><td class="rt-stat-gap"></td>
       <td class="rt-stat">${r.gp}</td><td class="rt-stat">${r.pts}</td>
       <td class="rt-stat">${pg(r.pts, r.n.pts)}</td><td class="rt-stat">${pg(r.reb, r.n.reb)}</td><td class="rt-stat">${pg(r.ast, r.n.ast)}</td>
       <td class="rt-stat">${pg(r.stl, r.n.stl)}</td><td class="rt-stat">${pg(r.blk, r.n.blk)}</td>
@@ -1143,7 +1154,7 @@ async function load() {
         const blank = () => ({ pc:0,pa:0,pyd:0,ptd:0,pint:0, ra:0,ryd:0,rtd:0, rec:0,recyd:0,rectd:0, tkl:0,ast:0,sk:0,dint:0,pd:0 });
 
         const rows = plist.map(p => ({
-          number: p.number, name: p.name, pron: p.pronunciation, pos: p.position, grade: p.grade,
+          pid: p.id, number: p.number, name: p.name, pron: p.pronunciation, pos: p.position, grade: p.grade,
           s: {
             pc:+p.pass_comp||0, pa:+p.pass_att||0, pyd:+p.pass_yds||0, ptd:+p.pass_td||0, pint:+p.pass_int||0,
             ra:+p.rush_att||0, ryd:+p.rush_yds||0, rtd:+p.rush_td||0,
@@ -1190,7 +1201,7 @@ async function load() {
         if (rows.length) {
           rows.sort((a, b) => (parseInt(a.number) || 999) - (parseInt(b.number) || 999));
           const numCell  = r => `<td class="rt-num">${r.number != null && r.number !== '' ? r.number : '—'}</td>`;
-          const nameCell = r => `<td class="rt-name">${r.name || ''}</td>`;
+          const nameCell = r => `<td class="rt-name">${plink(r.name, r.pid, tid, r.number)}</td>`;
           const nameTh   = '<th>#</th><th style="position:sticky;left:0;background:var(--bg);z-index:3">Name</th><th class="rt-stat-gap-th"></th>';
           const gap      = '<td class="rt-stat-gap"></td>';
           const avg = (y, n) => n ? (y / n).toFixed(1) : '';
@@ -1259,7 +1270,7 @@ async function load() {
         const bioRows = players.map(p => {
           const cells = [
             `<td class="rt-num">${p.number != null ? parseInt(p.number) : '—'}</td>`,
-            `<td class="rt-name">${p.name || ''}</td>`,
+            `<td class="rt-name">${plink(p.name, p.id, tid, p.number)}</td>`,
             `<td class="rt-pron">${p.pronunciation || ''}</td>`,
             ...(isBball ? [`<td class="rt-grade" style="text-align:center">${p.height || ''}</td>`] : []),
             `<td class="rt-pos">${p.position || ''}</td>`,

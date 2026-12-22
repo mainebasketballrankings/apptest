@@ -249,6 +249,8 @@
     .box tbody tr:last-child td { border-bottom: none; }
     .box tbody tr:hover td { background: #fafafa; }
     .box .player-name { font-weight: 600; font-size: 13px; }
+    .box .player-name a.plink { color: inherit; text-decoration: none; }
+    .box .player-name a.plink:hover { color: var(--green, #1a7a4a); text-decoration: underline; }
     .box .pos-tag { font-size: 11px; color: var(--lgray); margin-left: 4px; }
     .box .team-divider td {
       background: #f8f8f8; font-family: 'Barlow Condensed', sans-serif;
@@ -1149,7 +1151,7 @@ function renderFootballBox(cat, homeId, awayId, homeName, awayName) {
     return list.map(p => {
       const cells = spec.cols.map(([, fn]) => `<td class="${spec.hot(p) ? 'highlight' : ''}">${fn(p)}</td>`).join('');
       return `<tr>
-        <td class="left player-name">${p.number !== '' ? '#' + p.number + ' ' : ''}${esc2(p.name)}</td>
+        <td class="left player-name">${p.number !== '' ? '#' + p.number + ' ' : ''}${plink(p.name, teamId, p.number)}</td>
         ${cells}
       </tr>`;
     }).join('');
@@ -1238,7 +1240,7 @@ function renderBasketballBox(box, homeId, awayId, homeName, awayName) {
   ];
   const pct = (m, a) => a > 0 ? Math.round(m / a * 100) + '%' : '—';
 
-  function teamRows(list) {
+  function teamRows(list, teamId) {
     if (!list || !list.length) return '';
     const players = list.slice().sort((a, b) =>
       (b.starter ? 1 : 0) - (a.starter ? 1 : 0) || n(b.pts) - n(a.pts));
@@ -1246,7 +1248,7 @@ function renderBasketballBox(box, homeId, awayId, homeName, awayName) {
       const num = (p.number != null && p.number !== '') ? p.number : (p.num ?? '');
       const name = p.name || p.last || '';
       return `<tr>
-        <td class="left player-name">${esc2(name)}${num !== '' ? `<span class="pos-tag">#${esc2(num)}</span>` : ''}</td>
+        <td class="left player-name">${plink(name, p.team_id || teamId, num, p.player_id)}${num !== '' ? `<span class="pos-tag">#${esc2(num)}</span>` : ''}</td>
         ${cols.map(([, get, hot]) => `<td class="${hot && hot(p) ? 'highlight' : ''}">${get(p)}</td>`).join('')}
       </tr>`;
     }).join('');
@@ -1265,7 +1267,7 @@ function renderBasketballBox(box, homeId, awayId, homeName, awayName) {
     return body + totals;
   }
 
-  const away = teamRows(box[awayId]), home = teamRows(box[homeId]);
+  const away = teamRows(box[awayId], awayId), home = teamRows(box[homeId], homeId);
   if (!away && !home) return `<div class="no-boxscore"><strong>No player stats</strong></div>`;
   const span = cols.length + 1;
   return `<table class="box" id="basketballTable">
@@ -1328,8 +1330,8 @@ let _homeRoster = [], _awayRoster = [];
 
 async function loadBoxScoreRosters(g) {
   const [hr, ar] = await Promise.all([
-    api(`players?team_id=eq.${g.home_team_id}&season_year=eq.${g.season_year}&select=name,number`),
-    api(`players?team_id=eq.${g.away_team_id}&season_year=eq.${g.season_year}&select=name,number`),
+    api(`players?team_id=eq.${g.home_team_id}&season_year=eq.${g.season_year}&select=id,name,number`),
+    api(`players?team_id=eq.${g.away_team_id}&season_year=eq.${g.season_year}&select=id,name,number`),
   ]);
   _homeRoster = hr || [];
   _awayRoster = ar || [];
@@ -1345,6 +1347,25 @@ function resolvedName(p, isHome) {
   return match?.name || p.name || '';
 }
 
+// Player card link. Roster id when the name/number matched a roster row,
+// otherwise team + name (+ jersey) and the card looks the kid up itself.
+const PLAYER_URL = 'https://www.mainebasketballrankings.com/player/';
+function plink(name, teamId, num, pid) {
+  if (!name) return '';
+  const label = esc2(name);
+  const n = num != null && num !== '' ? `&num=${encodeURIComponent(num)}` : '';
+  const href = pid ? `${PLAYER_URL}?id=${pid}` : (teamId ? `${PLAYER_URL}?team=${teamId}&name=${encodeURIComponent(name)}${n}` : '');
+  return href ? `<a class="plink" href="${href}" target="_blank" rel="noopener">${label}</a>` : label;
+}
+function resolvedLink(p, isHome) {
+  const roster = isHome ? _homeRoster : _awayRoster;
+  const num = (p.number || '').toString().trim();
+  const last = (p.last || p.name?.split(' ').pop() || '').toLowerCase();
+  const match = roster.find(r => r.number?.toString().trim() === num) ||
+                roster.find(r => r.name?.toLowerCase().includes(last));
+  return plink(match?.name || p.name || '', isHome ? window._htId : window._atId, p.number, match?.id);
+}
+
 function renderBatting(bsj, homeName, awayName) {
   const rows = bsj.batting || [];
   if (!rows.length) return '<div class="no-boxscore"><strong>No batting data</strong></div>';
@@ -1356,7 +1377,7 @@ function renderBatting(bsj, homeName, awayName) {
     return players.map(p => {
       const ba = p.ab > 0 ? f3(p.hits / p.ab) : '—';
       return `<tr>
-        <td class="left player-name">${resolvedName(p, isHome)}${p.position ? `<span class="pos-tag">${p.position}</span>` : ''}</td>
+        <td class="left player-name">${resolvedLink(p, isHome)}${p.position ? `<span class="pos-tag">${p.position}</span>` : ''}</td>
         <td>${p.ab ?? 0}</td>
         <td class="${p.runs > 0 ? 'highlight' : ''}">${p.runs ?? 0}</td>
         <td class="${p.hits > 0 ? 'highlight' : ''}">${p.hits ?? 0}</td>
@@ -1433,7 +1454,7 @@ function renderFieldBox(cat, bsj, homeName, awayName) {
   const awayRows = rowsForSide(rows, window._atId, awayName, homeName);
 
   const playerRows = (players, isHome) => players.map(p => `<tr>
-      <td class="left player-name">${resolvedName(p, isHome)}${p.number ? `<span class="pos-tag">#${esc2(p.number)}</span>` : ''}</td>
+      <td class="left player-name">${resolvedLink(p, isHome)}${p.number ? `<span class="pos-tag">#${esc2(p.number)}</span>` : ''}</td>
       ${spec.cols.map(([, get, hot]) =>
         `<td class="${hot && hot(p) ? 'highlight' : ''}">${get(p)}</td>`).join('')}
     </tr>`).join('');
@@ -1474,7 +1495,7 @@ function renderPitching(bsj, homeName, awayName) {
       const era = p.ip_outs > 0 ? f1((p.p_er * 27) / p.ip_outs) : '—';
       const dec = p.w ? `<span class="w-tag">W</span>` : p.l ? `<span class="l-tag">L</span>` : '';
       return `<tr>
-        <td class="left player-name">${resolvedName(p, isHome)}${dec}</td>
+        <td class="left player-name">${resolvedLink(p, isHome)}${dec}</td>
         <td>${ip}</td>
         <td>${p.p_h ?? 0}</td>
         <td class="${p.p_er > 0 ? '' : 'highlight'}">${p.p_er ?? 0}</td>

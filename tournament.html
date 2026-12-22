@@ -66,6 +66,8 @@
     tbody tr:last-child td { border-bottom: none; }
     .rank-cell { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; color: var(--lgray); font-size: 12px; width: 32px; }
     .player-name { font-weight: 600; color: var(--black); }
+    a.plink { color: inherit; text-decoration: none; }
+    a.plink:hover { color: var(--green); text-decoration: underline; }
     .team-tag { font-size: 11px; color: var(--lgray); font-weight: 400; display: block; }
     .class-badge { display: inline-block; font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 10px; padding: 1px 5px; border-radius: 3px; background: var(--bg); color: var(--gray); margin-left: 4px; vertical-align: middle; }
     .highlight { color: var(--green); font-weight: 600; }
@@ -264,7 +266,7 @@ async function seasonsFor(type) {
 async function loadTeams(yr) {
   const [teams, snaps, schools] = await Promise.all([
     getAll(`teams?sport_id=eq.${SPORT_ID}&select=id,school_name,team_class,team_region,gender,team_classifications(classes(name),regions(name),classification_cycles(start_year,end_year))`),
-    getAll(`rankings_latest?season_year=eq.${yr}&select=team_id,team_class,team_region,sos`),
+    getAll(`rankings_latest?season_year=eq.${yr}&select=team_id,team_class,team_region,sos,pi`),
     // Conference is on the school (current membership), matched by name.
     getAll(`schools?conference=not.is.null&select=school_name,conference`).catch(() => []),
   ]);
@@ -277,8 +279,9 @@ async function loadTeams(yr) {
     const sn = snapBy.get(t.id);
     const cls = sn?.team_class || t.team_class || tc?.classes?.name || '?';
     const sos = sn?.sos != null ? +sn.sos : null;
+    const pi = sn?.pi != null ? +sn.pi : null;
     const reg = sn?.team_region || t.team_region || tc?.regions?.name || '';
-    teamMap[t.id] = { ...t, team_class: cls, team_region: reg, sos, conference: confBy.get(t.school_name) || '' };
+    teamMap[t.id] = { ...t, team_class: cls, team_region: reg, sos, pi, conference: confBy.get(t.school_name) || '' };
   });
   return teamMap;
 }
@@ -287,14 +290,14 @@ function shape(p, t, extra) {
   return Object.assign({
     NAME: p.name || '', NUM: p.number || '',
     TEAM: t.school_name || 'Unknown', CLASS: t.team_class || '?', REGION: t.team_region || '', CONF: t.conference || '', GENDER: t.gender || 'Boys',
-    SOS: t.sos ?? null,
+    SOS: t.sos ?? null, TEAM_ID: p.team_id, PID: p.id || null,
   }, extra);
 }
 
 // Tournament: the players table's tourney columns
 async function loadTourney(yr, teamMap) {
   const all = await getAll(`players?sport_id=eq.${SPORT_ID}&season_year=eq.${yr}&games=not.is.null` +
-    `&select=name,number,team_id,games,pts,reb,ast,stl,blk,fgm,fga,fgp,tpm,tpa,tpp,ftm,fta,ftp,eff,plusminus,ppg,rpg,apg,efgp,tsp`);
+    `&select=id,name,number,team_id,games,pts,reb,ast,stl,blk,fgm,fga,fgp,tpm,tpa,tpp,ftm,fta,ftp,eff,plusminus,ppg,rpg,apg,efgp,tsp`);
   return all.map(p => {
     const games = p.games || 1;
     return shape(p, teamMap[p.team_id] || {}, {
@@ -314,7 +317,7 @@ async function loadTourney(yr, teamMap) {
 // Per-game averages only count the games where that stat was recorded: a player
 // with points in 4 games and rebounds in 2 gets PPG = pts/4, RPG = reb/2.
 async function loadRegular(yr, teamMap) {
-  const G = `games!inner(status,is_tournament,is_preseason,is_summer,owner_id)&${GAME_FILTER(yr)}&games.status=eq.final`;
+  const G = `games!inner(status,is_tournament,is_preseason,is_summer,owner_id,home_team_id,away_team_id)&${GAME_FILTER(yr)}&games.status=eq.final`;
   const [roster, imps, evts] = await Promise.all([
     getAll(`players?sport_id=eq.${SPORT_ID}&season_year=eq.${yr}&select=id,name,number,team_id&order=id`),
     getAll(`game_stat_imports?stat_type=eq.basketball&select=game_id,player_id,stats,${G}&order=id`),
@@ -330,15 +333,16 @@ async function loadRegular(yr, teamMap) {
   const KEYS = ['pts','reb','ast','stl','blk','fgm','fga','tpm','tpa','ftm','fta'];
   const rows = new Map();
   const rowFor = (key, p) => {
-    if (!rows.has(key)) rows.set(key, { p, gp: 0, sum: {}, n: {}, effS: 0, effN: 0, pmS: 0, pmN: 0 });
+    if (!rows.has(key)) rows.set(key, { p, gp: 0, sum: {}, n: {}, effS: 0, effN: 0, effOpp: [], pmS: 0, pmN: 0 });
     return rows.get(key);
   };
   const has = v => v !== undefined && v !== null && v !== '';
-  const add = (r, d) => {
+  const oppOf = (g, teamId) => g ? { id: g.home_team_id === teamId ? g.away_team_id : g.home_team_id, road: g.away_team_id === teamId } : null;
+  const add = (r, d, opp) => {
     r.gp++;
     KEYS.forEach(k => { if (has(d[k])) { r.sum[k] = (r.sum[k] || 0) + (+d[k] || 0); r.n[k] = (r.n[k] || 0) + 1; } });
     if (!has(d.reb) && (has(d.oreb) || has(d.dreb))) { r.sum.reb = (r.sum.reb || 0) + (+d.oreb || 0) + (+d.dreb || 0); r.n.reb = (r.n.reb || 0) + 1; }
-    if (has(d.eff))       { r.effS += +d.eff || 0;       r.effN++; }
+    if (has(d.eff))       { r.effS += +d.eff || 0;       r.effN++; r.effOpp.push({ eff: +d.eff || 0, opp: opp && opp.id, road: opp && opp.road }); }
     if (has(d.plusMinus)) { r.pmS  += +d.plusMinus || 0; r.pmN++; }
   };
 
@@ -348,7 +352,7 @@ async function loadRegular(yr, teamMap) {
     const p = byId.get(i.player_id); if (!p) continue;
     let d = i.stats; try { if (typeof d === 'string') d = JSON.parse(d); } catch (e) { continue; }
     imported.add(i.game_id);
-    add(rowFor(p.id, p), d || {});
+    add(rowFor(p.id, p), d || {}, oppOf(i.games, p.team_id));
   }
   const seen = new Set();               // game|team|player — newest wins if End Game was pressed twice
   for (const e of evts) {
@@ -364,7 +368,7 @@ async function loadRegular(yr, teamMap) {
       const hits = team.filter(x => firstNum(x.number) === firstNum(d.num));
       if (hits.length === 1) p = hits[0];
     }
-    add(rowFor(p ? p.id : 't:' + e.team_id + '|' + norm(d.name), p || { name: d.name, number: d.num, team_id: e.team_id }), d);
+    add(rowFor(p ? p.id : 't:' + e.team_id + '|' + norm(d.name), p || { name: d.name, number: d.num, team_id: e.team_id }), d, oppOf(e.games, e.team_id));
   }
 
   const per = (r, k) => r.n[k] ? +(r.sum[k] / r.n[k]).toFixed(1) : null;
@@ -373,10 +377,18 @@ async function loadRegular(yr, teamMap) {
   return [...rows.values()].map(r => shape(r.p, teamMap[r.p.team_id] || {}, {
     GAMES: r.gp, PTS: tot(r, 'pts') ?? 0, REB: tot(r, 'reb'), AST: tot(r, 'ast'), STL: tot(r, 'stl'), BLK: tot(r, 'blk'),
     FGM: r.sum.fgm || 0, FGA: r.sum.fga || 0, '3PM': r.sum.tpm || 0, '3PA': r.sum.tpa || 0, FTM: r.sum.ftm || 0, FTA: r.sum.fta || 0,
-    EFF: r.effN ? +(r.effS / r.effN).toFixed(1) : null, PLUSMINUS: r.pmN ? r.pmS : null,
+    EFF: r.effN ? +(r.effS / r.effN).toFixed(1) : null, EFF_OPP: r.effOpp, PLUSMINUS: r.pmN ? r.pmS : null,
     PPG: per(r, 'pts'), RPG: per(r, 'reb'), APG: per(r, 'ast'),
     FGP: pct(r, 'fgm', 'fga'), '3PP': pct(r, 'tpm', 'tpa'), FTP: pct(r, 'ftm', 'fta'),
   }));
+}
+
+// Player card link: the roster row when we have it, else team + name (app-only lines).
+const PLAYER_URL = 'https://www.mainebasketballrankings.com/player/';
+function pLink(p) {
+  const href = p.PID ? `${PLAYER_URL}?id=${p.PID}`
+    : (p.TEAM_ID ? `${PLAYER_URL}?team=${p.TEAM_ID}&name=${encodeURIComponent(p.NAME)}${p.NUM ? `&num=${encodeURIComponent(p.NUM)}` : ''}` : '');
+  return href ? `<a class="plink" href="${href}" target="_blank" rel="noopener">${p.NAME}</a>` : p.NAME;
 }
 
 const CACHE = {};
@@ -385,13 +397,24 @@ async function loadData() {
   if (!CACHE[key]) {
     const teamMap = await loadTeams(season);
     const rows = statType === 'tourney' ? await loadTourney(season, teamMap) : await loadRegular(season, teamMap);
-    // aEFF = EFF × (team SOS / highest SOS that season). Boys and girls are
-    // ranked separately, so each is measured against its own gender's top SOS.
+    // aEFF: each game's EFF is weighted by that opponent's PI (pyPI from the
+    // workbook), with the same 5% road bump SOS uses, then averaged and scaled
+    // by the gender's highest SOS. Only games with an EFF count, so a big night
+    // against a weak team is marked down. An opponent with no PI yet falls back
+    // to the team's SOS for that game. Tournament stats are season totals, so
+    // they use the team's SOS.
     const maxSos = {};
     Object.values(teamMap).forEach(t => { if (t.sos != null) maxSos[t.gender] = Math.max(maxSos[t.gender] || 0, t.sos); });
     rows.forEach(p => {
       const m = maxSos[p.GENDER];
-      p.AEFF = (p.EFF != null && p.SOS != null && m) ? +(p.EFF * p.SOS / m).toFixed(1) : null;
+      if (p.EFF == null || !m) { p.AEFF = null; return; }
+      const gs = (p.EFF_OPP || []).map(g => {
+        const pi = teamMap[g.opp]?.pi;
+        const w = pi != null ? pi * (g.road ? 1.05 : 1) : p.SOS;
+        return w != null ? g.eff * w : null;
+      }).filter(v => v != null);
+      if (gs.length) p.AEFF = +(gs.reduce((a, b) => a + b, 0) / gs.length / m).toFixed(1);
+      else p.AEFF = p.SOS != null ? +(p.EFF * p.SOS / m).toFixed(1) : null;
     });
     CACHE[key] = rows;
   }
@@ -624,7 +647,7 @@ function renderLeaders() {
     const rows = top5.map((p, i) => `<div class="leader-row">
       <div class="leader-rank ${rankClass(i)}">${i + 1}</div>
       <div class="leader-info">
-        <div class="leader-name">${p.NAME}</div>
+        <div class="leader-name">${pLink(p)}</div>
         <div class="leader-team">${p.TEAM} <span class="class-badge">${p.CLASS}</span></div>
       </div>
       <div class="leader-stat">${cat.fmt(p[cat.key] || 0)}</div>
@@ -663,7 +686,7 @@ function renderPlayers() {
     return `<tr>
       <td class="rank-cell">${i + 1}</td>
       <td class="left">
-        <span class="player-name">${p.NAME}</span>
+        <span class="player-name">${pLink(p)}</span>
         <span class="team-tag">${p.TEAM} <span class="class-badge">${p.CLASS}</span></span>
       </td>
       <td>${p.GAMES}</td>
@@ -738,7 +761,7 @@ function renderTeamDetail(team) {
              : p.PLUSMINUS;
     return `<tr>
       <td class="left" style="color:var(--lgray);font-size:12px;width:36px">#${p.NUM}</td>
-      <td class="left"><span class="player-name">${p.NAME}</span></td>
+      <td class="left"><span class="player-name">${pLink(p)}</span></td>
       <td>${p.GAMES}</td>
       <td>${f1(p.PPG)}</td>
       <td>${f1(p.RPG)}</td>

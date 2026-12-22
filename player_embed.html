@@ -1,0 +1,500 @@
+<!--
+  GHOST EMBED — the /player/ page on mainebasketballrankings.com loads this in an
+  iframe (see ghost_player_page.html). One page per kid: every season, sport and
+  school they've played, linked through players.athlete_id.
+
+  URL params (any one):
+    ?id=<players.id>        a roster row — the usual link from other pages
+    ?athlete=<athletes.id>
+    ?team=<team_id>&name=<name>[&num=<jersey>]   box scores that only carry a name
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-LMHHJT0QX2"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-LMHHJT0QX2');
+</script>
+  <title>Player — Maine Basketball Rankings</title>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet" />
+<script src="mbr-season.js"></script>
+<script src="mbr-embed.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --green: #1a7a4a; --green2: #22a863; --red: #c0392b; --gray: #555; --lgray: #999;
+      --border: #e2e2e2; --white: #fff; --black: #111; --soft: #f7f7f7;
+    }
+    body { font-family: 'Barlow', sans-serif; background: #fff; color: var(--black); }
+    a { color: var(--green); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .page-wrap { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+    .loading-state, .empty-state { padding: 48px 16px; text-align: center; color: var(--lgray); font-size: 15px; }
+
+    /* HEADER */
+    .p-header { border: 1px solid var(--border); border-radius: 10px; padding: 22px 24px; display: flex; gap: 20px; align-items: center; margin-bottom: 16px; }
+    .p-logo { width: 88px; height: 88px; border-radius: 50%; object-fit: contain; border: 2px solid var(--border); background: #fff; flex-shrink: 0; }
+    .p-logo-fb { width: 88px; height: 88px; border-radius: 50%; background: var(--green); color: #fff; display: flex; align-items: center; justify-content: center; font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 30px; flex-shrink: 0; }
+    .p-info { flex: 1; min-width: 0; }
+    .p-name { font-weight: 600; font-size: 30px; line-height: 1.05; }
+    .p-num { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; color: var(--lgray); font-size: 26px; margin-left: 6px; }
+    .p-say { font-size: 14px; color: var(--gray); margin-top: 4px; font-style: italic; }
+    .p-school { font-size: 15px; margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; color: var(--gray); }
+    .p-school a { font-weight: 600; }
+    .p-prev { font-size: 13px; color: var(--lgray); margin-top: 4px; }
+    .p-prev a { color: var(--gray); font-weight: 600; }
+    .bio-row { display: flex; flex-wrap: wrap; margin-top: 12px; }
+    .bio { display: flex; flex-direction: column; padding: 2px 16px 2px 0; margin-right: 16px; border-right: 1px solid var(--border); }
+    .bio:last-child { border-right: none; }
+    .bio .lbl { font-size: 11px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; color: var(--lgray); }
+    .bio .val { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 20px; }
+    .sport-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 16px; }
+    .sport-tab { font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 13px; letter-spacing: .4px; text-transform: uppercase; padding: 5px 14px; border-radius: 20px; border: 1.5px solid var(--green); color: var(--green); background: #fff; cursor: pointer; }
+    .sport-tab.on { background: var(--green); color: #fff; }
+
+    /* SECTIONS */
+    .section { margin-bottom: 22px; }
+    .section-header { font-weight: 600; font-size: 13px; text-transform: uppercase; letter-spacing: .4px; color: var(--gray); margin-bottom: 8px; padding-bottom: 6px; border-bottom: 2px solid var(--border); display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+    .section-header .note { font-size: 11px; text-transform: none; letter-spacing: 0; color: var(--lgray); font-weight: 500; }
+    .tbl-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--lgray); text-align: right; padding: 8px 10px; background: var(--soft); border-bottom: 1px solid var(--border); white-space: nowrap; }
+    td { padding: 8px 10px; text-align: right; border-bottom: 1px solid #f0f0f0; white-space: nowrap; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; }
+    th.l, td.l { text-align: left; }
+    tr:last-child td { border-bottom: none; }
+    td.l { font-family: 'Barlow', sans-serif; font-size: 14px; }
+    tr.total td { font-weight: 700; background: #fafafa; }
+    th.grp { text-align: center; color: var(--gray); border-bottom: none; padding-bottom: 0; }
+    .res-w { color: var(--green); font-weight: 600; }
+    .res-l { color: var(--red); font-weight: 600; }
+    .tag { font-family: 'Barlow Condensed', sans-serif; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; padding: 1px 5px; border-radius: 3px; margin-left: 5px; vertical-align: middle; }
+    .tag.t { background: #e8f1fb; color: #1565c0; }
+    .tag.b { background: #fff8e6; color: #9a6b00; }
+    .season-hd { font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 15px; margin: 14px 0 6px; color: var(--black); }
+    .season-hd span { color: var(--lgray); font-weight: 600; }
+    .muted { color: var(--lgray); }
+    .foot-note { font-size: 12px; color: var(--lgray); margin-top: 6px; }
+    @media (max-width: 600px) {
+      .p-header { padding: 16px; gap: 14px; }
+      .p-logo, .p-logo-fb { width: 64px; height: 64px; font-size: 22px; }
+      .p-name { font-size: 24px; }
+      .p-num { font-size: 20px; }
+    }
+  </style>
+</head>
+<body>
+<div class="page-wrap"><div id="app"><div class="loading-state">Loading player…</div></div></div>
+
+<script>
+const SB_URL = (window.MBREmbed ? MBREmbed.config.SUPABASE_URL : 'https://vtwupenqieesoktonbzg.supabase.co');
+const SB_KEY = (window.MBREmbed ? MBREmbed.config.SUPABASE_KEY : 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ0d3VwZW5xaWVlc29rdG9uYnpnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI0MTA0MzgsImV4cCI6MjA4Nzk4NjQzOH0.OqkqF7NXr5LBQsQ0sl6S2o-kzQqbtBlRCLFszRnUoHA');
+const SITE = 'https://www.mainebasketballrankings.com';
+const SPORT_IDS = (window.MBREmbed && MBREmbed.SPORT_IDS) || {
+  basketball: 'b31ab283-b28e-4ba8-9684-b1cf30cea219', baseball: 'c87a4d6c-a471-47e1-b6a0-d1643d942bf0',
+  softball: '095c9841-7261-4cb1-824e-6304792b53d0', lacrosse: '9c34ec5c-81b4-4e2e-9f60-740bb30fee4d',
+  soccer: 'ff80a695-0e78-4432-98f2-141b2b571e0e', field_hockey: '1054869a-20d4-465f-8ca9-4bc4d2bafe1b',
+  football: 'fa905ca5-f416-409b-81ac-777179ee5576', volleyball: 'e26b0fcc-0000-0000-0000-000000000000'
+};
+const SPORT_BY_ID = Object.fromEntries(Object.entries(SPORT_IDS).map(([k, v]) => [v, k]));
+const SPORT_LABEL = { basketball: 'Basketball', football: 'Football', baseball: 'Baseball', softball: 'Softball',
+  soccer: 'Soccer', field_hockey: 'Field Hockey', lacrosse: 'Lacrosse', volleyball: 'Volleyball' };
+const SPORT_ORDER = ['basketball', 'football', 'soccer', 'field_hockey', 'volleyball', 'baseball', 'softball', 'lacrosse'];
+const CUR = window.MBR_SEASON ? MBR_SEASON.current() : (new Date().getMonth() >= 6 ? new Date().getFullYear() + 1 : new Date().getFullYear());
+const seasonLabel = y => window.MBR_SEASON ? MBR_SEASON.label(y) : `${String((y - 1) % 100).padStart(2, '0')}-${String(y % 100).padStart(2, '0')}`;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const qp = n => new URLSearchParams(location.search).get(n);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const norm = s => String(s || '').toLowerCase().replace(/[^a-z]/g, '');
+const has = v => v !== undefined && v !== null && v !== '';
+const num = v => { const n = +v; return isFinite(n) ? n : 0; };
+
+async function sb(path) {
+  const r = await fetch(`${SB_URL}/rest/v1/${path}`, { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } });
+  if (!r.ok) throw new Error(`${r.status} — ${await r.text()}`);
+  return r.json();
+}
+async function sbAll(path) {               // PostgREST caps a page at ~1,000 rows
+  const out = []; const size = 1000;
+  for (let from = 0; ; from += size) {
+    const r = await fetch(`${SB_URL}/rest/v1/${path}`, { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, Range: `${from}-${from + size - 1}` } });
+    if (!r.ok) throw new Error(`${r.status} — ${await r.text()}`);
+    const rows = await r.json(); out.push(...rows);
+    if (rows.length < size) return out;
+  }
+}
+
+// ── Who is this? ────────────────────────────────────────────────────────────
+async function resolveAthlete() {
+  const a = qp('athlete');
+  if (a && UUID.test(a)) return a;
+  const id = qp('id') || qp('player_id');
+  if (id && UUID.test(id)) {
+    const r = await sb(`players?id=eq.${id}&select=athlete_id`);
+    if (r[0] && r[0].athlete_id) return r[0].athlete_id;
+    const r2 = await sb(`athletes?id=eq.${id}&select=id`);
+    if (r2[0]) return r2[0].id;
+  }
+  const team = qp('team'), name = qp('name'), jersey = qp('num');
+  if (team && UUID.test(team) && (name || jersey)) {
+    const rows = await sb(`players?team_id=eq.${team}&select=athlete_id,name,number,season_year&order=season_year.desc`);
+    const k = norm(name);
+    let hit = k && rows.find(r => norm(r.name) === k);
+    if (!hit && name) {                        // "J. Smith" / nickname: same last name + jersey
+      const last = norm(String(name).trim().split(/\s+/).pop());
+      hit = rows.find(r => norm(String(r.name).trim().split(/\s+/).pop()) === last && jersey && String(r.number).split('/')[0].trim() === String(jersey).trim());
+    }
+    if (!hit && jersey) {
+      const byNum = rows.filter(r => r.season_year === rows[0]?.season_year && String(r.number).split('/')[0].trim() === String(jersey).trim());
+      if (byNum.length === 1) hit = byNum[0];
+    }
+    if (hit && hit.athlete_id) return hit.athlete_id;
+  }
+  return null;
+}
+
+const PLAYER_COLS = ['id', 'team_id', 'sport_id', 'season_year', 'name', 'number', 'grade', 'height', 'position', 'pronunciation',
+  'games', 'pts', 'reb', 'ast', 'stl', 'blk', 'fgm', 'fga', 'fgp', 'tpm', 'tpa', 'tpp', 'ftm', 'fta', 'ftp', 'eff', 'plusminus', 'ppg', 'rpg', 'apg',
+  'ab', 'hits', 'doubles', 'triples', 'hr', 'rbi', 'runs', 'bb', 'k_bat', 'sb', 'ba', 'ops', 'w', 'l', 'ip_outs', 'p_h', 'p_er', 'p_bb', 'k', 'era', 'whip',
+  'pass_comp', 'pass_att', 'pass_yds', 'pass_td', 'pass_int', 'rush_att', 'rush_yds', 'rush_td', 'rec', 'rec_yds', 'rec_td',
+  'tkl', 'tkl_ast', 'sk', 'def_int', 'pd', 'fg_made', 'fg_att', 'xp_made', 'xp_att',
+  'goals', 'shots', 'sog', 'card_yellow', 'card_red', 'gk_saves', 'gk_ga', 'gk_sog_faced', 'gk_svpct'].join(',');
+const GAME_COLS = 'id,game_date,status,home_team_id,away_team_id,home_score,away_score,is_tournament,is_preseason,is_summer,owner_id,sport_id,season_year,stats_source';
+
+// ── Per-game stat lines → one shape per sport ───────────────────────────────
+function parseStats(s) { if (typeof s === 'string') { try { return JSON.parse(s); } catch (e) { return {}; } } return s || {}; }
+function pick(dst, src, map) { for (const [to, from] of map) if (has(src[from])) dst[to] = num(src[from]); }
+
+function fromImport(sport, type, d, out) {
+  if (sport === 'basketball') {
+    pick(out, d, [['pts', 'pts'], ['reb', 'reb'], ['ast', 'ast'], ['stl', 'stl'], ['blk', 'blk'], ['fgm', 'fgm'], ['fga', 'fga'],
+      ['tpm', 'tpm'], ['tpa', 'tpa'], ['ftm', 'ftm'], ['fta', 'fta'], ['to', 'to'], ['eff', 'eff'], ['pm', 'plusMinus']]);
+    if (!has(d.reb) && (has(d.oreb) || has(d.dreb))) out.reb = num(d.oreb) + num(d.dreb);
+  } else if (sport === 'football') {
+    const M = {
+      passing: [['pass_comp', 'comp'], ['pass_att', 'att'], ['pass_yds', 'yds'], ['pass_td', 'td'], ['pass_int', 'int']],
+      rushing: [['rush_att', 'att'], ['rush_yds', 'yds'], ['rush_td', 'td']],
+      receiving: [['rec', 'rec'], ['rec_yds', 'yds'], ['rec_td', 'td']],
+      defense: [['tkl', 'tkl'], ['tkl_ast', 'ast'], ['sk', 'sk'], ['def_int', 'int'], ['pd', 'pd']],
+      kicking: [['fg_made', 'fg_made'], ['fg_att', 'fg_att'], ['xp_made', 'xp_made'], ['xp_att', 'xp_att']],
+    }[type];
+    if (M) pick(out, d, M);
+  } else if (sport === 'baseball' || sport === 'softball') {
+    pick(out, d, Object.keys(d).filter(k => k !== 'games').map(k => [k, k]));
+  } else {
+    pick(out, d, [['goals', 'goals'], ['ast', 'assists'], ['shots', 'shots'], ['sog', 'sog'], ['card_yellow', 'card_yellow'],
+      ['card_red', 'card_red'], ['gk_saves', 'gk_saves'], ['gk_ga', 'gk_ga'], ['gk_sog_faced', 'gk_sog_faced']]);
+  }
+  return out;
+}
+function fromApp(sport, d) {
+  const out = {};
+  if (sport === 'basketball') return fromImport('basketball', 'basketball', d, out);
+  if (sport === 'football') {
+    pick(out, d, [['pass_comp', 'pc'], ['pass_att', 'pa'], ['pass_yds', 'pyd'], ['pass_td', 'ptd'], ['pass_int', 'pint'],
+      ['rush_att', 'ra'], ['rush_yds', 'ryd'], ['rush_td', 'rtd'], ['rec', 'rec'], ['rec_yds', 'recyd'], ['rec_td', 'rectd'],
+      ['tkl', 'tkl'], ['tkl_ast', 'ast'], ['sk', 'sack'], ['def_int', 'dint'], ['pd', 'pd'],
+      ['fg_made', 'fgm'], ['fg_att', 'fga'], ['xp_made', 'xpm'], ['xp_att', 'xpa']]);
+    return out;
+  }
+  pick(out, d, [['goals', 'g'], ['ast', 'a'], ['shots', 'sh'], ['sog', 'sog'], ['gk_saves', 'sv'], ['gk_ga', 'ga'],
+    ['gk_sog_faced', 'faced'], ['card_yellow', 'yc'], ['card_red', 'rc']]);
+  return out;
+}
+
+// ── Column sets. A group only shows if this kid has numbers in it. ──────────
+const ma = (r, m, a) => (has(r[m]) || has(r[a])) ? `${num(r[m])}-${num(r[a])}` : null;
+const pct = (m, a) => a > 0 ? (m / a * 100).toFixed(1) + '%' : '—';
+const ipStr = o => has(o) ? `${Math.floor(o / 3)}.${o % 3}` : null;
+const LOG_COLS = {
+  basketball: [{ cols: [['PTS', 'pts'], ['REB', 'reb'], ['AST', 'ast'], ['STL', 'stl'], ['BLK', 'blk'],
+    ['FG', r => ma(r, 'fgm', 'fga'), ['fgm', 'fga']], ['3P', r => ma(r, 'tpm', 'tpa'), ['tpm', 'tpa']], ['FT', r => ma(r, 'ftm', 'fta'), ['ftm', 'fta']],
+    ['EFF', 'eff'], ['+/-', 'pm']] }],
+  football: [
+    { name: 'Passing', cols: [['C-A', r => ma(r, 'pass_comp', 'pass_att'), ['pass_comp', 'pass_att']], ['Yds', 'pass_yds'], ['TD', 'pass_td'], ['Int', 'pass_int']] },
+    { name: 'Rushing', cols: [['Att', 'rush_att'], ['Yds', 'rush_yds'], ['TD', 'rush_td']] },
+    { name: 'Receiving', cols: [['Rec', 'rec'], ['Yds', 'rec_yds'], ['TD', 'rec_td']] },
+    { name: 'Defense', cols: [['Tkl', 'tkl'], ['Ast', 'tkl_ast'], ['Sk', 'sk'], ['Int', 'def_int'], ['PD', 'pd']] },
+    { name: 'Kicking', cols: [['FG', r => ma(r, 'fg_made', 'fg_att'), ['fg_made', 'fg_att']], ['XP', r => ma(r, 'xp_made', 'xp_att'), ['xp_made', 'xp_att']]] },
+  ],
+  baseball: [
+    { name: 'Batting', cols: [['AB', 'ab'], ['H', 'hits'], ['2B', 'doubles'], ['3B', 'triples'], ['HR', 'hr'], ['R', 'runs'], ['RBI', 'rbi'], ['BB', 'bb'], ['K', 'k_bat'], ['SB', 'sb']] },
+    { name: 'Pitching', cols: [['IP', r => ipStr(r.ip_outs), ['ip_outs']], ['H', 'p_h'], ['ER', 'p_er'], ['BB', 'p_bb'], ['K', 'k'], ['W', 'w'], ['L', 'l']] },
+  ],
+  soccer: [
+    { cols: [['G', 'goals'], ['A', 'ast'], ['Sh', 'shots'], ['SOG', 'sog'], ['YC', 'card_yellow'], ['RC', 'card_red']] },
+    { name: 'Goalkeeping', cols: [['Saves', 'gk_saves'], ['GA', 'gk_ga'], ['Faced', 'gk_sog_faced']] },
+  ],
+};
+LOG_COLS.softball = LOG_COLS.baseball;
+LOG_COLS.field_hockey = LOG_COLS.lacrosse = LOG_COLS.soccer;
+
+const colKeys = c => c[2] || [c[1]];
+const colVal = (c, r) => typeof c[1] === 'function' ? c[1](r) : (has(r[c[1]]) ? r[c[1]] : null);
+const groupsFor = (sport, rows) => (LOG_COLS[sport] || []).map(g => ({ ...g, cols: g.cols.filter(c => rows.some(r => colKeys(c).some(k => has(r[k]) && (sport === 'basketball' || num(r[k]) !== 0)))) }))
+  .filter(g => g.cols.length);
+
+// Season totals straight from the roster row (Tournament for basketball).
+const SEASON_COLS = {
+  football: LOG_COLS.football,
+  baseball: [
+    { name: 'Batting', cols: [['AB', 'ab'], ['H', 'hits'], ['2B', 'doubles'], ['3B', 'triples'], ['HR', 'hr'], ['R', 'runs'], ['RBI', 'rbi'], ['BB', 'bb'], ['K', 'k_bat'], ['SB', 'sb'],
+      ['AVG', r => has(r.ba) ? (+r.ba).toFixed(3).replace(/^0/, '') : null, ['ba']], ['OPS', r => has(r.ops) ? (+r.ops).toFixed(3).replace(/^0/, '') : null, ['ops']]] },
+    { name: 'Pitching', cols: [['W', 'w'], ['L', 'l'], ['IP', r => ipStr(r.ip_outs), ['ip_outs']], ['H', 'p_h'], ['ER', 'p_er'], ['BB', 'p_bb'], ['K', 'k'],
+      ['ERA', r => has(r.era) ? (+r.era).toFixed(2) : null, ['era']], ['WHIP', r => has(r.whip) ? (+r.whip).toFixed(2) : null, ['whip']]] },
+  ],
+  soccer: [
+    { cols: [['G', 'goals'], ['A', 'ast'], ['Sh', 'shots'], ['SOG', 'sog']] },
+    { name: 'Goalkeeping', cols: [['Saves', 'gk_saves'], ['GA', 'gk_ga'], ['SV%', r => has(r.gk_svpct) ? (+r.gk_svpct > 1 ? (+r.gk_svpct).toFixed(1) : (+r.gk_svpct * 100).toFixed(1)) + '%' : null, ['gk_svpct']]] },
+  ],
+};
+SEASON_COLS.softball = SEASON_COLS.baseball;
+SEASON_COLS.field_hockey = SEASON_COLS.lacrosse = SEASON_COLS.soccer;
+
+// ── Load ────────────────────────────────────────────────────────────────────
+async function load() {
+  const aid = await resolveAthlete();
+  if (!aid) { document.getElementById('app').innerHTML = `<div class="empty-state">We couldn't find that player.</div>`; return; }
+
+  const [ath, rows] = await Promise.all([
+    sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year`),
+    sb(`players?athlete_id=eq.${aid}&select=${PLAYER_COLS},teams(id,school_name,gender,logo_url,team_class,team_region)&order=season_year.desc`),
+  ]);
+  if (!rows.length) { document.getElementById('app').innerHTML = `<div class="empty-state">We couldn't find that player.</div>`; return; }
+  rows.forEach(r => { r.sport = SPORT_BY_ID[r.sport_id] || 'other'; r.team = r.teams || {}; });
+
+  const ids = rows.map(r => r.id);
+  const teamIds = [...new Set(rows.map(r => r.team_id))];
+  const rowFor = (teamId, season) => rows.find(r => r.team_id === teamId && r.season_year === season);
+  const names = new Set(rows.map(r => norm(r.name)));
+  const lastNames = [...new Set(rows.map(r => String(r.name).trim().split(/\s+/).pop()).filter(Boolean))];
+
+  const [imps, evts] = await Promise.all([
+    sbAll(`game_stat_imports?player_id=in.(${ids.join(',')})&select=game_id,player_id,stat_type,stats,created_at,games(${GAME_COLS})`),
+    Promise.all(lastNames.map(ln => sbAll(`game_events?event_type=eq.player_final_stats&team_id=in.(${teamIds.join(',')})` +
+      `&notes=ilike.*${encodeURIComponent(ln.replace(/[*,()]/g, ''))}*&select=game_id,team_id,notes,created_at,games(${GAME_COLS})&order=created_at.desc`))).then(a => a.flat()),
+  ]);
+
+  // One line per game. Imports (box score / book) win over the app's line for the same game.
+  const games = new Map();
+  const byId = new Map(rows.map(r => [r.id, r]));
+  for (const i of imps) {
+    const g = i.games; const r = byId.get(i.player_id);
+    if (!g || !r || g.owner_id || g.status !== 'final') continue;
+    const sport = SPORT_BY_ID[g.sport_id] || r.sport;
+    const key = g.id;
+    const e = games.get(key) || { g, sport, team_id: r.team_id, src: g.stats_source === 'book' ? 'book' : 'import', s: {} };
+    fromImport(sport, i.stat_type, parseStats(i.stats), e.s);
+    games.set(key, e);
+  }
+  const seenEvt = new Set();
+  for (const ev of evts) {
+    const g = ev.games; if (!g || g.owner_id || g.status !== 'final' || games.has(g.id)) continue;
+    let d; try { d = JSON.parse(ev.notes || '{}'); } catch (x) { continue; }
+    if (!d.name || d.entered === false || !names.has(norm(d.name))) continue;
+    if (!rowFor(ev.team_id, g.season_year)) continue;           // their team that season
+    const k = g.id + '|' + ev.team_id;
+    if (seenEvt.has(k)) continue;                              // newest End Game wins
+    seenEvt.add(k);
+    const sport = SPORT_BY_ID[g.sport_id] || 'basketball';
+    games.set(g.id, { g, sport, team_id: ev.team_id, src: 'app', s: fromApp(sport, d) });
+  }
+
+  const oppIds = [...new Set([...games.values()].map(e => e.g.home_team_id === e.team_id ? e.g.away_team_id : e.g.home_team_id))];
+  const opps = oppIds.length ? await sb(`teams?id=in.(${oppIds.join(',')})&select=id,school_name`) : [];
+  const oppName = Object.fromEntries(opps.map(t => [t.id, t.school_name]));
+
+  render(ath[0] || { name: rows[0].name }, rows, [...games.values()], oppName);
+}
+
+// ── Render ──────────────────────────────────────────────────────────────────
+let STATE = null;
+function render(ath, rows, log, oppName) {
+  STATE = { ath, rows, log, oppName };
+  const latest = rows[0];
+  // Most recent sport first; basketball wins a tie.
+  const lastSeason = s => Math.max(...rows.filter(r => r.sport === s).map(r => r.season_year));
+  const sports = SPORT_ORDER.filter(s => rows.some(r => r.sport === s))
+    .sort((x, y) => lastSeason(y) - lastSeason(x) || SPORT_ORDER.indexOf(x) - SPORT_ORDER.indexOf(y));
+  const sport = (qp('sport') && sports.includes(qp('sport'))) ? qp('sport') : sports[0];
+  STATE.sport = sport;
+  // Bio from that sport's rosters first (position differs by sport), then any.
+  const latestWith = k => (rows.find(r => r.sport === sport && has(r[k])) || rows.find(r => has(r[k])) || {})[k];
+
+  // Schools: current one first, then anywhere else they've played (all-star teams aside).
+  const allstar = r => r.team.team_region === 'Lobster Bowl' || r.team.team_class === 'ALL';
+  const schoolRows = rows.filter(r => !allstar(r));
+  const curSchool = (schoolRows[0] || latest).team;
+  const others = [];
+  for (const r of schoolRows) if (r.team.school_name !== curSchool.school_name && !others.some(o => o.school_name === r.team.school_name)) others.push({ ...r.team, seasons: schoolRows.filter(x => x.team.school_name === r.team.school_name).map(x => x.season_year) });
+  const allStars = rows.filter(allstar);
+
+  const grad = ath.grad_year;
+  let classLine = '';
+  if (grad) {
+    const g = 12 - (grad - CUR);
+    classLine = g > 12 ? `Class of ${grad}` : (['', '', '', '', '', '', '', '', '8th grade', 'Freshman', 'Sophomore', 'Junior', 'Senior'][g] || '') + ` · Class of ${grad}`;
+  }
+  const height = latestWith('height'), say = latestWith('pronunciation');
+  const pos = (rows.find(r => r.sport === sport && has(r.position)) || {}).position;   // positions are per sport
+  const jersey = (rows.find(r => r.sport === sport) || latest).number;
+  const logo = curSchool.logo_url ? (window.MBREmbed ? MBREmbed.normalizeLogoUrl(curSchool.logo_url) : curSchool.logo_url) : '';
+  const initials = (ath.name || latest.name).split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+  document.title = `${ath.name || latest.name} — Maine Basketball Rankings`;
+
+  const bio = [
+    pos && ['Position', pos], height && ['Height', height], classLine && ['Class', classLine],
+    ['Seasons', new Set(rows.map(r => r.season_year)).size],
+  ].filter(Boolean);
+
+  const teamLink = t => `<a href="${SITE}/team/?id=${t.id}" target="_blank" rel="noopener">${esc(t.school_name)}</a>`;
+  let html = `
+  <div class="p-header">
+    ${logo ? `<img class="p-logo" src="${esc(logo)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'p-logo-fb',textContent:'${initials}'}))">` : `<div class="p-logo-fb">${initials}</div>`}
+    <div class="p-info">
+      <div><span class="p-name">${esc(ath.name || latest.name)}</span>${has(jersey) ? `<span class="p-num">#${esc(jersey)}</span>` : ''}</div>
+      ${say ? `<div class="p-say">Pronounced: ${esc(say)}</div>` : ''}
+      <div class="p-school">${teamLink(curSchool)}<span class="muted">·</span><span>${sports.map(s => SPORT_LABEL[s]).join(', ')}</span></div>
+      ${others.length ? `<div class="p-prev">Also played for ${others.map(o => `${teamLink(o)} (${[...new Set(o.seasons)].sort().map(seasonLabel).join(', ')})`).join(', ')}</div>` : ''}
+      ${allStars.length ? `<div class="p-prev">${[...new Set(allStars.map(r => r.team.school_name))].map(esc).join(', ')} (Lobster Bowl ${[...new Set(allStars.map(r => r.season_year))].map(seasonLabel).join(', ')})</div>` : ''}
+      <div class="bio-row">${bio.map(([l, v]) => `<div class="bio"><span class="lbl">${l}</span><span class="val">${esc(v)}</span></div>`).join('')}</div>
+    </div>
+  </div>`;
+
+  if (sports.length > 1) html += `<div class="sport-tabs">${sports.map(s => `<button class="sport-tab${s === sport ? ' on' : ''}" data-sport="${s}">${SPORT_LABEL[s]}</button>`).join('')}</div>`;
+  html += `<div id="sportBody">${sportBody(sport)}</div>`;
+  document.getElementById('app').innerHTML = html;
+  document.querySelectorAll('.sport-tab').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('.sport-tab').forEach(x => x.classList.toggle('on', x === b));
+    document.getElementById('sportBody').innerHTML = sportBody(b.dataset.sport);
+  }));
+}
+
+function sportBody(sport) {
+  const { rows, log } = STATE;
+  const srows = rows.filter(r => r.sport === sport);
+  const slog = log.filter(e => e.sport === sport).sort((a, b) => b.g.game_date.localeCompare(a.g.game_date));
+  let h = '';
+  if (sport === 'basketball') h += basketballSeasons(srows, slog);
+  else h += seasonTable(sport, srows, slog);
+  h += gameLog(sport, slog);
+  return h;
+}
+
+const teamOf = (r) => `<a href="${SITE}/team/?id=${r.team_id}" target="_blank" rel="noopener">${esc(r.team.school_name)}</a>`;
+
+// Basketball: regular season from game lines (imports + app), tournament from the roster row.
+function basketballSeasons(srows, slog) {
+  const reg = slog.filter(e => !e.g.is_tournament && !e.g.is_preseason && !e.g.is_summer);
+  const K = ['pts', 'reb', 'ast', 'stl', 'blk', 'fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta'];
+  const seasons = [...new Set(srows.map(r => r.season_year))].sort((a, b) => b - a);
+  const regRows = [], trnRows = [];
+  for (const y of seasons) {
+    const lines = reg.filter(e => e.g.season_year === y);
+    if (lines.length) {
+      const sum = {}, n = {};
+      lines.forEach(e => K.forEach(k => { if (has(e.s[k])) { sum[k] = (sum[k] || 0) + num(e.s[k]); n[k] = (n[k] || 0) + 1; } }));
+      const per = k => n[k] ? (sum[k] / n[k]).toFixed(1) : '—';
+      const r = srows.find(x => x.season_year === y) || srows[0];
+      regRows.push(`<tr><td class="l">${seasonLabel(y)}</td><td class="l">${teamOf(r)}</td><td>${lines.length}</td><td>${per('pts')}</td><td>${per('reb')}</td><td>${per('ast')}</td><td>${per('stl')}</td><td>${per('blk')}</td>
+        <td>${n.fga ? pct(sum.fgm, sum.fga) : '—'}</td><td>${n.tpa ? pct(sum.tpm, sum.tpa) : '—'}</td><td>${n.fta ? pct(sum.ftm, sum.fta) : '—'}</td></tr>`);
+    }
+    for (const r of srows.filter(x => x.season_year === y && has(x.games))) {
+      const g = r.games || 1, f = v => has(v) ? (+v).toFixed(1) : '—', p = v => has(v) ? (+v > 1 ? (+v).toFixed(1) : (+v * 100).toFixed(1)) + '%' : '—';
+      trnRows.push(`<tr><td class="l">${seasonLabel(y)}</td><td class="l">${teamOf(r)}</td><td>${r.games}</td><td>${has(r.ppg) ? f(r.ppg) : (has(r.pts) ? (r.pts / g).toFixed(1) : '—')}</td>
+        <td>${has(r.rpg) ? f(r.rpg) : (has(r.reb) ? (r.reb / g).toFixed(1) : '—')}</td><td>${has(r.apg) ? f(r.apg) : (has(r.ast) ? (r.ast / g).toFixed(1) : '—')}</td>
+        <td>${has(r.stl) ? (r.stl / g).toFixed(1) : '—'}</td><td>${has(r.blk) ? (r.blk / g).toFixed(1) : '—'}</td><td>${p(r.fgp)}</td><td>${p(r.tpp)}</td><td>${p(r.ftp)}</td></tr>`);
+    }
+  }
+  const head = `<tr><th class="l">Season</th><th class="l">Team</th><th>G</th><th>PPG</th><th>RPG</th><th>APG</th><th>SPG</th><th>BPG</th><th>FG%</th><th>3P%</th><th>FT%</th></tr>`;
+  let h = '';
+  if (regRows.length) h += `<div class="section"><div class="section-header"><span>Regular season</span><span class="note">Each average counts only the games where that stat was kept</span></div>
+    <div class="tbl-wrap"><table><thead>${head}</thead><tbody>${regRows.join('')}</tbody></table></div></div>`;
+  if (trnRows.length) h += `<div class="section"><div class="section-header"><span>Tournament</span></div>
+    <div class="tbl-wrap"><table><thead>${head}</thead><tbody>${trnRows.join('')}</tbody></table></div></div>`;
+  if (!regRows.length && !trnRows.length) h += rosterOnly(srows);
+  return h;
+}
+
+function seasonTable(sport, srows, slog) {
+  const defs = SEASON_COLS[sport];
+  if (!defs) return rosterOnly(srows);
+  // A season with no totals on the roster row (e.g. an app-scored all-star game)
+  // is added up from its game lines.
+  const sumKeys = r => (LOG_COLS[sport] || []).flatMap(g => g.cols.flatMap(colKeys));
+  srows = srows.map(r => {
+    if (sumKeys(r).some(k => has(r[k]) && num(r[k]) !== 0)) return r;
+    const lines = slog.filter(e => e.g.season_year === r.season_year && e.team_id === r.team_id);
+    if (!lines.length) return r;
+    const t = { ...r, games: lines.length };
+    lines.forEach(e => Object.entries(e.s).forEach(([k, v]) => { t[k] = num(t[k]) + num(v); }));
+    return t;
+  });
+  const groups = defs.map(g => ({ ...g, cols: g.cols.filter(c => srows.some(r => colKeys(c).some(k => has(r[k]) && num(r[k]) !== 0))) })).filter(g => g.cols.length);
+  if (!groups.length) return rosterOnly(srows);
+  const named = groups.some(g => g.name);
+  const top = named ? `<tr><th class="l"></th><th class="l"></th><th></th>${groups.map(g => `<th class="grp" colspan="${g.cols.length}">${g.name || ''}</th>`).join('')}</tr>` : '';
+  const head = `<tr><th class="l">Season</th><th class="l">Team</th><th>G</th>${groups.map(g => g.cols.map(c => `<th>${c[0]}</th>`).join('')).join('')}</tr>`;
+  const body = srows.map(r => {
+    const gp = has(r.games) ? r.games : (slog.filter(e => e.g.season_year === r.season_year).length || '—');
+    return `<tr><td class="l">${seasonLabel(r.season_year)}</td><td class="l">${teamOf(r)}</td><td>${gp}</td>${groups.map(g => g.cols.map(c => { const v = colVal(c, r); return `<td>${has(v) ? esc(v) : '—'}</td>`; }).join('')).join('')}</tr>`;
+  }).join('');
+  return `<div class="section"><div class="section-header"><span>Season stats</span></div><div class="tbl-wrap"><table><thead>${top}${head}</thead><tbody>${body}</tbody></table></div></div>`;
+}
+
+function rosterOnly(srows) {
+  const body = srows.map(r => `<tr><td class="l">${seasonLabel(r.season_year)}</td><td class="l">${teamOf(r)}</td><td>${has(r.number) ? '#' + esc(r.number) : '—'}</td><td class="l">${esc(r.position || '—')}</td><td class="l">${esc(r.grade || '—')}</td><td class="l">${esc(r.height || '—')}</td></tr>`).join('');
+  return `<div class="section"><div class="section-header"><span>Rosters</span></div><div class="tbl-wrap"><table><thead><tr><th class="l">Season</th><th class="l">Team</th><th>#</th><th class="l">Pos</th><th class="l">Grade</th><th class="l">Height</th></tr></thead><tbody>${body}</tbody></table></div>
+    <div class="foot-note">No game stats on file yet.</div></div>`;
+}
+
+function gameLog(sport, slog) {
+  if (!slog.length) return '';
+  const groups = groupsFor(sport, slog.map(e => e.s));
+  const named = groups.some(g => g.name);
+  const seasons = [...new Set(slog.map(e => e.g.season_year))].sort((a, b) => b - a);
+  const { oppName } = STATE;
+  let h = `<div class="section"><div class="section-header"><span>Game log</span>${sport === 'basketball' && slog.some(e => e.src === 'book') ? '<span class="note"><span class="tag b">Book</span> scorebook: points and free throws only</span>' : ''}</div>`;
+  for (const y of seasons) {
+    const lines = slog.filter(e => e.g.season_year === y);
+    const top = named ? `<tr><th class="l"></th><th class="l"></th><th class="l"></th>${groups.map(g => `<th class="grp" colspan="${g.cols.length}">${g.name || ''}</th>`).join('')}</tr>` : '';
+    const head = `<tr><th class="l">Date</th><th class="l">Opponent</th><th class="l">Result</th>${groups.map(g => g.cols.map(c => `<th>${c[0]}</th>`).join('')).join('')}</tr>`;
+    const body = lines.map(e => {
+      const g = e.g, home = g.home_team_id === e.team_id, oid = home ? g.away_team_id : g.home_team_id;
+      const my = home ? g.home_score : g.away_score, their = home ? g.away_score : g.home_score;
+      const res = has(my) && has(their) ? `<a class="${my > their ? 'res-w' : my < their ? 'res-l' : ''}" href="${SITE}/game/?id=${g.id}" target="_blank" rel="noopener">${my > their ? 'W' : my < their ? 'L' : 'T'} ${my}-${their}</a>` : '—';
+      const d = new Date(g.game_date + 'T12:00:00');
+      const tags = (g.is_tournament ? '<span class="tag t">Tourney</span>' : '') + (e.src === 'book' ? '<span class="tag b">Book</span>' : '');
+      return `<tr><td class="l">${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</td>
+        <td class="l">${home ? 'vs' : '@'} <a href="${SITE}/team/?id=${oid}" target="_blank" rel="noopener">${esc(oppName[oid] || 'Opponent')}</a>${tags}</td><td class="l">${res}</td>
+        ${groups.map(gr => gr.cols.map(c => { const v = colVal(c, e.s); return `<td>${has(v) ? esc(v) : '—'}</td>`; }).join('')).join('')}</tr>`;
+    }).join('');
+    h += `<div class="season-hd">${seasonLabel(y)} <span>· ${lines.length} game${lines.length === 1 ? '' : 's'}</span></div>
+      <div class="tbl-wrap"><table><thead>${top}${head}</thead><tbody>${body}</tbody></table></div>`;
+  }
+  return h + '</div>';
+}
+
+load().catch(err => {
+  console.error(err);
+  document.getElementById('app').innerHTML = `<div class="empty-state">Something went wrong loading this player.</div>`;
+});
+</script>
+<div style="text-align:center;padding:12px 0 18px;font-size:12px;color:#999">
+  Powered by <a href="https://mainebasketballrankings.com" target="_blank" style="color:#1a7a4a;text-decoration:none;font-weight:600">Maine Basketball Rankings</a>
+</div>
+<script>
+(function(){
+  if (window.MBREmbed && MBREmbed.initResize) { MBREmbed.initResize(); return; }
+  function sendHeight(){ window.parent.postMessage({ type:"mbr-embed-resize", height: document.documentElement.scrollHeight }, "*"); }
+  window.addEventListener("load", sendHeight);
+  if (typeof ResizeObserver === "function") new ResizeObserver(sendHeight).observe(document.body);
+  document.addEventListener("click", function(){ setTimeout(sendHeight, 120); });
+})();
+</script>
+</body>
+</html>

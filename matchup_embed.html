@@ -605,6 +605,16 @@ function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 }
 
+// Player card link: roster id when we have it, else team + name.
+const PLAYER_URL = 'https://www.mainebasketballrankings.com/player/';
+function plink(p, team) {
+  const name = p.name || [p.first_name, p.last_name].filter(Boolean).join(' ');
+  if (!name) return '';
+  const n = p.number != null && p.number !== '' ? `&num=${encodeURIComponent(p.number)}` : '';
+  const href = p.id && !p._appOnly ? `${PLAYER_URL}?id=${p.id}` : (team && team.id ? `${PLAYER_URL}?team=${team.id}&name=${encodeURIComponent(name)}${n}` : '');
+  return href ? `<a class="plink" href="${href}" target="_blank" rel="noopener">${esc(name)}</a>` : esc(name);
+}
+
 async function fetchSchedule(teamId, season) {
   const { data } = await _sb.from('games')
     .select(`id, game_date, game_time, status, home_score, away_score, is_tournament, is_preseason, is_summer, event, owner_id, stats_uploaded, stats_source,
@@ -935,7 +945,7 @@ function buildPacketHTML(mx, sched, rosters) {
     const has = k => list.some(p => p[k] != null && String(p[k]).trim() !== '');
     const cols = [
       ['#', p => esc(p.number ?? '')],
-      ['Name', p => esc(p.name || [p.first_name, p.last_name].filter(Boolean).join(' ')) + (p._appOnly ? ' †' : '')],
+      ['Name', p => plink(p, team) + (p._appOnly ? ' †' : '')],
       ...(has('position') ? [['Pos', p => esc(p.position ?? '')]] : []),
       ...(has('grade') ? [['Gr', p => esc(p.grade ?? '')]] : []),
       ...(has('height') ? [['Ht', p => esc(p.height ?? '')]] : []),
@@ -961,7 +971,7 @@ function buildPacketHTML(mx, sched, rosters) {
     const pct = (r, m, a) => r && r[a] ? Math.round(r[m] / r[a] * 100) + '%' : '—';
     const cols = [
       ['#', p => esc(p.number ?? ''), 'num'],
-      ['Name', p => esc(p.name || [p.first_name, p.last_name].filter(Boolean).join(' ')) + (p._appOnly ? ' †' : '')
+      ['Name', p => plink(p, team) + (p._appOnly ? ' †' : '')
         + (p.pronunciation ? `<div class="say">${esc(p.pronunciation)}</div>` : ''), 'nm'],
       ...(has('position') ? [['Pos', p => esc(p.position ?? '')]] : []),
       ...(has('grade') ? [['Gr', p => esc(p.grade ?? '')]] : []),
@@ -1045,6 +1055,8 @@ function buildPacketHTML(mx, sched, rosters) {
     .rL { color: #b00; } .up { color: #888; }
     .ros th { text-align: left; font-family: 'Barlow Condensed', sans-serif; text-transform: uppercase; font-size: 10px; border-bottom: 2px solid #111; padding: 3px 4px; }
     .ros td { padding: 3px 4px; border-bottom: 1px solid #e5e5e5; }
+    a.plink { color: inherit; text-decoration: none; }
+    a.plink:hover { text-decoration: underline; }
     .ros td:first-child { font-weight: 700; width: 30px; }
     .ros tr:nth-child(even) td { background: #f6f6f6; }
     .ros.bk td { font-size: 10px; padding: 2px 3px; vertical-align: top; }

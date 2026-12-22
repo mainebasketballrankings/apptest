@@ -420,6 +420,16 @@ function basketballSeasons(srows, slog) {
       regRows.push(`<tr><td class="l">${seasonLabel(y)}</td><td class="l">${teamOf(r)}</td><td>${lines.length}</td><td>${per('pts')}</td><td>${per('reb')}</td><td>${per('ast')}</td><td>${per('stl')}</td><td>${per('blk')}</td>
         <td>${n.fga ? pct(sum.fgm, sum.fga) : '—'}</td><td>${n.tpa ? pct(sum.tpm, sum.tpa) : '—'}</td><td>${n.fta ? pct(sum.ftm, sum.fta) : '—'}</td></tr>`);
     }
+    // No tournament totals on the roster row (22-23, 23-24): add up the game reports.
+    const tlines = slog.filter(e => e.src && e.g.season_year === y && e.g.is_tournament);
+    if (tlines.length && !srows.some(x => x.season_year === y && has(x.games))) {
+      const sum = {}, n = {};
+      tlines.forEach(e => K.forEach(k => { if (has(e.s[k])) { sum[k] = (sum[k] || 0) + num(e.s[k]); n[k] = (n[k] || 0) + 1; } }));
+      const per = k => n[k] ? (sum[k] / n[k]).toFixed(1) : '—';
+      const r = srows.find(x => x.season_year === y) || srows[0];
+      trnRows.push(`<tr><td class="l">${seasonLabel(y)}</td><td class="l">${teamOf(r)}</td><td>${tlines.length}</td><td>${per('pts')}</td><td>${per('reb')}</td><td>${per('ast')}</td><td>${per('stl')}</td><td>${per('blk')}</td>
+        <td>${n.fga ? pct(sum.fgm, sum.fga) : '—'}</td><td>${n.tpa ? pct(sum.tpm, sum.tpa) : '—'}</td><td>${n.fta ? pct(sum.ftm, sum.fta) : '—'}</td></tr>`);
+    }
     for (const r of srows.filter(x => x.season_year === y && has(x.games))) {
       const g = r.games || 1, f = v => has(v) ? (+v).toFixed(1) : '—', p = v => has(v) ? (+v > 1 ? (+v).toFixed(1) : (+v * 100).toFixed(1)) + '%' : '—';
       trnRows.push(`<tr><td class="l">${seasonLabel(y)}</td><td class="l">${teamOf(r)}</td><td>${r.games}</td><td>${has(r.ppg) ? f(r.ppg) : (has(r.pts) ? (r.pts / g).toFixed(1) : '—')}</td>

@@ -64,6 +64,11 @@
     .bio:last-child { border-right: none; }
     .bio .lbl { font-size: 11px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; color: var(--lgray); }
     .bio .val { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 20px; }
+    .awards { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
+    .awards .lbl { font-size: 11px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; color: var(--lgray); margin-right: 4px; }
+    .award { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 14px; background: #fff8e6; color: #7a5600; border: 1px solid #f0d48a; border-radius: 4px; padding: 2px 8px; }
+    .award .yr { color: #b08a2e; font-weight: 500; }
+    .award .det { font-weight: 500; }
     .sport-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 16px; }
     .sport-tab { font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 13px; letter-spacing: .4px; text-transform: uppercase; padding: 5px 14px; border-radius: 20px; border: 1.5px solid var(--green); color: var(--green); background: #fff; cursor: pointer; }
     .sport-tab.on { background: var(--green); color: #fff; }
@@ -286,9 +291,10 @@ async function load() {
     return;
   }
 
-  const [ath, rows] = await Promise.all([
+  const [ath, rows, awards] = await Promise.all([
     sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year`),
     sb(`players?athlete_id=eq.${aid}&select=${PLAYER_COLS},teams(id,school_name,gender,logo_url,team_class,team_region)&order=season_year.desc`),
+    sb(`athlete_awards?athlete_id=eq.${aid}&select=season_year,award,detail,sport_id&order=season_year.desc,award.asc`).catch(() => []),
   ]);
   if (!rows.length) { document.getElementById('app').innerHTML = `<div class="empty-state">We couldn't find that player.</div>`; return; }
   rows.forEach(r => { r.sport = SPORT_BY_ID[r.sport_id] || 'other'; r.team = r.teams || {}; });
@@ -364,13 +370,13 @@ async function load() {
   const opps = oppIds.length ? await sb(`teams?id=in.(${oppIds.join(',')})&select=id,school_name`) : [];
   const oppName = Object.fromEntries(opps.map(t => [t.id, t.school_name]));
 
-  render(ath[0] || { name: rows[0].name }, rows, [...games.values()], oppName);
+  render(ath[0] || { name: rows[0].name }, rows, [...games.values()], oppName, awards || []);
 }
 
 // ── Render ──────────────────────────────────────────────────────────────────
 let STATE = null;
-function render(ath, rows, log, oppName) {
-  STATE = { ath, rows, log, oppName };
+function render(ath, rows, log, oppName, awards) {
+  STATE = { ath, rows, log, oppName, awards: awards || [] };
   const latest = rows[0];
   // Most recent sport first; basketball wins a tie.
   const lastSeason = s => Math.max(...rows.filter(r => r.sport === s).map(r => r.season_year));
@@ -428,6 +434,8 @@ function headHtml(sport) {
       ${others.length ? `<div class="p-prev">Also played for ${others.map(o => `${teamLink(o)} (${[...new Set(o.seasons)].sort().map(seasonLabel).join(', ')})`).join(', ')}</div>` : ''}
       ${allStars.length ? `<div class="p-prev">${[...new Set(allStars.map(r => r.team.school_name))].map(esc).join(', ')} (Lobster Bowl ${[...new Set(allStars.map(r => r.season_year))].map(seasonLabel).join(', ')})</div>` : ''}
       <div class="bio-row">${bio.map(([l, v]) => `<div class="bio"><span class="lbl">${l}</span><span class="val">${esc(v)}</span></div>`).join('')}</div>
+      ${STATE.awards.length ? `<div class="awards"><span class="lbl">Awards</span>${STATE.awards.map(a =>
+        `<span class="award">${esc(a.award)}${a.detail ? ` <span class="det">${esc(a.detail)}</span>` : ''} <span class="yr">${seasonLabel(a.season_year)}</span></span>`).join('')}</div>` : ''}
     </div>
   </div>`;
 }

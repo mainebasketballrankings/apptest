@@ -275,14 +275,38 @@ async function load() {
   const ids = rows.map(r => r.id);
   const teamIds = [...new Set(rows.map(r => r.team_id))];
   const rowFor = (teamId, season) => rows.find(r => r.team_id === teamId && r.season_year === season);
-  const names = new Set(rows.map(r => norm(r.name)));
-  const lastNames = [...new Set(rows.map(r => String(r.name).trim().split(/\s+/).pop()).filter(Boolean))];
+  const firstNum = v => String(v == null ? '' : v).split('/')[0].trim();
+  const lev = (a, b) => { const d = [...Array(b.length + 1).keys()]; for (let i = 1; i <= a.length; i++) { let p = d[0]; d[0] = i;
+    for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, p + (a[i - 1] !== b[j - 1])); p = t; } } return d[b.length]; };
+  const parts = n => String(n || '').trim().split(/\s+/);
+  // An app line is this kid when the name matches, or the jersey matches and the
+  // name is close (scorers misspell: "Bryson Sacier" for Bryson Saucier #3).
+  const isMe = (d, r) => {
+    const name = d.name || d.player_name || '';
+    if (norm(name) === norm(r.name)) return true;
+    const num = firstNum(d.num != null ? d.num : d.number);
+    if (!num || num !== firstNum(r.number)) return false;
+    const [f1, l1] = [norm(parts(name)[0]), norm(parts(name).slice(-1)[0])], [f2, l2] = [norm(parts(r.name)[0]), norm(parts(r.name).slice(-1)[0])];
+    return (f1 && f1 === f2) || (l1 && lev(l1, l2) <= 2) || (f1.length <= 2 && f1[0] === f2[0] && lev(l1, l2) <= 2);
+  };
 
-  const [imps, evts] = await Promise.all([
+  // Stat lines from box score / book imports, and every team-season's whole schedule.
+  const [imps, scheds] = await Promise.all([
     sbAll(`game_stat_imports?player_id=in.(${ids.join(',')})&select=game_id,player_id,stat_type,stats,created_at,games(${GAME_COLS})`),
-    Promise.all(lastNames.map(ln => sbAll(`game_events?event_type=eq.player_final_stats&team_id=in.(${teamIds.join(',')})` +
-      `&notes=ilike.*${encodeURIComponent(ln.replace(/[*,()]/g, ''))}*&select=game_id,team_id,notes,created_at,games(${GAME_COLS})&order=created_at.desc`))).then(a => a.flat()),
+    Promise.all(rows.map(r => sbAll(`games?season_year=eq.${r.season_year}&sport_id=eq.${r.sport_id}` +
+      `&or=(home_team_id.eq.${r.team_id},away_team_id.eq.${r.team_id})&owner_id=is.null&select=${GAME_COLS},event,app_scored&order=game_date.asc`)
+      .then(list => list.filter(g => !g.is_summer && g.status !== 'cancelled' && g.status !== 'postponed').map(g => ({ g, r })))
+      .catch(() => []))),
   ]);
+
+  // App lines: every app-scored final on those schedules, for that team.
+  const appGames = scheds.flat().filter(x => x.g.app_scored && x.g.status === 'final');
+  const evts = [];
+  for (let i = 0; i < appGames.length; i += 80) {
+    const chunk = appGames.slice(i, i + 80);
+    evts.push(...await sbAll(`game_events?event_type=eq.player_final_stats&team_id=in.(${teamIds.join(',')})` +
+      `&game_id=in.(${[...new Set(chunk.map(x => x.g.id))].join(',')})&select=game_id,team_id,notes,player_name,player_num,created_at&order=created_at.desc`));
+  }
 
   // One line per game. Imports (box score / book) win over the app's line for the same game.
   const games = new Map();
@@ -291,34 +315,28 @@ async function load() {
     const g = i.games; const r = byId.get(i.player_id);
     if (!g || !r || g.owner_id || g.status !== 'final') continue;
     const sport = SPORT_BY_ID[g.sport_id] || r.sport;
-    const key = g.id;
-    const e = games.get(key) || { g, sport, team_id: r.team_id, src: g.stats_source === 'book' ? 'book' : 'import', s: {} };
+    const e = games.get(g.id) || { g, sport, team_id: r.team_id, src: g.stats_source === 'book' ? 'book' : 'import', s: {} };
     fromImport(sport, i.stat_type, parseStats(i.stats), e.s);
-    games.set(key, e);
+    games.set(g.id, e);
   }
+  const gameById = new Map(appGames.map(x => [x.g.id + '|' + x.r.team_id, x]));
   const seenEvt = new Set();
   for (const ev of evts) {
-    const g = ev.games; if (!g || g.owner_id || g.status !== 'final' || games.has(g.id)) continue;
-    let d; try { d = JSON.parse(ev.notes || '{}'); } catch (x) { continue; }
-    if (!d.name || d.entered === false || !names.has(norm(d.name))) continue;
-    if (!rowFor(ev.team_id, g.season_year)) continue;           // their team that season
-    const k = g.id + '|' + ev.team_id;
+    const x = gameById.get(ev.game_id + '|' + ev.team_id);
+    if (!x || games.has(ev.game_id)) continue;
+    let d; try { d = JSON.parse(ev.notes || '{}'); } catch (e) { continue; }
+    if (!d.name) d.name = ev.player_name;
+    if (d.num == null && d.number == null) d.num = ev.player_num;
+    if (!d.name || d.entered === false || !isMe(d, x.r)) continue;
+    const k = ev.game_id + '|' + ev.team_id;
     if (seenEvt.has(k)) continue;                              // newest End Game wins
     seenEvt.add(k);
-    const sport = SPORT_BY_ID[g.sport_id] || 'basketball';
-    games.set(g.id, { g, sport, team_id: ev.team_id, src: 'app', s: fromApp(sport, d) });
+    games.set(ev.game_id, { g: x.g, sport: x.r.sport, team_id: ev.team_id, src: 'app', s: fromApp(x.r.sport, d) });
   }
-
-  // The whole schedule for every team-season on the card, so the log shows
-  // each game whether or not stats were kept for it.
-  const scheds = await Promise.all(rows.map(r => sbAll(`games?season_year=eq.${r.season_year}&sport_id=eq.${r.sport_id}` +
-    `&or=(home_team_id.eq.${r.team_id},away_team_id.eq.${r.team_id})&owner_id=is.null&select=${GAME_COLS},event&order=game_date.asc`)
-    .then(list => list.filter(g => !g.is_summer && g.status !== 'cancelled' && g.status !== 'postponed')
-      .map(g => ({ g, sport: r.sport, team_id: r.team_id }))).catch(() => [])));
-  for (const list of scheds) for (const x of list) {
+  for (const x of scheds.flat()) {
     const e = games.get(x.g.id);
     if (e) { e.g = { ...e.g, event: x.g.event }; continue; }
-    games.set(x.g.id, { g: x.g, sport: x.sport, team_id: x.team_id, src: null, s: {} });
+    games.set(x.g.id, { g: x.g, sport: x.r.sport, team_id: x.r.team_id, src: null, s: {} });
   }
 
   const oppIds = [...new Set([...games.values()].map(e => e.g.home_team_id === e.team_id ? e.g.away_team_id : e.g.home_team_id))];
@@ -339,17 +357,32 @@ function render(ath, rows, log, oppName) {
     .sort((x, y) => lastSeason(y) - lastSeason(x) || SPORT_ORDER.indexOf(x) - SPORT_ORDER.indexOf(y));
   const sport = (qp('sport') && sports.includes(qp('sport'))) ? qp('sport') : sports[0];
   STATE.sport = sport;
-  // Bio from that sport's rosters first (position differs by sport), then any.
-  const latestWith = k => (rows.find(r => r.sport === sport && has(r[k])) || rows.find(r => has(r[k])) || {})[k];
+  STATE.sports = sports;
+  document.title = `${ath.name || latest.name} — Maine Basketball Rankings`;
+  let html = `<div id="pHead">${headHtml(sport)}</div>`;
+  if (sports.length > 1) html += `<div class="sport-tabs">${sports.map(s => `<button class="sport-tab${s === sport ? ' on' : ''}" data-sport="${s}">${SPORT_LABEL[s]}</button>`).join('')}</div>`;
+  html += `<div id="sportBody">${sportBody(sport)}</div>`;
+  document.getElementById('app').innerHTML = html;
+  document.querySelectorAll('.sport-tab').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('.sport-tab').forEach(x => x.classList.toggle('on', x === b));
+    document.getElementById('pHead').innerHTML = headHtml(b.dataset.sport);
+    document.getElementById('sportBody').innerHTML = sportBody(b.dataset.sport);
+  }));
+}
 
-  // Schools: current one first, then anywhere else they've played (all-star teams aside).
+// Header for one sport: that sport's school, number, position and height.
+function headHtml(sport) {
+  const { ath, rows, sports } = STATE;
+  const latest = rows[0];
+  const srows = rows.filter(r => r.sport === sport);
+  const latestWith = k => (srows.find(r => has(r[k])) || rows.find(r => has(r[k])) || {})[k];
   const allstar = r => r.team.team_region === 'Lobster Bowl' || r.team.team_class === 'ALL';
   const schoolRows = rows.filter(r => !allstar(r));
-  const curSchool = (schoolRows[0] || latest).team;
+  const curSchool = (srows.find(r => !allstar(r)) || schoolRows[0] || latest).team;
   const others = [];
-  for (const r of schoolRows) if (r.team.school_name !== curSchool.school_name && !others.some(o => o.school_name === r.team.school_name)) others.push({ ...r.team, seasons: schoolRows.filter(x => x.team.school_name === r.team.school_name).map(x => x.season_year) });
+  for (const r of schoolRows) if (r.team.school_name !== curSchool.school_name && !others.some(o => o.school_name === r.team.school_name))
+    others.push({ ...r.team, seasons: schoolRows.filter(x => x.team.school_name === r.team.school_name).map(x => x.season_year) });
   const allStars = rows.filter(allstar);
-
   const grad = ath.grad_year;
   let classLine = '';
   if (grad) {
@@ -357,19 +390,14 @@ function render(ath, rows, log, oppName) {
     classLine = g > 12 ? `Class of ${grad}` : (['', '', '', '', '', '', '', '', '8th grade', 'Freshman', 'Sophomore', 'Junior', 'Senior'][g] || '') + ` · Class of ${grad}`;
   }
   const height = latestWith('height'), say = latestWith('pronunciation');
-  const pos = (rows.find(r => r.sport === sport && has(r.position)) || {}).position;   // positions are per sport
-  const jersey = (rows.find(r => r.sport === sport) || latest).number;
+  const pos = (srows.find(r => has(r.position)) || {}).position;          // positions are per sport
+  const jersey = (srows[0] || latest).number;
   const logo = curSchool.logo_url ? (window.MBREmbed ? MBREmbed.normalizeLogoUrl(curSchool.logo_url) : curSchool.logo_url) : '';
   const initials = (ath.name || latest.name).split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
-  document.title = `${ath.name || latest.name} — Maine Basketball Rankings`;
-
-  const bio = [
-    pos && ['Position', pos], height && ['Height', height], classLine && ['Class', classLine],
-    ['Seasons', new Set(rows.map(r => r.season_year)).size],
-  ].filter(Boolean);
-
+  const bio = [pos && ['Position', pos], height && ['Height', height], classLine && ['Class', classLine],
+    ['Seasons', new Set(rows.map(r => r.season_year)).size]].filter(Boolean);
   const teamLink = t => `<a href="${SITE}/team/?id=${t.id}" target="_blank" rel="noopener">${esc(t.school_name)}</a>`;
-  let html = `
+  return `
   <div class="p-header">
     ${logo ? `<img class="p-logo" src="${esc(logo)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'p-logo-fb',textContent:'${initials}'}))">` : `<div class="p-logo-fb">${initials}</div>`}
     <div class="p-info">
@@ -381,14 +409,6 @@ function render(ath, rows, log, oppName) {
       <div class="bio-row">${bio.map(([l, v]) => `<div class="bio"><span class="lbl">${l}</span><span class="val">${esc(v)}</span></div>`).join('')}</div>
     </div>
   </div>`;
-
-  if (sports.length > 1) html += `<div class="sport-tabs">${sports.map(s => `<button class="sport-tab${s === sport ? ' on' : ''}" data-sport="${s}">${SPORT_LABEL[s]}</button>`).join('')}</div>`;
-  html += `<div id="sportBody">${sportBody(sport)}</div>`;
-  document.getElementById('app').innerHTML = html;
-  document.querySelectorAll('.sport-tab').forEach(b => b.addEventListener('click', () => {
-    document.querySelectorAll('.sport-tab').forEach(x => x.classList.toggle('on', x === b));
-    document.getElementById('sportBody').innerHTML = sportBody(b.dataset.sport);
-  }));
 }
 
 function sportBody(sport) {

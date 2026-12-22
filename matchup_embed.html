@@ -836,7 +836,8 @@ function buildPacketHTML(mx, sched, rosters) {
   const clsLine = mx.homeCls === mx.awayCls ? `Class ${mx.homeCls || '?'}` : 'Cross-class';
   const rec = s => s.wins != null ? `${s.wins}-${s.losses ?? 0}` : '—';
   const coachOf = isHome => (rosters.coach && (isHome ? rosters.coach.home : rosters.coach.away)) || '';
-  const coachLine = team => { const c = coachOf(team.id === home.id); return c ? `<div class="coach">Head coach: <b>${esc(c)}</b></div>` : ''; };
+  const hofTag = isHome => { const y = rosters.coachHof && (isHome ? rosters.coachHof.home : rosters.coachHof.away); return y ? ` <span class="hof">HOF '${y}</span>` : ''; };
+  const coachLine = team => { const c = coachOf(team.id === home.id); return c ? `<div class="coach">Head coach: <b>${esc(c)}</b>${hofTag(team.id === home.id)}</div>` : ''; };
 
   // ── Page 1: matchup ──
   const row = (label, aVal, hVal, aRank = '', hRank = '') =>
@@ -872,10 +873,10 @@ function buildPacketHTML(mx, sched, rosters) {
     <div class="when">${esc(dateLong)}${game.game_time ? ' · ' + fmtTime(game.game_time) : ''} · ${esc(where)}</div>
     <div class="teams">
       <div><div class="tn">${esc(away.school_name)}</div><div class="tr">${rec(aSnap)}${aSnap.rank_overall ? ' · #' + aSnap.rank_overall + ' state' : ''}</div>
-        <div class="tc">${esc([mx.awayCls, mx.awayRegName].filter(Boolean).join(' '))}</div>${coachOf(false) ? `<div class="tc">Coach: ${esc(coachOf(false))}</div>` : ''}</div>
+        <div class="tc">${esc([mx.awayCls, mx.awayRegName].filter(Boolean).join(' '))}</div>${coachOf(false) ? `<div class="tc">Coach: ${esc(coachOf(false))}${hofTag(false)}</div>` : ''}</div>
       <div class="vs">at</div>
       <div><div class="tn">${esc(home.school_name)}</div><div class="tr">${rec(hSnap)}${hSnap.rank_overall ? ' · #' + hSnap.rank_overall + ' state' : ''}</div>
-        <div class="tc">${esc([mx.homeCls, mx.homeRegName].filter(Boolean).join(' '))}</div>${coachOf(true) ? `<div class="tc">Coach: ${esc(coachOf(true))}</div>` : ''}</div>
+        <div class="tc">${esc([mx.homeCls, mx.homeRegName].filter(Boolean).join(' '))}</div>${coachOf(true) ? `<div class="tc">Coach: ${esc(coachOf(true))}${hofTag(true)}</div>` : ''}</div>
     </div>
     ${probLine}${pickLine}
     <table class="cmp">
@@ -1045,6 +1046,7 @@ function buildPacketHTML(mx, sched, rosters) {
     .meet { padding-left: 16px; font-size: 12px; }
     .note { color: #666; font-size: 10px; margin-bottom: 8px; }
     .coach { font-size: 11px; margin: 0 0 3px; }
+    .hof { display: inline-block; padding: 0 5px; border: 1px solid #1f2a44; border-radius: 3px; background: #1f2a44; color: #fff; font-size: 9px; font-weight: 700; letter-spacing: .4px; vertical-align: 1px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
     .sch td { padding: 3px 4px; border-bottom: 1px solid #e5e5e5; vertical-align: top; }
     .sch td:first-child { width: 34px; color: #666; }
@@ -1092,10 +1094,11 @@ async function printPacket() {
   if (w) w.document.write('<p style="font-family:sans-serif;padding:24px">Building game packet…</p>');
   if (btn) { btn.disabled = true; btn.textContent = 'Building packet…'; }
   try {
-    const [sh, sa, rh, ra, ch, ca] = await Promise.all([
+    const [sh, sa, rh, ra, ch, ca, hof] = await Promise.all([
       fetchSchedule(mx.home.id, mx.game.season_year), fetchSchedule(mx.away.id, mx.game.season_year),
       fetchRoster(mx.home.id, mx.game.season_year),   fetchRoster(mx.away.id, mx.game.season_year),
       fetchCoach(mx.home.id, mx.game.season_year).catch(() => ''), fetchCoach(mx.away.id, mx.game.season_year).catch(() => ''),
+      (window.MBREmbed && MBREmbed.loadHOF ? MBREmbed.loadHOF() : Promise.resolve([])).catch(() => []),
     ]);
     let rosters;
     if (mx.sportName === 'Basketball') {
@@ -1116,6 +1119,8 @@ async function printPacket() {
       };
     }
     rosters.coach = { home: ch, away: ca };
+    const hofYr = n => { const m = n && hof && hof.length && MBREmbed.hofMatch(hof, n); return m ? String(m.season_year).slice(-2) : ''; };
+    rosters.coachHof = { home: hofYr(ch), away: hofYr(ca) };
     const html = buildPacketHTML(mx, { home: sh, away: sa }, rosters);
     if (w) {
       w.document.open(); w.document.write(html); w.document.close();

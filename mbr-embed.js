@@ -156,6 +156,8 @@
 
   global.MBREmbed = {
     tagHOF: tagHOF,
+    loadHOF: loadHOF,
+    hofMatch: hofMatch,
     config: CONFIG,
     SPORT_IDS: SPORT_IDS,
     initResize: initResize,

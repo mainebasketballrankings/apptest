@@ -34,6 +34,17 @@
     a { color: var(--green); text-decoration: none; }
     a:hover { text-decoration: underline; }
     .page-wrap { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+    .psearch { position: relative; margin-bottom: 16px; }
+    .psearch input { width: 100%; font-family: 'Barlow', sans-serif; font-size: 15px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; outline: none; }
+    .psearch input:focus { border-color: var(--green); }
+    .psearch-results { margin-top: 4px; background: #fff; border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.08); z-index: 20; display: none; max-height: 420px; overflow-y: auto; }
+    .psearch-results.open { display: block; }
+    .psr { display: flex; justify-content: space-between; gap: 12px; padding: 9px 14px; border-bottom: 1px solid #f2f2f2; color: var(--black); text-decoration: none; }
+    .psr:last-child { border-bottom: none; }
+    .psr:hover, .psr.on { background: #f6faf8; text-decoration: none; }
+    .psr .nm { font-weight: 600; }
+    .psr .sub { font-size: 13px; color: var(--gray); text-align: right; }
+    .psr-empty { padding: 12px 14px; color: var(--lgray); font-size: 14px; }
     .loading-state, .empty-state { padding: 48px 16px; text-align: center; color: var(--lgray); font-size: 15px; }
 
     /* HEADER */
@@ -90,7 +101,13 @@
   </style>
 </head>
 <body>
-<div class="page-wrap"><div id="app"><div class="loading-state">Loading player…</div></div></div>
+<div class="page-wrap">
+  <div class="psearch">
+    <input id="pSearch" type="search" placeholder="Search players by name…" autocomplete="off" />
+    <div id="pResults" class="psearch-results"></div>
+  </div>
+  <div id="app"><div class="loading-state">Loading player…</div></div>
+</div>
 
 <script>
 const SB_URL = (window.MBREmbed ? MBREmbed.config.SUPABASE_URL : 'https://vtwupenqieesoktonbzg.supabase.co');
@@ -263,7 +280,11 @@ SEASON_COLS.field_hockey = SEASON_COLS.lacrosse = SEASON_COLS.soccer;
 // ── Load ────────────────────────────────────────────────────────────────────
 async function load() {
   const aid = await resolveAthlete();
-  if (!aid) { document.getElementById('app').innerHTML = `<div class="empty-state">We couldn't find that player.</div>`; return; }
+  if (!aid) {
+    const asked = qp('id') || qp('athlete') || qp('name');
+    document.getElementById('app').innerHTML = `<div class="empty-state">${asked ? "We couldn't find that player. Try searching above." : 'Search for any player above.'}</div>`;
+    return;
+  }
 
   const [ath, rows] = await Promise.all([
     sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year`),
@@ -530,6 +551,51 @@ function gameLog(sport, slog) {
   }
   return h + '</div>';
 }
+
+// ── Search ──────────────────────────────────────────────────────────────────
+// Name search over every kid on the site; picking one opens their card in the
+// whole Ghost page (target _top) so the address bar is shareable.
+(function () {
+  const input = document.getElementById('pSearch'), box = document.getElementById('pResults');
+  let timer = null, seq = 0, sel = -1;
+  const close = () => { box.classList.remove('open'); sel = -1; };
+  async function run(q) {
+    const my = ++seq;
+    const pat = q.trim().replace(/[*,()]/g, '').split(/\s+/).filter(Boolean).join('*');
+    if (pat.length < 2) { close(); return; }
+    let ath = [];
+    try { ath = await sb(`athletes?name=ilike.*${encodeURIComponent(pat)}*&select=id,name,grad_year&order=name.asc&limit=30`); } catch (e) { return; }
+    if (my !== seq) return;
+    if (!ath.length) { box.innerHTML = '<div class="psr-empty">No players found.</div>'; box.classList.add('open'); return; }
+    let rows = [];
+    try { rows = await sb(`players?athlete_id=in.(${ath.map(a => a.id).join(',')})&select=athlete_id,season_year,number,sport_id,teams(school_name,team_region,team_class)&order=season_year.desc`); } catch (e) {}
+    if (my !== seq) return;
+    const by = {};
+    rows.forEach(r => (by[r.athlete_id] = by[r.athlete_id] || []).push(r));
+    const school = list => { const r = (list || []).find(x => x.teams && x.teams.team_region !== 'Lobster Bowl' && x.teams.team_class !== 'ALL') || (list || [])[0]; return r && r.teams ? r.teams.school_name : ''; };
+    const sports = list => [...new Set((list || []).map(r => SPORT_LABEL[SPORT_BY_ID[r.sport_id]]).filter(Boolean))].join(', ');
+    const items = ath.filter(a => by[a.id]).sort((x, y) => Math.max(...by[y.id].map(r => r.season_year)) - Math.max(...by[x.id].map(r => r.season_year)) || x.name.localeCompare(y.name));
+    box.innerHTML = items.map(a => {
+      const list = by[a.id], last = Math.max(...list.map(r => r.season_year)), first = Math.min(...list.map(r => r.season_year));
+      const span = first === last ? seasonLabel(last) : `${seasonLabel(first)} to ${seasonLabel(last)}`;
+      return `<a class="psr" href="${SITE}/player/?athlete=${a.id}" target="_top"><span class="nm">${esc(a.name)}</span>
+        <span class="sub">${esc(school(list))} · ${esc(sports(list))}<br>${a.grad_year ? `Class of ${a.grad_year} · ` : ''}${span}</span></a>`;
+    }).join('') || '<div class="psr-empty">No players found.</div>';
+    box.classList.add('open'); sel = -1;
+  }
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => run(input.value), 220); });
+  input.addEventListener('keydown', e => {
+    const links = [...box.querySelectorAll('.psr')];
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (!links.length) return; e.preventDefault();
+      sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + links.length) % links.length;
+      links.forEach((l, i) => l.classList.toggle('on', i === sel));
+    } else if (e.key === 'Enter') {
+      const l = links[sel >= 0 ? sel : 0]; if (l) window.top.location.href = l.href;
+    } else if (e.key === 'Escape') close();
+  });
+  document.addEventListener('click', e => { if (!e.target.closest('.psearch')) close(); });
+})();
 
 load().catch(err => {
   console.error(err);

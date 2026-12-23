@@ -62,7 +62,7 @@
       var q = new URLSearchParams(window.location.search);
       var raw = q.get('season_year') || q.get('season');
       var y = parse(raw);
-      if (y && y >= 2000 && y <= 2100) return y;
+      if (y && y >= 1900 && y <= 2100) return y;   // archives reach back to the 1960s
     } catch (e) { /* no-op */ }
     return fallback;
   }

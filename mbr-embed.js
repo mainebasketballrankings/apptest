@@ -154,7 +154,61 @@
     });
   }
 
+  // 1,000 / 2,000 career point tags. Finds player links (a.plink with ?id=<players.id>)
+  // under root and adds a small "1K" or "2K" pill after the name.
+  function milestonePill(k) {
+    var b = document.createElement('span');
+    b.className = 'mbr-pts-tag';
+    b.textContent = k;
+    b.title = k === '2K' ? '2,000 career points' : '1,000 career points';
+    b.style.cssText = 'display:inline-block;margin-left:5px;padding:0 4px;border-radius:3px;font-size:10px;font-weight:700;' +
+      'line-height:1.5;vertical-align:1px;letter-spacing:.3px;' +
+      (k === '2K' ? 'background:#d4a017;color:#2b1d00;' : 'background:#e8f1ea;color:#1f6b3a;border:1px solid #b9d6c1;');
+    return b;
+  }
+  function restGet(path) {
+    return fetch(CONFIG.SUPABASE_URL + '/rest/v1/' + path, { headers: { apikey: CONFIG.SUPABASE_KEY, Authorization: 'Bearer ' + CONFIG.SUPABASE_KEY } })
+      .then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; });
+  }
+  function tagMilestones(root) {
+    var links = Array.prototype.filter.call((root || document).querySelectorAll('a.plink:not([data-pts-done])'), function (a) {
+      return /[?&]id=[0-9a-f-]{36}/i.test(a.getAttribute('href') || '');
+    });
+    if (!links.length) return Promise.resolve();
+    var pids = [];
+    links.forEach(function (a) { a.setAttribute('data-pts-done', '1'); var m = a.getAttribute('href').match(/[?&]id=([0-9a-f-]{36})/i); if (pids.indexOf(m[1]) < 0) pids.push(m[1]); });
+    var chunks = []; for (var i = 0; i < pids.length; i += 80) chunks.push(pids.slice(i, i + 80));
+    return Promise.all(chunks.map(function (c) { return restGet('players?id=in.(' + c.join(',') + ')&select=id,athlete_id'); }))
+      .then(function (res) {
+        var ath = {}; [].concat.apply([], res).forEach(function (r) { if (r.athlete_id) ath[r.id] = r.athlete_id; });
+        var aids = Object.keys(ath).map(function (k) { return ath[k]; }).filter(function (v, i, a) { return a.indexOf(v) === i; });
+        if (!aids.length) return;
+        var ac = []; for (var j = 0; j < aids.length; j += 80) ac.push(aids.slice(j, j + 80));
+        return Promise.all(ac.map(function (c) { return restGet('athlete_awards?athlete_id=in.(' + c.join(',') + ')&award=in.(%221,000%20Points%22,%222,000%20Points%22)&select=athlete_id,award'); }))
+          .then(function (r2) {
+            var best = {}; [].concat.apply([], r2).forEach(function (w) { best[w.athlete_id] = (best[w.athlete_id] === '2K' || /^2/.test(w.award)) ? '2K' : '1K'; });
+            links.forEach(function (a) {
+              var pid = a.getAttribute('href').match(/[?&]id=([0-9a-f-]{36})/i)[1];
+              var k = best[ath[pid]];
+              if (k && !(a.nextSibling && a.nextSibling.className === 'mbr-pts-tag')) a.parentNode.insertBefore(milestonePill(k), a.nextSibling);
+            });
+          });
+      });
+  }
+
+  // Keep tagging as a page swaps content (box score tabs, etc.).
+  function watchMilestones(root) {
+    root = root || document.body;
+    var t = null;
+    tagMilestones(root);
+    if (!window.MutationObserver) return;
+    new MutationObserver(function () { clearTimeout(t); t = setTimeout(function () { tagMilestones(root); }, 150); })
+      .observe(root, { childList: true, subtree: true });
+  }
+
   global.MBREmbed = {
+    tagMilestones: tagMilestones,
+    watchMilestones: watchMilestones,
     tagHOF: tagHOF,
     loadHOF: loadHOF,
     hofMatch: hofMatch,

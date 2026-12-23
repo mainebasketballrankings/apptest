@@ -502,8 +502,8 @@
     .stats-src.book:hover { background: #9a6b00; color: #fff; }
     .stats-src.none  { border: 1px solid #f5c8b8; background: #fff3ee; color: #ee6730; }
     .stats-src.none:hover { background: #ee6730; color: #fff; }
-    .top-perf a.plink { color: inherit; text-decoration: none; }
-    .top-perf a.plink:hover { text-decoration: underline; }
+    .top-perf .plink { color: inherit; text-decoration: none; cursor: pointer; }
+    .top-perf .plink:hover { text-decoration: underline; }
     /* Top performer line under a final's notes (games.top_performer): picked
        from the app's stat lines or an imported box score, or a coach's own
        headline from the importer. */
@@ -2365,7 +2365,7 @@
       const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
       const tpEl = !tp ? ''
         : tp.custom ? `<span class="top-perf"><strong>${esc(tp.line)}</strong></span>`
-        : `<span class="top-perf"><strong>${tp.team_id ? `<a class="plink" href="https://www.mainebasketballrankings.com/player/?team=${tp.team_id}&name=${encodeURIComponent(tp.name)}" target="_blank" rel="noopener">${esc(tp.name)}</a>` : esc(tp.name)}</strong>${(tp.short || tp.team) ? ` (${esc(tp.short || tp.team)})` : ''}${tp.line ? `: ${esc(tp.line)}` : ''}</span>`;
+        : `<span class="top-perf"><strong>${tp.team_id ? `<span class="plink" role="link" tabindex="0" data-href="https://www.mainebasketballrankings.com/player/?team=${tp.team_id}&name=${encodeURIComponent(tp.name)}">${esc(tp.name)}</span>` : esc(tp.name)}</strong>${(tp.short || tp.team) ? ` (${esc(tp.short || tp.team)})` : ''}${tp.line ? `: ${esc(tp.line)}` : ''}</span>`;
       const notesContent = notes
         ? `<span class="notes-text">${notes}</span>${tpEl}`
         : (tpEl || '—');
@@ -2824,6 +2824,15 @@
   document.addEventListener('click', () => setTimeout(sendHeight, 100));
 })();
 
+</script>
+<script>
+  // Top-performer names sit inside the card's game link; open the player page instead.
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest && e.target.closest('.top-perf .plink[data-href]');
+    if (!el) return;
+    e.preventDefault(); e.stopPropagation();
+    window.open(el.getAttribute('data-href'), '_blank', 'noopener');
+  }, true);
 </script>
 </body>
 </html>

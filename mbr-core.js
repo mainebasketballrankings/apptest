@@ -226,7 +226,14 @@
     return true;
   }
 
-  async function refreshSession() {
+  // One refresh at a time: the refresh token is single-use, so two requests
+  // racing to use it would make the second fail and sign the scorer out.
+  let _refreshing = null;
+  function refreshSession() {
+    if (!_refreshing) _refreshing = doRefresh().finally(() => { _refreshing = null; });
+    return _refreshing;
+  }
+  async function doRefresh() {
     const s = sessionLoad();
     if (!s || !s.refresh_token) return null;
     try {
@@ -235,7 +242,8 @@
         headers: { apikey: SB_KEY, 'Content-Type': 'application/json' },
         body: JSON.stringify({ refresh_token: s.refresh_token })
       });
-      if (!r.ok) { sessionSave(null); return null; }
+      // Only a refusal means signed out. A server hiccup is worth another try later.
+      if (!r.ok) { if (r.status === 400 || r.status === 401 || r.status === 403) sessionSave(null); return null; }
       const d = await r.json();
       const ns = { access_token: d.access_token, refresh_token: d.refresh_token || s.refresh_token,
                    expires_at: d.expires_at || (Math.floor(Date.now()/1000) + (d.expires_in || 3600)) };
@@ -248,6 +256,14 @@
     let s = sessionLoad();
     if (s && isExpired(s)) s = await refreshSession();
     return s;
+  }
+  // Tokens last an hour and games don't. hdr() quietly falls back to the public
+  // key once one lapses, and the database then ignores every update to a game
+  // somebody created themselves: the live score froze mid-game and "final" never
+  // saved. So renew it before it runs out.
+  function keepSessionFresh() {
+    const s = sessionLoad();
+    if (s && s.refresh_token && s.expires_at && s.expires_at * 1000 < Date.now() + 10 * 60000 && navigator.onLine !== false) return refreshSession();
   }
 
   // Split out so it can be tested, and so a caller can render it as a link
@@ -461,12 +477,114 @@
 
   // ── Supabase update ──────────────────────────────────────────────────────
   // Promoted from the field scorer; football was hand-rolling PATCH at each site.
-  function sbPatch(table, filter, body) {
+  async function sbPatch(table, filter, body) {
+    await ensureSession();
     return fetch(`${SB_URL}/rest/v1/${table}?${filter}`, {
       method: 'PATCH',
       headers: hdr({ Prefer: 'return=minimal' }),
       body: JSON.stringify(body)
     });
+  }
+
+  // ── Finalizing a game ────────────────────────────────────────────────────
+  // The one update that has to land. A plain PATCH "succeeds" even when it
+  // changes nothing, so this asks for the row back to be sure. Until it's
+  // confirmed the final is kept on the phone and retried: on reconnect, every
+  // minute, after signing in, and next time the app opens.
+  const FINAL_KEY = 'mbr_pending_finals';
+  const finalsLoad = () => { try { return JSON.parse(localStorage.getItem(FINAL_KEY) || '{}') || {}; } catch (e) { return {}; } };
+  function finalsSave(q) {
+    const raw = JSON.stringify(q);
+    try { localStorage.setItem(FINAL_KEY, raw); } catch (e) {}
+    durableSet(FINAL_KEY, raw);
+  }
+  function clearFinal(gid) { const q = finalsLoad(); if (q[gid]) { delete q[gid]; finalsSave(q); } }
+  async function tryFinal(gid, fields) {
+    if (navigator.onLine === false) return 'offline';
+    try {
+      await ensureSession();
+      const ctl = global.AbortController ? new AbortController() : null;
+      const t = ctl && setTimeout(() => ctl.abort(), 15000);
+      let r;
+      try {
+        r = await fetch(`${SB_URL}/rest/v1/games?id=eq.${gid}&select=id,status`, {
+          method: 'PATCH', headers: hdr({ Prefer: 'return=representation' }), body: JSON.stringify(fields), signal: ctl ? ctl.signal : undefined });
+      } finally { clearTimeout(t); }
+      if (!r.ok) return r.status === 401 || r.status === 403 ? 'signin' : 'error';
+      const rows = await r.json();
+      return Array.isArray(rows) && rows.length ? 'saved' : 'signin';     // no row back: not allowed to change it
+    } catch (e) { return navigator.onLine === false ? 'offline' : 'error'; }
+  }
+  async function finalizeGame(gid, fields) {
+    const q = finalsLoad(); q[gid] = { fields, at: Date.now() }; finalsSave(q);
+    let res = 'error';
+    for (let i = 0; i < 3; i++) {
+      if (i) await new Promise(ok => setTimeout(ok, 1500 * i));
+      res = await tryFinal(gid, fields);
+      if (res !== 'error') break;
+    }
+    if (res === 'saved') clearFinal(gid);
+    return res;
+  }
+  let _finalsBusy = false;
+  async function retryFinals() {
+    if (_finalsBusy) return; _finalsBusy = true;
+    try {
+      if (!Object.keys(finalsLoad()).length) return;
+      for (const [gid, j] of Object.entries(finalsLoad())) {
+        if (Date.now() - j.at > 30 * 86400000) { clearFinal(gid); continue; }
+        if (await tryFinal(gid, j.fields) !== 'saved') continue;
+        const now = finalsLoad()[gid];
+        if (now && now.at === j.at) clearFinal(gid);
+        try { global.dispatchEvent(new CustomEvent('mbr:finalsaved', { detail: gid })); } catch (e) {}
+      }
+    } finally { _finalsBusy = false; }
+  }
+  async function hydrateFinals() {
+    try { if (!localStorage.getItem(FINAL_KEY)) { const raw = await durableGet(FINAL_KEY); if (raw) localStorage.setItem(FINAL_KEY, raw); } } catch (e) {}
+    retryFinals();
+  }
+
+  // What the scorer sees when a game ends. It sits under the share sheet, so
+  // closing that sheet lands here instead of back on a game that looks live.
+  //   const done = MBR.endScreen({ line, gameId });  done.set('saved', 'Report emailed.')
+  function endScreen(o) {
+    const old = document.getElementById('mbr-end'); if (old) old.remove();
+    const el = document.createElement('div'); el.id = 'mbr-end';
+    el.style.cssText = 'position:fixed;inset:0;z-index:9400;background:rgba(15,17,23,.82);display:flex;align-items:center;justify-content:center;padding:16px';
+    el.innerHTML = '<div style="background:#fff;color:#0f1117;border-radius:16px;padding:22px 20px;width:min(360px,94vw);max-height:94dvh;overflow:auto;text-align:center;font-family:Barlow,sans-serif">'
+      + '<div data-h style="font:900 28px \'Barlow Condensed\',sans-serif;letter-spacing:.03em"></div>'
+      + '<div data-l style="font:700 17px Barlow,sans-serif;margin:4px 0 10px"></div>'
+      + '<div data-m style="font-size:14px;line-height:1.45;color:#4b5563;margin-bottom:16px"></div><div data-b style="display:flex;flex-direction:column;gap:8px"></div></div>';
+    document.body.appendChild(el);
+    const $ = k => el.querySelector('[data-' + k + ']');
+    $('l').textContent = o.line || '';
+    const btn = (t, fn, main) => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.onclick = fn;
+      b.style.cssText = 'padding:13px;border-radius:10px;font:700 16px Barlow,sans-serif;cursor:pointer;' + (main ? 'background:#16a34a;color:#fff;border:none' : 'background:#fff;color:#1a1a2e;border:1.5px solid #c3c7dc');
+      $('b').appendChild(b);
+    };
+    let state = '';
+    const set = (st, extra) => {
+      state = st; $('b').innerHTML = '';
+      const look = () => btn('Look over the game', () => el.remove());
+      const home = main => btn('Done', () => { global.location.href = 'home.html'; }, main);
+      const say = (h, color, m) => { $('h').textContent = h; $('h').style.color = color; $('m').textContent = m; };
+      if (st === 'saving') say('ENDING GAME…', '#0f1117', extra || 'Saving the final score.');
+      else if (st === 'saved') { say('✓ GAME IS FINAL', '#15803d', extra || 'The final score is saved.'); home(true); look(); }
+      else if (st === 'test') { say('TEST GAME ENDED', '#b45309', 'Nothing was saved.'); home(true); look(); }
+      else {
+        say('NOT SAVED YET', '#b91c1c', st === 'signin'
+          ? 'The game is safe on this phone, but you\'re signed out. Sign in with the account that made this game and it saves by itself.'
+          : 'The game is safe on this phone. It saves by itself when you have a connection and the app is open.');
+        if (st === 'signin') btn('Sign in', () => { if (typeof signInSheet === 'function') signInSheet(); else global.location.href = 'home.html'; }, true);
+        else btn('Try again', async () => { set('saving'); await retryFinals(); if (state === 'saving') set(finalsLoad()[o.gameId] ? st : 'saved'); }, true);
+        look(); home();
+      }
+    };
+    global.addEventListener('mbr:finalsaved', e => { if (e.detail === o.gameId && state !== 'saved') set('saved'); });
+    set('saving');
+    return { set, close: () => el.remove(), get state() { return state; } };
   }
 
   // ── Monotonic event stamp ────────────────────────────────────────────────
@@ -644,6 +762,7 @@
   async function autoUploadGameReport() {
     const gid = cfg.gameId();
     if (!gid || cfg.isTestMode() || !cfg.makePDF) return;
+    await ensureSession();
     try {
       const blob = await cfg.makePDF();
       const path = `${gid}.pdf`;
@@ -1260,6 +1379,7 @@
     if (choice === 'watch') openExternal(liveUrl(gid));
     // Plays in a final game are protected from deletion (game_events policy),
     // so "Score it again" reopens the game first; then the scorer can clear it.
+    if (choice === 'restart') clearFinal(gid);      // scoring it again: drop an old final still waiting to send
     if (choice === 'restart' && status === 'final') {
       try { await sbPatch('games', 'id=eq.' + gid, { status: 'active' }); } catch (e) {}
     }
@@ -1386,7 +1506,15 @@
     // queueKey isn't known until now, so the durable read has to happen here
     // rather than at load. It's async; the in-memory mirror covers the gap.
     hydrateQueue();
-    hydrateSession();
+    hydrateSession().then(() => { keepSessionFresh(); hydrateFinals(); });
+    if (global.addEventListener && !global.__mbrFinalsWired) {
+      global.__mbrFinalsWired = true;
+      const again = () => { keepSessionFresh(); retryFinals(); };
+      setInterval(again, 60000);
+      global.addEventListener('online', again);
+      global.addEventListener('mbr:signedin', retryFinals);
+      if (global.document) document.addEventListener('visibilitychange', () => { if (!document.hidden) again(); });
+    }
     hydrateLocalMode();
     hydrateDevice();
     otaInit();
@@ -1415,7 +1543,7 @@
     loadSchools, schoolIds, createGame, resolveTeamId, createTeam, resolveOrCreateTeamId,
     listMyTeams, saveTeamRoster, myTeamsAll, myGames, deleteGame, deleteTeam,
     signInWithGoogle, signInWithApple, signIn, signInSheet, closeSignInSheet, authUrl, signOut, isSignedIn, currentUser, currentUserId, ensureSession,
-    autoUploadGameReport, emailGameReport,
+    autoUploadGameReport, emailGameReport, finalizeGame, retryFinals, clearFinal, endScreen,
     clamp, keepAwake, saveFile, initStatusBar, queueShare,
     otaNotifyReady, otaVersion,
     localMode, setLocalMode, applyLocalMode,

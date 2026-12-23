@@ -15,8 +15,9 @@
     document.head.appendChild(ga);
   }
 </script>
-<script src="mbr-core.js?v=17"></script>
+<script src="mbr-core.js?v=18"></script>
 <script src="mbr-pro.js?v=1"></script>
+<script src="mbr-roster.js?v=1"></script>
 <script>
 // Current season under the shared Aug-15 rule. Rosters are stored per season, so
 // player lookups try the current season first and then fall back to unfiltered —
@@ -526,6 +527,7 @@ table.bs.gk th:nth-child(n+3), table.bs.gk td:nth-child(n+3){width:76px;}
 
   <div class="su-card" id="mbr-sched-block">
     <div class="su-h">2 · Today's Games</div>
+    <div id="mr-follow"></div>
     <div id="su-games-list"><div style="color:var(--dim);font-size:13px;padding:8px 0">Pick a sport above.</div></div>
     <button class="btn btn-s" style="width:100%;margin-top:6px;" onclick="suSetMode('new')">+ New / Emergency Game</button>
   </div>
@@ -566,6 +568,7 @@ table.bs.gk th:nth-child(n+3), table.bs.gk td:nth-child(n+3){width:76px;}
       <div class="su-f"><label>Venue</label><input id="su-venue" placeholder="optional"></div>
     </div>
 
+    <div id="mr-photo" style="margin-top:10px"></div>
     <div class="su-row" style="margin-top:8px;">
       <div>
         <div class="su-h" style="margin-bottom:5px;">Home Roster <span style="text-transform:none;letter-spacing:0;font-weight:400;">★ starter · GK keeper</span></div>
@@ -658,6 +661,7 @@ table.bs.gk th:nth-child(n+3), table.bs.gk td:nth-child(n+3){width:76px;}
           <div class="sbtn t-tm" onclick="openMore()">More ⋯</div>
           <div class="sbtn" onclick="openBoxScore()">Box</div>
           <div class="sbtn" onclick="toggleLog()">Log</div>
+          <div class="sbtn" onclick="openNames()">Names ✎</div>
           <div class="sbtn" onclick="leaveToHome()" title="Leave without ending the game">&lsaquo; All Sports</div>
           <div class="sbtn t-neg" onclick="openEndModal()">End Game</div>
         </div>
@@ -922,7 +926,15 @@ const createEmergencyGame = ({home_team_id, away_team_id, date, venue}) =>
   MBR.createGame({ homeTeamId:home_team_id, awayTeamId:away_team_id, date, venue,
                    sportId: SP && SP.sport_id, seasonYear: seasonYearFor(date || new Date().toLocaleDateString('en-CA')) });
 const startClockSync = () => MBR.startClockSync(gameClockLabel, 20000);
-const MBR_BUILD='fs-2026-08-14c';
+const MBR_BUILD='fs-2026-12-23b';
+// Photo check, teams I score, add-by-number and names live in mbr-roster.js.
+// If that file didn't come along, scoring still works; those buttons just say so.
+if(!window.MBRRoster){
+  console.warn('mbr-roster.js did not load');
+  const gone=()=>alert('This needs mbr-roster.js, which didn\u2019t load. Upload it alongside this page.');
+  window.MBRRoster={init(){},resetPhoto(){},sportChanged(){},mine:()=>false,askNumber:gone,askNames:gone,
+    tempName:(t,n)=>t+' #'+n,isTemp:()=>false,rename(){},renameOnline(){},saveNew:()=>Promise.resolve(null)};
+}
 let _gameFinalized=false, _saveTimer=null, _rosterVersion={home:0,away:0};
 let SCHED_GAMES=[], suSelectedGameId=null, suPidCount=0;
 const SU={home:{players:[]},away:{players:[]}};
@@ -1115,7 +1127,8 @@ async function loadTeamRoster(teamId){
           const num=(raw!=null&&raw!==''&&!isNaN(parseInt(raw)))?String(parseInt(raw)):'';
           const name=p.name||p.player_name||p.full_name||[p.first_name,p.last_name].filter(Boolean).join(' ')||'';
           const pos=(p.position||p.pos||'').toString();
-          return {num,name,pos};
+          // Only this season's rows can be corrected in place.
+          return {num,name,pos,dbId:Number(p.season_year)===Number(curSeason())?p.id:null};
         }).filter(r=>r.name);
         if(mapped.length)return mapped;
       }
@@ -1131,7 +1144,7 @@ async function fetchRosterIntoForm(teamId,side){
   if(roster.length){
     SU[side].players=[];
     const starters = SPORT_KEY==='soccer8'?8:11;
-    roster.forEach((p,i)=>suAddPlayer(side,p.num,p.name,i<starters,/^g/i.test(p.pos||'')));
+    roster.forEach((p,i)=>suAddPlayer(side,p.num,p.name,i<starters,/^g/i.test(p.pos||''),p.dbId));
     suRenderRoster(side);
     return roster.length;
   }
@@ -1178,6 +1191,7 @@ function setSport(k){
   refreshRulesNote();
   loadTodaysGames();
   try{ loadMyTeams(); }catch(e){}
+  try{ MBRRoster.sportChanged(); }catch(e){}
 }
 function refreshRulesNote(){
   const el=document.getElementById('rules-note');
@@ -1283,9 +1297,10 @@ async function loadTodaysGames(){
 function suRenderGamesList(){
   const c=document.getElementById('su-games-list');
   if(!SCHED_GAMES.length){c.innerHTML=`<div style="color:var(--dim);font-size:13px;padding:8px 0">No ${SP.label} games scheduled today.</div>`;return;}
-  c.innerHTML=SCHED_GAMES.map(g=>`
+  const mine=g=>MBRRoster.mine(g.homeId,g.awayId);
+  c.innerHTML=SCHED_GAMES.slice().sort((a,b)=>mine(b)-mine(a)).map(g=>`
     <div class="gm${suSelectedGameId===g.id?' on':''}" onclick="suSelectGame('${g.id}')">
-      <div><div class="gm-t">${g.away.name} @ ${g.home.name}</div>
+      <div><div class="gm-t">${mine(g)?'★ ':''}${g.away.name} @ ${g.home.name}</div>
       <div class="gm-m">${g.home.gender} · ${g.venue||'—'}${g.status==='final'?' · FINAL':''}</div></div>
       <div class="gm-m">${suSelectedGameId===g.id?'✓':'›'}</div>
     </div>`).join('');
@@ -1294,6 +1309,7 @@ async function suSelectGame(id){
   suSelectedGameId=id; suRenderGamesList();
   const g=SCHED_GAMES.find(x=>x.id===id); if(!g)return;
   G_game_id=g.id; G_home_team_id=g.homeId; G_away_team_id=g.awayId; _gameFinalized=(g.status==='final');
+  MBRRoster.resetPhoto();
   document.getElementById('su-home-name').value=g.home.name;
   document.getElementById('su-away-name').value=g.away.name;
   document.getElementById('su-home-short').value=shortFor(g.home.name);
@@ -1434,9 +1450,9 @@ function parseName(full){
   if(p.length===1)return {fi:'',first:'',last:p[0]||''};
   return {fi:p[0][0]||'',first:p[0],last:p.slice(1).join(' ')};
 }
-function suAddPlayer(side,num='',name='',starter=false,gk=false){
+function suAddPlayer(side,num='',name='',starter=false,gk=false,dbId=null){
   const {fi,first,last}=parseName(name);
-  SU[side].players.push({id:`su-p-${++suPidCount}`,num,fi,first,last,starter,gk});
+  SU[side].players.push({id:`su-p-${++suPidCount}`,num,fi,first,last,starter,gk,dbId});
 }
 function suRemovePlayer(side,id){SU[side].players=SU[side].players.filter(p=>p.id!==id);suRenderRoster(side);}
 function suToggle(side,id,f){
@@ -1508,6 +1524,7 @@ async function suGenderChange(side){
   // Picked a different team after choosing a scheduled game: it's not that game any more.
   if(sched && tid!==(side==='home'?sched.homeId:sched.awayId)){ G_game_id=null; suSelectedGameId=null; suRenderGamesList(); }
   if(side==='home')G_home_team_id=tid; else G_away_team_id=tid;
+  MBRRoster.resetPhoto();
   if(tid) await fetchRosterIntoForm(tid,side);
 }
 
@@ -2476,6 +2493,7 @@ function openSubBox(){
       ${onF.map(p=>`<div class="ast-item${_subOut&&_subOut.id===p.id?' sel':''}" onclick="subPick('${side}','${p.id}','out')"><b>${p.num||'–'}</b><span>${pName(p)}</span></div>`).join('')}
     </div><div>
       <div class="su-h">Bench</div>
+      <button class="mr-add" onclick="subAdd('${side}')">+ ADD PLAYER</button>
       ${off.map(p=>{
         const out=isSentOff(p);
         return `<div class="ast-item${out?' disabled':''}"${out?'':` onclick="subPick('${side}','${p.id}','in')"`}>`
@@ -2591,6 +2609,41 @@ function gkFieldOut(outId){
           out_id:null, out_name:null, from_bench:true, after_send_off:true}});
   closeModal('sub-modal'); renderPl(side); updAll(); scheduleSave();
   flash(pName(incoming)+' in goal \u00b7 '+pName(leaving)+' off','');
+}
+
+// A kid checks in who isn't on the roster: number first, name later.
+function subAdd(side){
+  MBRRoster.askNumber(_subOut?`New player in for #${_subOut.num||'\u2013'}`:'New player for '+GAME[side].name, num=>{
+    const have=PL[side].filter(p=>p.num!=='' && Number(p.num)===Number(num));
+    const p=have.find(x=>!x.on) || (have.length?null:addNameless(side,num));
+    if(!p){ flash(`#${num} is already on the field`,'bad'); return; }
+    if(_subOut) subPick(side,p.id,'in');
+    else { openSubBox(); flash(`#${num} is on the bench — tap who comes OUT, then #${num}`,''); }
+  }, _subOut?'IN':'ADD');
+}
+function addNameless(side,num){
+  const team=GAME[side].name||'Team';
+  const p={id:`${side[0]}x${num}_${Math.random().toString(36).slice(2,6)}`, num:String(num), fi:team[0], first:team, last:'#'+num,
+    on:false, gk:false, wasGK:false, starter:false};
+  PL[side].push(p); renderPl(side); scheduleSave(); return p;
+}
+function openNames(){
+  const l=[]; ['away','home'].forEach(side=>PL[side].forEach(p=>{ if(MBRRoster.isTemp(pName(p))) l.push({side,team:GAME[side].name,num:p.num,name:pName(p),p}); }));
+  MBRRoster.askNames(l, nameOne, side=>MBRRoster.askNumber('New player for '+GAME[side].name, num=>{
+    if(PL[side].some(p=>p.num!=='' && Number(p.num)===Number(num))){ flash(`#${num} is already on the roster`,'bad'); return; }
+    addNameless(side,num); openNames();
+  }));
+}
+function nameOne(it, name){
+  if(PL[it.side].some(p=>p!==it.p && pName(p).toLowerCase()===name.toLowerCase())) return `${name} is already on the roster.`;
+  const from=it.name, q=parseName(name), p=it.p;
+  p.fi=q.fi||(q.last?q.last[0]:''); p.first=q.first; p.last=q.last;
+  const to=pName(p);
+  MBRRoster.rename(evts, from, to); MBRRoster.rename(GAME, from, to);
+  renderPl(it.side); updAll(); renderLog(); scheduleSave();
+  MBRRoster.renameOnline(from, to);
+  MBRRoster.saveNew(it.side, {name, num:it.num, position:p.wasGK?'GK':null});
+  if(_gameFinalized && G_game_id && !G_test_mode) autoUploadGameReport();
 }
 
 function subPick(side,pid,dir){
@@ -3220,7 +3273,7 @@ async function endGame(){
   // time — so firing the CSV first meant staring at a CSV sheet wondering
   // whether the report had failed. The PDF is what people actually want, so it
   // goes first and the CSV queues behind it.
-  flash('Building report\u2026','');
+  const end = MBR.endScreen({ gameId:G_game_id, line:`${GAME.away.name} ${GAME.away.score}, ${GAME.home.name} ${GAME.home.score}` });
   generatePDF()
     .catch(e=>console.warn('pdf',e))
     .finally(()=>{ try{ generateCSV(); }catch(e){ console.warn('csv',e); } });
@@ -3229,10 +3282,12 @@ async function endGame(){
   if(G_game_id && !G_test_mode && !_gameFinalized){
     _gameFinalized=true;
     try{ MBR.tandemStop(true); }catch(e){}
-    await sbPatch('games','id=eq.'+G_game_id,{
+    const saved = await MBR.finalizeGame(G_game_id,{
       status:'final', home_score:GAME.home.score, away_score:GAME.away.score,
       home_score_live:GAME.home.score, away_score_live:GAME.away.score, game_clock:'Final'
-    }).catch(e=>console.warn('final patch failed',e));
+    });
+    clearTimeout(_saveTimer); localStorage.removeItem(SAVE_KEY);
+    if(saved==='saved') end.set('saved','The final score is saved. Sending the report\u2026'); else end.set(saved);
     ['home','away'].forEach(side=>{
       boxStats(side).forEach(s=>{
         sbInsert('game_events',{
@@ -3246,11 +3301,9 @@ async function endGame(){
     });
     await autoUploadGameReport();
     await emailGameReport();
-    flash('Final saved · report emailed','made');
-    localStorage.removeItem(SAVE_KEY);
-  }else if(G_test_mode){
-    flash('Test game ended — nothing saved','');
-  }
+    if(saved==='saved') end.set('saved','The final score and stats are saved.');
+  }else if(G_test_mode) end.set('test');
+  else end.set('saved', G_game_id?'This game was already final.':'Game over.');
 }
 async function emailGameReport(){
   if(!G_game_id||G_test_mode)return;
@@ -3708,6 +3761,7 @@ function drawMiniField(doc,x,y,w,ds){
 // ══ AUTOSAVE / RESTORE ═══════════════════════════════════════
 function scheduleSave(){clearTimeout(_saveTimer);_saveTimer=setTimeout(saveState,1200);}
 function saveState(){
+  if(_gameFinalized) return;      // ended: nothing to resume
   try{
     localStorage.setItem(SAVE_KEY,JSON.stringify({
       t:Date.now(), sport:SPORT_KEY, GAME, PL, evts, dots,
@@ -3718,6 +3772,7 @@ function saveState(){
 function checkRestore(){
   let s; try{s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');}catch(e){return;}
   if(!s||!s.GAME)return;
+  if(s.fin){ localStorage.removeItem(SAVE_KEY); return; }
   const age=Math.round((Date.now()-s.t)/60000);
   const b=document.createElement('div');b.id='restoreBanner';
   b.innerHTML=`<span>Unfinished ${SPORTS[s.sport]?.label||''} game: ${s.GAME.away.short} ${s.GAME.away.score}–${s.GAME.home.score} ${s.GAME.home.short} (${age}m ago)</span>
@@ -3845,6 +3900,7 @@ function pickMyTeam(side, id){
   const gsel=document.getElementById(`su-${side}-gender`);
   if(gsel) gsel.value = /girl/i.test(t.gender||'') ? 'girls' : 'boys';
   if(side==='home') G_home_team_id=t.id; else G_away_team_id=t.id;   // reuse, never recreate
+  MBRRoster.resetPhoto();
   loadOwnedRoster(side, t.roster||[]);
   flash(`${t.school_name} loaded into ${side}`,'made');
 }
@@ -3943,6 +3999,25 @@ function startSignIn(){
 }
 
 // ══ INIT ═════════════════════════════════════════════════════
+MBRRoster.init({
+  sportId:()=>SP&&SP.sport_id, sportKey:()=>SPORT_KEY==='soccer8'?'soccer':SPORT_KEY,
+  sportName:()=>SPORT_KEY.replace('soccer8','soccer').replace('_',' '),
+  gendered:()=>SPORT_KEY!=='field_hockey', gender:s=>document.getElementById(`su-${s}-gender`).value,
+  testMode:()=>G_test_mode, gameId:()=>G_game_id,
+  teamId:s=>s==='home'?G_home_team_id:G_away_team_id,
+  teamName:s=>document.getElementById('scorer-ui').style.display==='flex'?GAME[s].name:document.getElementById(`su-${s}-name`).value.trim(),
+  photoHost:'mr-photo', followHost:'mr-follow',
+  players:s=>{ suSync(s); return SU[s].players.map(p=>({ref:p,num:p.num,name:[p.first,p.last].filter(Boolean).join(' ')})); },
+  add:(s,d)=>{ const gk=/^g/i.test(d.position||'')&&!SU[s].players.some(p=>p.gk); suAddPlayer(s,d.num,d.name,false,gk); return SU[s].players[SU[s].players.length-1]; },
+  fix:(p,d)=>{ if(d.num!=null) p.num=d.num; if(d.name) Object.assign(p,parseName(d.name)); },
+  done:s=>{ const n=SPORT_KEY==='soccer8'?8:SPORT_KEY==='lacrosse'?10:11;
+    SU[s].players=SU[s].players.filter(p=>p.first||p.last||p.num);
+    // A roster that came entirely from the photo has no starters yet.
+    if(!SU[s].players.some(p=>p.starter)) SU[s].players.slice(0,n).forEach(p=>p.starter=true);
+    SU[s].players.forEach(p=>{ if(p.gk) p.starter=true; });
+    suRenderRoster(s); },
+  onFollow:()=>suRenderGamesList()
+});
 function init(){
   renderSportGrid(); setSport('soccer');
   document.getElementById('su-date').value=new Date().toLocaleDateString('en-CA');

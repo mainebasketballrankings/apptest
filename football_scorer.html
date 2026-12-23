@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"/>
 <title>MBR Football Scorer v0.1</title>
 <link rel="manifest" href="manifest-football.json"/>
-<script src="mbr-core.js?v=17"></script>
+<script src="mbr-core.js?v=18"></script>
 <script src="mbr-pro.js?v=1"></script>
+<script src="mbr-roster.js?v=1"></script>
 <script>
 // Current season under the shared Aug-15 rule. Rosters are stored per season, so
 // player lookups try the current season first and then fall back to unfiltered —
@@ -21,7 +22,7 @@ function curSeason(){ return MBR.seasonYearFor(new Date().toLocaleDateString('en
 <meta name="apple-mobile-web-app-title" content="Maine Basketball Rankings Football Scorer"/>
 <meta name="theme-color" content="#0f1117"/>
 <script>
-const MBR_BUILD='fb-2026-07-25b'; console.log('%cfootball_scorer build '+MBR_BUILD,'font-weight:700;color:#0a0');
+const MBR_BUILD='fb-2026-12-23c'; console.log('%cfootball_scorer build '+MBR_BUILD,'font-weight:700;color:#0a0');
 if('serviceWorker' in navigator){
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('sw.js').catch(e => console.warn('SW reg failed', e));
@@ -233,6 +234,7 @@ input,select,button{font-family:inherit;}
 
   <div class="setup-card" id="mbr-sched-block">
     <div class="setup-card-title">Load from Schedule <span style="font-weight:400;color:var(--ldim);font-size:9px">— optional</span></div>
+    <div id="mr-follow"></div>
     <div id="gamePickerList"><div style="font-size:13px;color:var(--dim)">Loading today's football games…</div></div>
     <div id="gamePickerStatus" style="font-size:12px;margin-top:6px"></div>
     <button class="pill" id="adhocBtn" onclick="createUnscheduledGame()"
@@ -276,6 +278,7 @@ input,select,button{font-family:inherit;}
 
   <div class="setup-card">
     <div class="setup-card-title">Teams & Rosters</div>
+    <div id="mr-photo"></div>
     <div class="ttabs">
       <div class="ttab active" id="tabAway" onclick="switchTab('away')">Away</div>
       <div class="ttab" id="tabHome" onclick="switchTab('home')">Home</div>
@@ -362,7 +365,8 @@ input,select,button{font-family:inherit;}
     <button class="abtn"        onclick="openBoxScore()">Box Score</button>
     <button class="abtn danger" onclick="doUndo()">Undo</button>
     <button class="abtn" style="background:#1a7a4a;color:#fff;border-color:#1a7a4a" onclick="generatePDF().catch(e=>alert('PDF error: '+e.message))">Report</button>
-    <button class="abtn" style="grid-column:span 2" onclick="leaveToHome()" title="Leave without ending the game">&lsaquo; All Sports</button>
+    <button class="abtn" onclick="openNames()">Names ✎</button>
+    <button class="abtn" onclick="leaveToHome()" title="Leave without ending the game">&lsaquo; All Sports</button>
     <button class="abtn danger" style="grid-column:span 2" onclick="openEndGame()">End Game</button>
   </div>
 
@@ -385,6 +389,7 @@ input,select,button{font-family:inherit;}
   <div class="ocard">
     <div class="otitle"><span id="ovPickerTitle">Select Player</span><span class="ox" onclick="closeOv('ovPicker')">Cancel</span></div>
     <input type="text" class="sinput" id="pickerSearch" placeholder="Search name or #" style="width:100%;margin-bottom:10px" oninput="renderPicker()"/>
+    <button class="mr-add" onclick="pickerAdd()">+ ADD PLAYER</button>
     <div class="sub-list" id="pickerList"></div>
     <div style="margin-top:10px"><button class="ocancel" style="width:100%" onclick="pickerChoose(null)">Clear / None</button></div>
   </div>
@@ -614,6 +619,14 @@ MBR.init({
   makePDF   : () => generatePDF({ returnBlob:true })
 });
 
+// Photo check, teams I score, add-by-number and names live in mbr-roster.js.
+// If that file didn't come along, scoring still works; those buttons just say so.
+if(!window.MBRRoster){
+  console.warn('mbr-roster.js did not load');
+  const gone=()=>alert('This needs mbr-roster.js, which didn\u2019t load. Upload it alongside this page.');
+  window.MBRRoster={init(){},resetPhoto(){},sportChanged(){},mine:()=>false,askNumber:gone,askNames:gone,
+    tempName:(t,n)=>t+' #'+n,isTemp:()=>false,rename(){},renameOnline(){},saveNew:()=>Promise.resolve(null)};
+}
 let G_game_id = null;
 let G_home_team_id = null;
 let G_away_team_id = null;
@@ -671,7 +684,7 @@ let G = {
   pend:null,
 };
 
-function newPlayer(num, name, pos){ return { number:String(num||''), name:name||'', pos:pos||'' }; }
+function newPlayer(num, name, pos, dbId){ return { number:String(num??''), name:name||'', pos:pos||'', dbId:dbId||null }; }
 
 // blank football stat line
 function blankStat(name, number){
@@ -862,6 +875,8 @@ async function loadTodaysGames(){
     list.innerHTML = '<div style="font-size:13px;color:var(--dim);padding:8px 0">No scheduled football games found for today. Enter teams manually below.</div>';
     return;
   }
+  const mine = g => MBRRoster.mine(g.home_team_id, g.away_team_id);
+  games.sort((a,b)=>mine(b)-mine(a));            // the teams this scorer does come first
   list.innerHTML = games.map(g=>{
     const badge = g.status==='active'
       ? '<span style="font-size:10px;font-weight:700;text-transform:uppercase;color:var(--green);background:var(--green-bg);border:1px solid var(--green-border);border-radius:4px;padding:1px 5px;margin-left:6px">LIVE</span>'
@@ -869,7 +884,7 @@ async function loadTodaysGames(){
       ? '<span style="font-size:10px;font-weight:700;text-transform:uppercase;color:var(--dim);background:var(--surface2);border:1px solid var(--border);border-radius:4px;padding:1px 5px;margin-left:6px">FINAL</span>' : '';
     const esc = s => (s||'').replace(/'/g,"\\x27");
     return `<div class="game-pick-row" onclick="selectGame('${g.id}','${g.home_team_id}','${g.away_team_id}','${esc(g.home_team?.school_name)||'Home'}','${esc(g.away_team?.school_name)||'Away'}','${esc(g.location)}')">
-      <div style="font-weight:600;font-size:14px;display:flex;align-items:center">${g.away_team?.school_name||'Away'} @ ${g.home_team?.school_name||'Home'}${badge}</div>
+      <div style="font-weight:600;font-size:14px;display:flex;align-items:center">${mine(g)?'★&nbsp;':''}${g.away_team?.school_name||'Away'} @ ${g.home_team?.school_name||'Home'}${badge}</div>
       ${g.location?`<div style="font-size:11px;color:var(--dim)">${g.location}</div>`:''}
     </div>`;
   }).join('');
@@ -902,6 +917,7 @@ function autoAbbr(name){
 
 function selectGame(id, homeId, awayId, homeName, awayName, loc){
   G_game_id=id; G_home_team_id=homeId; G_away_team_id=awayId; _gameFinalized=false;
+  MBRRoster.resetPhoto();
   document.getElementById('awayNameInp').value=awayName;
   document.getElementById('homeNameInp').value=homeName;
   document.getElementById('awayAbbrInp').value=autoAbbr(awayName);
@@ -917,12 +933,12 @@ function selectGame(id, homeId, awayId, homeName, awayName, loc){
     try {
       const sportId = await resolveFootballSport();
       const q = sportId
-        ? `players?team_id=eq.${teamId}&sport_id=eq.${sportId}&season_year=eq.${curSeason()}&order=number.asc&limit=80&select=name,number,position`
-        : `players?team_id=eq.${teamId}&season_year=eq.${curSeason()}&order=number.asc&limit=80&select=name,number,position`;
+        ? `players?team_id=eq.${teamId}&sport_id=eq.${sportId}&season_year=eq.${curSeason()}&order=number.asc&limit=80&select=id,name,number,position`
+        : `players?team_id=eq.${teamId}&season_year=eq.${curSeason()}&order=number.asc&limit=80&select=id,name,number,position`;
       const players = await sbFetch(q);
       if(myV !== _rosterVersion) return;
       if(!Array.isArray(players) || !players.length) return;
-      G.teams[side].roster = players.map(p=>newPlayer(p.number?String(parseInt(p.number)):'', p.name||'', p.position||''));
+      G.teams[side].roster = players.map(p=>newPlayer(p.number?String(parseInt(p.number)):'', p.name||'', p.position||'', p.id));
       renderLU(side);
     } catch(e){ console.warn('roster fetch failed', side, e); }
   };
@@ -1066,13 +1082,10 @@ async function startGame(){
       sbInsert('game_events', {
         game_id:G_game_id, team_id: side==='home'?G_home_team_id:G_away_team_id,
         event_type:'roster_set', period:1, clock_seconds:G.clock, runs:0,
-        notes: JSON.stringify(G.teams[side].roster)
+        notes: JSON.stringify(G.teams[side].roster.map(p=>({number:p.number,name:p.name,pos:p.pos})))
       });
     });
-    fetch(`${SB_URL}/rest/v1/games?id=eq.${G_game_id}`, {
-      method:'PATCH', headers:{ apikey:SB_KEY, Authorization:`Bearer ${SB_KEY}`, 'Content-Type':'application/json', Prefer:'return=minimal' },
-      body: JSON.stringify({ status:'active', home_score_live:0, away_score_live:0 })
-    }).catch(e=>console.warn('status patch failed', e));
+    sbPatch('games','id=eq.'+G_game_id, { status:'active', home_score_live:0, away_score_live:0 }).catch(e=>console.warn('status patch failed', e));
   }
   render();
 }
@@ -1124,11 +1137,8 @@ async function pushEvt(key, extras={}){
     }, detail))
   };
   await sbInsert('game_events', row);
-  if(extras.points){
-    fetch(`${SB_URL}/rest/v1/games?id=eq.${G_game_id}`, {
-      method:'PATCH', headers:{ apikey:SB_KEY, Authorization:`Bearer ${SB_KEY}`, 'Content-Type':'application/json', Prefer:'return=minimal' },
-      body: JSON.stringify({ home_score_live:G.score.home, away_score_live:G.score.away })
-    }).catch(()=>{});
+  if(extras.points && !G_test_mode){
+    sbPatch('games','id=eq.'+G_game_id, { home_score_live:G.score.home, away_score_live:G.score.away }).catch(()=>{});
   }
 }
 
@@ -1335,15 +1345,11 @@ function toggleClock(){
 // broadcast or their clock runs on past the whistle.
 let _lastClkState=null;
 function pushClockState(){
-  if(!G_game_id || G_test_mode) return;
+  if(!G_game_id || G_test_mode || _gameFinalized) return;
   const st=`${G.clockRunning?1:0}|${Math.round(G.clock)}|${G.quarter}`;
   if(st===_lastClkState) return;
   _lastClkState=st;
-  fetch(`${SB_URL}/rest/v1/games?id=eq.${G_game_id}`, {
-    method:'PATCH', headers:{ apikey:SB_KEY, Authorization:`Bearer ${SB_KEY}`,
-      'Content-Type':'application/json', Prefer:'return=minimal' },
-    body: JSON.stringify({ game_clock: `${qtrLabel()} ${fmtClock(G.clock)}` })
-  }).catch(()=>{});
+  sbPatch('games','id=eq.'+G_game_id, { game_clock: `${qtrLabel()} ${fmtClock(G.clock)}` }).catch(()=>{});
   try{ pushEvt('clock', {label: G.clockRunning?'Clock started':'Clock stopped'}); }catch(e){}
 }
 
@@ -1351,12 +1357,8 @@ function pushClockState(){
 // patch attempted offline just fails and nothing retries. Re-send on reconnect.
 (function wireScoreResync(){
   const resync=()=>{
-    if(!G_game_id || G_test_mode) return;
-    fetch(`${SB_URL}/rest/v1/games?id=eq.${G_game_id}`, {
-      method:'PATCH', headers:{ apikey:SB_KEY, Authorization:`Bearer ${SB_KEY}`,
-        'Content-Type':'application/json', Prefer:'return=minimal' },
-      body: JSON.stringify({ home_score_live:G.score.home, away_score_live:G.score.away })
-    }).catch(()=>{});
+    if(!G_game_id || G_test_mode || _gameFinalized) return;
+    sbPatch('games','id=eq.'+G_game_id, { home_score_live:G.score.home, away_score_live:G.score.away }).catch(()=>{});
   };
   try{ window.addEventListener('online', resync); }catch(e){}
   document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) resync(); });
@@ -1651,7 +1653,7 @@ function renderPicker(){
   const hdr = t=>`<div class="sec-lbl" style="margin:4px 0 2px">${t}</div>`;
   let html='';
   if(!items.length){
-    html='<div style="font-size:13px;color:var(--dim);padding:8px">No players match. Add players in setup.</div>';
+    html='<div style="font-size:13px;color:var(--dim);padding:8px">No players match. Use + Add Player.</div>';
   } else if(want && !q){
     const norm=s=>(s||'').toUpperCase().trim();
     const likely=items.filter(it=>want.includes(norm(it.p.pos)));
@@ -1670,6 +1672,38 @@ function renderPicker(){
     html = items.map(row).join('');
   }
   document.getElementById('pickerList').innerHTML = html;
+}
+// Someone makes the play who isn't on the roster: number first, name later.
+function pickerAdd(){
+  const {side,cb}=_pickerCtx;
+  MBRRoster.askNumber('New player for '+G.teams[side].name, num=>{
+    const have=G.teams[side].roster.filter(p=>p.name && p.number!=='' && Number(p.number)===Number(num));
+    if(have.length>1){ document.getElementById('pickerSearch').value=num; renderPicker(); return; }   // two kids share it: pick one
+    let p=have[0];
+    if(!p){ p=newPlayer(num, MBRRoster.tempName(G.teams[side].name,num), ''); G.teams[side].roster.push(p); scheduleSave(); }
+    closeOv('ovPicker'); cb(p);
+  });
+}
+function namelessPlayers(){
+  const l=[]; ['away','home'].forEach(side=>G.teams[side].roster.forEach(p=>{ if(MBRRoster.isTemp(p.name)) l.push({side,team:G.teams[side].name,num:p.number,name:p.name,p}); }));
+  return l;
+}
+function openNames(){
+  MBRRoster.askNames(namelessPlayers(), nameOne, side=>MBRRoster.askNumber('New player for '+G.teams[side].name, num=>{
+    if(G.teams[side].roster.some(p=>p.name && p.number!=='' && Number(p.number)===Number(num))){ msg('Already there',`#${num} is on the ${G.teams[side].name} roster.`); return; }
+    G.teams[side].roster.push(newPlayer(num, MBRRoster.tempName(G.teams[side].name,num), '')); scheduleSave(); openNames();
+  }));
+}
+// Stats, drives, the play-by-play and the undo history are all keyed by name.
+function nameOne(it, name){
+  if(G.teams[it.side].roster.some(p=>p!==it.p && (p.name||'').trim().toLowerCase()===name.toLowerCase()))
+    return `${name} is already on the roster.`;
+  const from=it.name; it.p.name=name;
+  MBRRoster.rename(G, from, name); MBRRoster.rename(undoStack, from, name);
+  _lastPbpLength=-1; render(); scheduleSave();
+  MBRRoster.renameOnline(from, name);
+  MBRRoster.saveNew(it.side, {name, num:it.num, position:it.p.pos}).then(id=>{ if(id) it.p.dbId=id; });
+  if(_gameFinalized && G_game_id && !G_test_mode) autoUploadGameReport();
 }
 function pickerChoose(i){ const cb=_pickerCtx.cb, side=_pickerCtx.side; closeOv('ovPicker'); cb(i==null?null:G.teams[side].roster[i]); }
 
@@ -2872,10 +2906,7 @@ function doUndo(){
     }).catch(e=>console.warn('undo delete failed',e));
     const q=queueLoad().filter(item=>!(item.row&&entry.evtIds.includes(item.row.id))); queueSave(q); setQueueStatus();
     // re-sync live score after undo
-    fetch(`${SB_URL}/rest/v1/games?id=eq.${G_game_id}`, {
-      method:'PATCH', headers:{apikey:SB_KEY,Authorization:`Bearer ${SB_KEY}`,'Content-Type':'application/json',Prefer:'return=minimal'},
-      body:JSON.stringify({home_score_live:entry.state.score.home, away_score_live:entry.state.score.away})
-    }).catch(()=>{});
+    sbPatch('games','id=eq.'+G_game_id, {home_score_live:entry.state.score.home, away_score_live:entry.state.score.away}).catch(()=>{});
   }
   restoreState(entry.state);
   render();
@@ -3205,6 +3236,7 @@ function buildBoxScore(side){
 // AUTOSAVE / RESTORE
 // ═══════════════════════════════════════════════
 function saveState(){
+  if(_gameFinalized) return;      // ended: nothing to resume
   try{
     const data={ G:Object.assign({},G,{pend:null}), gid:G_game_id, hid:G_home_team_id, aid:G_away_team_id, test:G_test_mode, fin:_gameFinalized, ts:Date.now() };
     localStorage.setItem('mbr_fb_game', JSON.stringify(data));
@@ -3213,6 +3245,7 @@ function saveState(){
 function checkRestore(){
   let data; try{ data=JSON.parse(localStorage.getItem('mbr_fb_game')||'null'); }catch(e){ data=null; }
   if(!data||!data.G||!data.G.teams) return;
+  if(data.fin){ localStorage.removeItem('mbr_fb_game'); return; }
   const a=data.G.teams.away?.abbr||'AWY', hh=data.G.teams.home?.abbr||'HOM';
   const mq=(data.G.maxQ||4);
   const q=data.G.quarter? (data.G.quarter<=mq?('Q'+data.G.quarter):('OT'+(data.G.quarter-mq))):'';
@@ -3258,12 +3291,12 @@ async function loadRosterByName(name, side){
     // try each candidate id until one has football players
     for(const teamId of ids){
       const q = sportId
-        ? `players?team_id=eq.${teamId}&sport_id=eq.${sportId}&season_year=eq.${curSeason()}&order=number.asc&limit=80&select=name,number,position`
-        : `players?team_id=eq.${teamId}&season_year=eq.${curSeason()}&order=number.asc&limit=80&select=name,number,position`;
+        ? `players?team_id=eq.${teamId}&sport_id=eq.${sportId}&season_year=eq.${curSeason()}&order=number.asc&limit=80&select=id,name,number,position`
+        : `players?team_id=eq.${teamId}&season_year=eq.${curSeason()}&order=number.asc&limit=80&select=id,name,number,position`;
       const players=await sbFetch(q);
       if(myV!==_rosterVersion) return;
       if(Array.isArray(players)&&players.length){
-        G.teams[side].roster=players.map(p=>newPlayer(p.number?String(parseInt(p.number)):'', p.name||'', p.position||''));
+        G.teams[side].roster=players.map(p=>newPlayer(p.number?String(parseInt(p.number)):'', p.name||'', p.position||'', p.id));
         G_side_team_id[side]=teamId;   // remember so live push writes the right team
         renderLU(side);
         const st=document.getElementById(side+'RosterStatus');
@@ -3288,6 +3321,7 @@ function pickSchool(name, side){
   document.getElementById(side+'NameInp').value=name;
   document.getElementById(side+'AbbrInp').value=autoAbbr(name);
   document.getElementById(side+'AC').style.display='none';
+  MBRRoster.resetPhoto();
   loadRosterByName(name, side);   // emergency-game roster load
 }
 function closeAC(side){ setTimeout(()=>{ const b=document.getElementById(side+'AC'); if(b) b.style.display='none'; }, 150); }
@@ -3601,16 +3635,16 @@ async function confirmEndGame(){
   _gameFinalized=true;
   closeOv('ovEnd');
   endDrive('final');
+  const end = MBR.endScreen({ gameId:G_game_id, line:`${G.teams.away.name} ${G.score.away}, ${G.teams.home.name} ${G.score.home}` });
   addPBP(`<strong>FINAL — ${abbr('away')} ${G.score.away}, ${abbr('home')} ${G.score.home}</strong>`, true);
   render();
   if(G_game_id && !G_test_mode){
     pushEvt('game_over',{points:0,detail:{final:{away:G.score.away,home:G.score.home}}});
-    // final score + status
     try{ MBR.tandemStop(true); }catch(e){}
-    await fetch(`${SB_URL}/rest/v1/games?id=eq.${G_game_id}`, {
-      method:'PATCH', headers:{ apikey:SB_KEY, Authorization:`Bearer ${SB_KEY}`, 'Content-Type':'application/json', Prefer:'return=minimal' },
-      body:JSON.stringify({ status:'final', home_score:G.score.home, away_score:G.score.away, home_score_live:G.score.home, away_score_live:G.score.away })
-    }).catch(e=>console.warn('final patch failed', e));
+    const saved = await MBR.finalizeGame(G_game_id, { status:'final', home_score:G.score.home, away_score:G.score.away,
+      home_score_live:G.score.home, away_score_live:G.score.away, game_clock:'Final' });
+    clearTimeout(_saveStateTimer); localStorage.removeItem('mbr_fb_game');
+    if(saved==='saved') end.set('saved','The final score is saved. Sending the report\u2026'); else end.set(saved);
     // push per-player final stats as schema-free JSON events
     ['away','home'].forEach(side=>{
       Object.values(G.stats[side]).forEach(p=>{
@@ -3626,10 +3660,8 @@ async function confirmEndGame(){
     });
     await autoUploadGameReport();
     await emailGameReport();
-  }
-  msg('Game finalized', G_test_mode
-    ? 'Test game ended. Nothing was saved.'
-    : 'Final score saved, player stats pushed, and the game report was generated, uploaded, and emailed.');
+    if(saved==='saved') end.set('saved','The final score and stats are saved.');
+  } else end.set(G_test_mode?'test':'saved', G_test_mode?'':'Game over.');
 }
 
 // ═══════════════════════════════════════════════
@@ -3706,6 +3738,7 @@ function pickMyTeam(side, id){
   document.getElementById(`${side}AbbrInp`).value=autoAbbr(t.school_name);
   if(side==='home') G_home_team_id=t.id; else G_away_team_id=t.id;   // reuse, never recreate
   G_side_team_id[side]=t.id;
+  MBRRoster.resetPhoto();
   loadOwnedRoster(side, t.roster||[]);
   switchTab(side);
   const st=document.getElementById('adhocStatus');
@@ -3824,6 +3857,20 @@ function init(){
   renderAuthLine();
   checkAuthResume();
 }
+MBRRoster.init({
+  sportId:()=>FOOTBALL_SPORT_ID, sportKey:()=>'football', sportName:()=>'football', gendered:()=>false, gender:()=>'boys',
+  testMode:()=>G_test_mode, gameId:()=>G_game_id,
+  teamId:s=>(s==='home'?G_home_team_id:G_away_team_id)||G_side_team_id[s],
+  teamName:s=>G_game_started()?G.teams[s].name:document.getElementById(s+'NameInp').value.trim(),
+  photoHost:'mr-photo', followHost:'mr-follow',
+  players:s=>G.teams[s].roster.map(p=>({ref:p,num:p.number,name:p.name})),
+  add:(s,d)=>{ const pos=(d.position||'').toUpperCase(), p=newPlayer(d.num,d.name,POSITIONS.includes(pos)?pos:''); G.teams[s].roster.push(p); return p; },
+  fix:(p,d)=>{ if(d.num!=null) p.number=d.num; if(d.name) p.name=d.name; },
+  done:s=>{ const t=G.teams[s], qb=G.startQB[s]!=null?t.roster[G.startQB[s]]:null;
+    t.roster=t.roster.filter(p=>p.name||p.number); G.startQB[s]=qb&&t.roster.includes(qb)?t.roster.indexOf(qb):null; renderLU(s); },
+  onFollow:()=>{ if(!G_game_id) loadTodaysGames(); }
+});
+function G_game_started(){ return document.getElementById('gameScreen').style.display==='flex'; }
 if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', init);
 else init();
 

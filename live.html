@@ -1104,6 +1104,26 @@ function toast(html){
   clearTimeout(toastTmr); toastTmr=setTimeout(()=>el.className='',3500);
 }
 
+// Player for an event. A kid the scorer added mid-game isn't in the roster
+// snapshot from tip-off, so he joins the list on his first play — as
+// "Windham #3" until the scorer has a name, which his next play brings along.
+function livePlayer(s,e){
+  // Plays with no player (team rebound, timeout) have no name either. A real
+  // player with no number here wears #0.
+  if((e.pnum==null||e.pnum==='') && !e.plast) return undefined;
+  let p=PL[s].find(x=>String(x.num)===String(e.pnum));
+  if(!e.plast) return p;
+  const full=x=>`${x.first||''} ${x.last||''}`.trim().toLowerCase();
+  const nm=full({first:e.pfirst,last:e.plast}), generic=/#\d+$/.test(e.plast);
+  if(!p && !generic){ p=PL[s].find(x=>full(x)===nm); if(p) p.num=e.pnum; }   // same kid, new jersey
+  if(!p){
+    p={ id:s+'_add'+e.pnum, first:e.pfirst||'', fi:e.pfi||'', last:e.plast, num:e.pnum, on:false, added:generic,
+        pts:0,reb:0,ast:0,fouls:0,fgm:0,fga:0,tpm:0,tpa:0 };
+    PL[s].push(p);
+  } else if(p.added && !generic){ p.first=e.pfirst||''; p.fi=e.pfi||''; p.last=e.plast; p.added=false; }
+  return p;
+}
+
 // ── MAIN EVENT INTAKE ─────────────────────────────────
 function onEvent(e){
   const s=e.side, opp=s==='home'?'away':'home';
@@ -1135,7 +1155,7 @@ function onEvent(e){
   if(e.key==='clock') return;
 
   // Scorer sends no player id, so match on jersey number.
-  const p = e.pid ? findP(e.pid,s) : PL[s].find(x=>String(x.num)===String(e.pnum));
+  const p = e.pid ? findP(e.pid,s) : livePlayer(s,e);
   const ts=GAME.ts[s];
   const qi=e.period-1; // period index: 0-3 quarters, 4+ overtimes
   growQ(qi);

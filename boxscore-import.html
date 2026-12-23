@@ -1586,7 +1586,7 @@ async function pushToSupabase(forceReplace = false) {
         const newIpOuts = (b.ip_outs||0) + (p.ip_outs||0);
         const newEr     = (b.p_er||0)    + (p.p_er||0);
         const ip        = newIpOuts / 3;
-        const era       = ip > 0 ? parseFloat(((newEr*9)/ip).toFixed(2)) : null;
+        const era       = ip > 0 ? parseFloat(((newEr*7)/ip).toFixed(2)) : null;
 
         await sb.from('players').update({
           ip_outs: newIpOuts,
@@ -1697,7 +1697,7 @@ async function reversePreviousImport(gameId) {
         p_er:    newEr,
         p_bb:    Math.max(0, (b.p_bb||0) - (delta.p_bb||0)),
         k:       Math.max(0, (b.k||0)    - (delta.k||0)),
-        era:     ip > 0 ? parseFloat(((newEr*9)/ip).toFixed(2)) : null,
+        era:     ip > 0 ? parseFloat(((newEr*7)/ip).toFixed(2)) : null,
         w:       Math.max(0, (b.w||0) - (delta.w||0)),
         l:       Math.max(0, (b.l||0) - (delta.l||0)),
       }).eq('id', imp.player_id);

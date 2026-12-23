@@ -16,7 +16,7 @@
     document.head.appendChild(ga);
   }
 </script>
-<script src="mbr-core.js?v=17"></script>
+<script src="mbr-core.js?v=18"></script>
 <script src="mbr-pro.js?v=1"></script>
 <script>
 // Current season under the shared Aug-15 rule. Rosters are stored per season, so
@@ -329,7 +329,9 @@ body{
 .sbtn.ms{border-color:rgba(220,38,38,.4);color:#dc2626;}
 .sbtn.fo{border-color:rgba(217,119,6,.5);color:var(--gold);}
 .sbtn.ts{border-color:var(--border);color:var(--dim);}
-.sbtn.np{opacity:.25;pointer-events:none;}
+.sbtn.np{opacity:.38;pointer-events:none;}
+.sbtn[data-key]{border-color:transparent;}
+.sbtn[data-key]:active{filter:brightness(.8);}
 #more-btn{background:var(--surface);border:1.5px solid var(--border);border-radius:8px;color:var(--dim);font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:13px;padding:10px 8px;cursor:pointer;min-width:52px;}
 #team-btn{display:none;}
 
@@ -380,24 +382,71 @@ body{
 .sub-sm{font-size:10px;color:var(--dim);}
 .sub-cancel{margin-top:10px;width:100%;padding:9px;background:none;border:1px solid var(--border);border-radius:8px;color:var(--dim);font-family:'Barlow Condensed',sans-serif;font-size:14px;cursor:pointer;}
 
-/* ── SAME-COLOR GAMES: home wears white ──
-   When both schools' colors are too close to tell apart (red vs red), the home
-   cards are drawn as white jerseys trimmed in their color and the away cards as
-   solid jerseys, the way the teams actually look on the floor. */
-body.home-white .hp .pcard{background:#fff;border-color:var(--hl);}
-body.home-white .ap .pcard{background:var(--al);border-color:var(--al);}
-body.home-white .ap .pcard .pnum,
-body.home-white .ap .pcard .pname,
-body.home-white .ap .pcard .psv{color:#fff;}
-body.home-white .ap .pcard .psl{color:rgba(255,255,255,.75);}
-body.home-white .ap .pcard .fd{background:rgba(255,255,255,.35);}
-body.home-white .ap .pcard .fd.on{background:var(--gold);}
-body.home-white .hp .pcard.sel{background:#fff!important;}
-body.home-white .ap .pcard.sel{background:var(--al)!important;}
-body.home-white .pcard.sel{box-shadow:0 0 0 3px var(--gold),0 0 14px rgba(243,156,18,.45);}
+/* ── JERSEY CARDS ──
+   Default cards are a light tint of the school color. When someone picks a
+   uniform color, or both schools' colors are too close to tell apart, the cards
+   are drawn like the jerseys on the floor: solid color, or white with trim. */
+.ppanel.hp{--tc:var(--hl);--tj:var(--hj,var(--hl));--tt:var(--ht,#fff);}
+.ppanel.ap{--tc:var(--al);--tj:var(--aj,var(--al));--tt:var(--at,#fff);}
+.ppanel.j-white .pcard{background:#fff;border-color:var(--tc);}
+.ppanel.j-solid .pcard{background:var(--tj);border-color:var(--tj);}
+.ppanel.j-solid .pcard .pnum,.ppanel.j-solid .pcard .pname,.ppanel.j-solid .pcard .psv{color:var(--tt);}
+.ppanel.j-solid .pcard .psl{color:var(--tt);opacity:.75;}
+.ppanel.j-solid .pcard .fd{background:color-mix(in srgb,var(--tt) 35%,transparent);}
+.ppanel.j-solid .pcard .fd.on{background:var(--gold);box-shadow:0 0 0 1px var(--tt);}
+.ppanel.j-white .pcard.sel{background:#fff!important;}
+.ppanel.j-solid .pcard.sel{background:var(--tj)!important;}
+.ppanel.j-white .pcard.sel,.ppanel.j-solid .pcard.sel{box-shadow:0 0 0 3px var(--gold),0 0 14px rgba(243,156,18,.45);}
+
+/* ── UNIFORM COLOR PICKER ── */
+.uc-row{display:flex;flex-wrap:wrap;gap:7px;align-items:center;}
+.uc-sw{width:32px;height:32px;border-radius:50%;border:1.5px solid #c9ccd8;cursor:pointer;padding:0;flex-shrink:0;}
+.uc-sw.on{box-shadow:0 0 0 2px #fff,0 0 0 4.5px #d97706;}
+.uc-auto{height:32px;padding:0 11px;border-radius:16px;border:1.5px solid #c9ccd8;background:#fff;color:#1a1a2e;font:600 12px 'DM Sans',sans-serif;cursor:pointer;}
+.uc-auto.on{border-color:#d97706;box-shadow:0 0 0 1.5px #d97706;}
+.uc-sep{width:1px;height:24px;background:#d5d8e2;}
+
+/* ── ROSTER PHOTO CHECK ── */
+.rc-btn{width:100%;padding:12px;border-radius:9px;border:1.5px solid #1a1a2e;background:#fff;color:#1a1a2e;font:700 14px 'DM Sans',sans-serif;cursor:pointer;}
+.rc-btn.go{background:#16a34a;border-color:#16a34a;color:#fff;}
+.rc-btn:disabled{opacity:.5;}
+.rc-team{font:700 14px 'DM Sans',sans-serif;color:#1a1a2e;margin:10px 0 4px;}
+.rc-row{display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid #eceef4;}
+.rc-txt{flex:1;min-width:0;font-size:14px;line-height:1.35;color:#1a1a2e;}
+.rc-txt small{display:block;color:#7b8092;font-size:12px;}
+.rc-row button{padding:9px 11px;border-radius:8px;border:1.5px solid #d0d3e8;background:#fff;color:#4b5563;font:700 13px 'DM Sans',sans-serif;cursor:pointer;flex-shrink:0;}
+.rc-row button.y.on{background:#16a34a;border-color:#16a34a;color:#fff;}
+.rc-row button.n.on{background:#6b7280;border-color:#6b7280;color:#fff;}
+
+/* ── MY TEAMS TO SCORE ── */
+.fw-row{display:flex;flex-wrap:wrap;gap:7px;align-items:center;}
+.fw-chip{display:inline-flex;align-items:center;gap:7px;background:#fff7e6;border:1.5px solid #f0c36d;border-radius:18px;padding:6px 6px 6px 12px;font:600 13px 'DM Sans',sans-serif;color:#1a1a2e;}
+.fw-chip button{border:none;background:rgba(0,0,0,.08);border-radius:50%;width:24px;height:24px;cursor:pointer;color:#555;}
+.su-game-row.mine{border-color:#d97706;background:#fff9ec;}
+
+/* ── ADD PLAYER KEYPAD / IN-GAME ROSTER ── */
+.kp-num{font-family:'Barlow Condensed',sans-serif;font-weight:900;font-size:54px;line-height:1;text-align:center;min-height:56px;color:var(--text);}
+.kp-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:8px;}
+.kp-grid button{padding:14px 0;border-radius:10px;border:1.5px solid var(--border);background:var(--surface2);color:var(--text);font:700 25px 'Barlow Condensed',sans-serif;cursor:pointer;}
+.kp-grid button:active{background:var(--border);}
+.sub-add{width:100%;padding:12px;margin-bottom:8px;border-radius:9px;border:none;background:var(--green);color:#fff;font:700 16px 'Barlow Condensed',sans-serif;letter-spacing:.05em;cursor:pointer;}
+.sub-add:disabled{opacity:.4;}
+#rs-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:120;align-items:flex-start;justify-content:center;padding:calc(12px + env(safe-area-inset-top)) 12px 12px;}
+#rs-modal.show{display:flex;}
+.rs-box{background:var(--surface);border-radius:14px;padding:14px;width:min(480px,96vw);max-height:92dvh;display:flex;flex-direction:column;gap:10px;}
+.rs-tabs{display:flex;gap:6px;}
+.rs-tabs button{flex:1;padding:10px 4px;border-radius:8px;border:1.5px solid var(--border);background:#fff;color:var(--dim);font:700 15px 'Barlow Condensed',sans-serif;cursor:pointer;}
+.rs-tabs button.on{background:#1a1a2e;border-color:#1a1a2e;color:#fff;}
+.rs-list{overflow-y:auto;touch-action:pan-y;flex:1;min-height:60px;}
+.rs-row{display:flex;gap:7px;align-items:center;padding:4px 0;}
+.rs-row input{padding:9px 8px;border:1.5px solid var(--border);border-radius:8px;font:600 16px 'Barlow',sans-serif;color:var(--text);background:#fff;min-width:0;-webkit-user-select:text;user-select:text;}
+.rs-row input.n{width:54px;text-align:center;font-weight:700;}
+.rs-row input.t{flex:1;}
+.rs-row.temp input{border-color:var(--gold);background:#fff8e8;}
+.sub-box,.ed-box,.log-box{touch-action:pan-y;}
 
 /* ── NEXT GAME (doubleheaders) ── */
-#next-game{display:none;position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:160;
+#next-game{display:none;position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:9500;
   background:#0f172a;color:#fff;border-radius:12px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.45);
   width:min(440px,94vw);font-family:'Barlow',sans-serif;}
 #next-game.show{display:block;}
@@ -712,6 +761,20 @@ body.home-white .pcard.sel{box-shadow:0 0 0 3px var(--gold),0 0 14px rgba(243,15
   .psv{font-size:17px;}
   .psl{font-size:7px;}
 }
+/* Court buttons on phones: wrap instead of running off the edge, and keep the
+   shot-chart toggle out from under them. */
+@media(max-width:900px){
+  #court-btns{left:6px;flex-wrap:wrap;justify-content:flex-end;}
+  .cbtn{white-space:nowrap;padding:5px 7px;}
+  #chart-side-toggle{top:auto;bottom:30px;left:6px;padding:4px 9px;}
+}
+@media(max-width:520px){ #chart-side-toggle{top:96px;bottom:auto;} }
+@media(max-height:520px){
+  .sub-box{width:min(430px,94vw);max-height:94dvh;padding:11px 14px;}
+  .kp-num{font-size:34px;min-height:34px;}
+  .kp-grid{grid-template-columns:repeat(6,1fr);margin-top:4px;}
+  .kp-grid button{padding:11px 0;}
+}
 #flash{
   position:fixed;top:50%;left:50%;
   transform:translate(-50%,-50%) scale(.85);
@@ -901,6 +964,7 @@ body.home-white .pcard.sel{box-shadow:0 0 0 3px var(--gold),0 0 14px rgba(243,15
       <button class="cbtn" onclick="genCoachPDF()">📋 COACH PDF</button>
       <button class="cbtn" onclick="toggleLog()">LOG ▾</button>
       <button class="cbtn" onclick="openBoxScore()">BOX ▾</button>
+      <button class="cbtn" onclick="openRosterEdit()">ROSTER ✎</button>
       <button class="cbtn" onclick="leaveToHome()" title="Leave without ending the game">&lsaquo; ALL SPORTS</button>
     </div>
     <button id="chart-side-toggle" onclick="toggleChartSide()">🔄 <span id="chart-side-lbl">HOME shots</span></button>
@@ -942,9 +1006,26 @@ body.home-white .pcard.sel{box-shadow:0 0 0 3px var(--gold),0 0 14px rgba(243,15
 <div id="sub-modal">
   <div class="sub-box">
     <div class="sub-title" id="sub-title">Substitution</div>
-    <div class="sub-sub">Select player entering the game</div>
+    <div class="sub-sub" id="sub-sub">Select player entering the game</div>
     <div id="sub-list"></div>
     <button class="sub-cancel" onclick="closeSubModal()">Cancel</button>
+  </div>
+</div>
+
+<!-- IN-GAME ROSTER + UNIFORM COLORS -->
+<div id="rs-modal">
+  <div class="rs-box">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div class="ed-title">Roster &amp; Uniforms</div>
+      <button class="bs-close" onclick="rsClose()">✕</button>
+    </div>
+    <div class="rs-tabs"><button id="rs-tab-away" onclick="rsTab('away')"></button><button id="rs-tab-home" onclick="rsTab('home')"></button></div>
+    <div class="uc-row" id="rs-colors"></div>
+    <div class="rs-list" id="rs-list"></div>
+    <div class="ed-btns" style="margin-top:0">
+      <button onclick="rsAdd()" style="background:var(--surface2);border:1px solid var(--border);color:var(--text)">+ Player</button>
+      <button onclick="rsSave()" style="background:var(--green);border:none;color:#fff">Save</button>
+    </div>
   </div>
 </div>
 
@@ -990,6 +1071,7 @@ body.home-white .pcard.sel{box-shadow:0 0 0 3px var(--gold),0 0 14px rgba(243,15
 
     <!-- PICK SCHEDULED GAME -->
     <div id="su-pick-panel">
+      <div class="su-card" id="su-follow" style="margin-bottom:14px"></div>
       <div class="su-card">
         <div class="su-card-title" style="display:flex;justify-content:space-between;align-items:center">
           <span>Scheduled Games — Today</span>
@@ -1054,6 +1136,15 @@ body.home-white .pcard.sel{box-shadow:0 0 0 3px var(--gold),0 0 14px rgba(243,15
         <div class="su-fmt-note" id="su-fmt-note"></div>
       </div>
 
+      <!-- Check the rosters against a photo of the program / book / roster sheet -->
+      <div class="su-card">
+        <div class="su-card-title">Check Rosters Against a Photo</div>
+        <div class="su-fmt-note">Take a picture of the program, roster sheet or scorebook. Anything that doesn't match comes up below for you to accept or reject.</div>
+        <input type="file" id="rc-file" accept="image/*" multiple style="display:none" onchange="rcFiles(this.files);this.value=''">
+        <button class="rc-btn" id="rc-go" onclick="document.getElementById('rc-file').click()">📷 Take or Choose a Photo</button>
+        <div id="rc-out"></div>
+      </div>
+
       <!-- Teams -->
       <div class="su-teams-grid">
 
@@ -1078,6 +1169,10 @@ body.home-white .pcard.sel{box-shadow:0 0 0 3px var(--gold),0 0 14px rgba(243,15
                 <option value="girls">Girls</option>
               </select>
             </div>
+          </div>
+          <div class="su-field">
+            <label>Uniform color tonight</label>
+            <div class="uc-row" id="uc-home"></div>
           </div>
           <div class="su-roster-bar">
             <span class="su-roster-lbl">Roster — tap row to toggle starter</span>
@@ -1108,6 +1203,10 @@ body.home-white .pcard.sel{box-shadow:0 0 0 3px var(--gold),0 0 14px rgba(243,15
                 <option value="girls">Girls</option>
               </select>
             </div>
+          </div>
+          <div class="su-field">
+            <label>Uniform color tonight</label>
+            <div class="uc-row" id="uc-away"></div>
           </div>
           <div class="su-roster-bar">
             <span class="su-roster-lbl">Roster — tap row to toggle starter</span>
@@ -1187,26 +1286,29 @@ const PL={
   ]
 };
 
+// bg/fg: button color. Your eye learns the color before the word, so neighbors are
+// always far apart (in the 10-wide row and the 5-wide phone rows) and families
+// share shades: rebounds blue, fouls black/gray, timeouts magenta.
 const SDEFS=[
-  {key:'o_reb',           lbl:'O-Reb',        t:'rb'},
-  {key:'d_reb',           lbl:'D-Reb',         t:'rb'},
-  {key:'assist',          lbl:'Assist',        t:'nm'},
-  {key:'steal',           lbl:'Steal',         t:'nm'},
-  {key:'block',           lbl:'Block',         t:'nm'},
-  {key:'turnover',        lbl:'T/O',           t:'nm'},
-  {key:'deflection',      lbl:'Defl.',         t:'nm'},
-  {key:'foul_personal',   lbl:'P.Foul',        t:'fo'},
-  {key:'ft_made',         lbl:'FT Made',       t:'sc'},
-  {key:'ft_miss',         lbl:'FT Miss',       t:'ms'},
+  {key:'o_reb',           lbl:'O-Reb',        t:'rb', bg:'#7dd3fc', fg:'#0b1f33'},
+  {key:'d_reb',           lbl:'D-Reb',         t:'rb', bg:'#1d4ed8', fg:'#fff'},
+  {key:'assist',          lbl:'Assist',        t:'nm', bg:'#f59e0b', fg:'#1f1300'},
+  {key:'steal',           lbl:'Steal',         t:'nm', bg:'#7c3aed', fg:'#fff'},
+  {key:'block',           lbl:'Block',         t:'nm', bg:'#0f766e', fg:'#fff'},
+  {key:'turnover',        lbl:'T/O',           t:'nm', bg:'#dc2626', fg:'#fff'},
+  {key:'deflection',      lbl:'Defl.',         t:'nm', bg:'#fde047', fg:'#2b2500'},
+  {key:'foul_personal',   lbl:'P.Foul',        t:'fo', bg:'#111111', fg:'#fff'},
+  {key:'ft_made',         lbl:'FT Made',       t:'sc', bg:'#22c55e', fg:'#04220f'},
+  {key:'ft_miss',         lbl:'FT Miss',       t:'ms', bg:'#fda4af', fg:'#3b0a12'},
 ];
 const SDEFS_MORE=[
-  {key:'charge_taken',    lbl:'Charge Taken',  t:'nm'},
-  {key:'foul_offensive',  lbl:'O.Foul',        t:'fo'},
-  {key:'foul_flagrant',   lbl:'Flagrant',      t:'fo'},
-  {key:'foul_intentional',lbl:'Int. Foul',     t:'fo'},
-  {key:'foul_technical',  lbl:'Tech',          t:'fo'},
-  {key:'timeout_full',    lbl:'TO Full',       t:'ts', team:true},
-  {key:'timeout_30sec',   lbl:'TO 30s',        t:'ts', team:true},
+  {key:'charge_taken',    lbl:'Charge Taken',  t:'nm', bg:'#84cc16', fg:'#142000'},
+  {key:'foul_offensive',  lbl:'O.Foul',        t:'fo', bg:'#6b7280', fg:'#fff'},
+  {key:'foul_flagrant',   lbl:'Flagrant',      t:'fo', bg:'#111111', fg:'#fff'},
+  {key:'foul_intentional',lbl:'Int. Foul',     t:'fo', bg:'#9ca3af', fg:'#111'},
+  {key:'foul_technical',  lbl:'Tech',          t:'fo', bg:'#374151', fg:'#fff'},
+  {key:'timeout_full',    lbl:'TO Full',       t:'ts', team:true, bg:'#a21caf', fg:'#fff'},
+  {key:'timeout_30sec',   lbl:'TO 30s',        t:'ts', team:true, bg:'#f0abfc', fg:'#3b0542'},
 ];
 
 const KLBL={
@@ -1234,7 +1336,7 @@ const SWPX=28;
 let BASKETBALL_SPORT_ID = 'b31ab283-b28e-4ba8-9684-b1cf30cea219';
 const BASKETBALL_PREFIX = 'b31ab283';
 
-const MBR_BUILD='bb-2026-08-04d';
+const MBR_BUILD='bb-2026-12-23a';
 
 // ── Shared plumbing (mbr-core.js) ───────────────────────────────────────────
 // Supabase transport, offline queue, school lookup, team resolution, unscheduled
@@ -1454,7 +1556,9 @@ async function loadTeamRoster(teamId){
           const num = (rawNum!=null && rawNum!=='' && !isNaN(parseInt(rawNum))) ? String(parseInt(rawNum)) : '';
           const name = p.name || p.player_name || p.full_name ||
                        [p.first_name,p.last_name].filter(Boolean).join(' ') || '';
-          return { num, name };
+          // Only this season's rows can be corrected in place; an older season's row
+          // is somebody's history.
+          return { num, name, dbId: Number(p.season_year)===Number(curSeason()) ? p.id : null };
         }).filter(r=>r.name);
         if(mapped.length) return mapped;
       }
@@ -1472,7 +1576,7 @@ async function fetchRosterIntoForm(teamId, side){
   if(myV!==_rosterVersion[side]) return roster.length;
   if(roster.length){
     SU[side].players = [];
-    roster.forEach((p,i)=> suAddPlayer(side, p.num, p.name, i<5));
+    roster.forEach((p,i)=>{ suAddPlayer(side, p.num, p.name, i<5); SU[side].players[i].dbId=p.dbId||null; });
     suRenderRoster(side);
     return roster.length;
   }
@@ -1513,6 +1617,7 @@ function rebuildDotsFromEvents(){
   });
 }
 function saveState(){
+  if(_gameFinalized) return;      // finished: don't offer to "resume" it before the next game
   try{
     const data={
       GAME, PL, evts,
@@ -1525,6 +1630,7 @@ function saveState(){
 function checkRestore(){
   let data; try{ data=JSON.parse(localStorage.getItem('mbr_bb_game')||'null'); }catch(e){ data=null; }
   if(!data||!data.GAME||!data.PL) return;
+  if(data.fin){ localStorage.removeItem('mbr_bb_game'); return; }     // already ended: nothing to resume
   const hs=data.GAME.home, as=data.GAME.away;
   const per = data.GAME.period ? PERIOD_LBL(data.GAME.period) : '';
   const banner=document.createElement('div');
@@ -1967,6 +2073,7 @@ function renderBtns(){
     defs.forEach(s=>{
       const b=document.createElement('button');
       b.className=`sbtn ${s.t}`;b.dataset.key=s.key;
+      if(s.bg){ b.style.background=s.bg; b.style.color=s.fg; }
       b.innerHTML=s.lbl;
       b.addEventListener('click',()=>doStat(s));
       g.appendChild(b);
@@ -2431,7 +2538,9 @@ function tdPlayer(side, num, name){
     const n=parseName(name||('#'+num));
     p={ id:(side==='home'?'h':'a')+'r'+(num!=null?num:L.length+1)+'_'+Math.random().toString(36).slice(2,5),
         fi:n.fi, first:n.first, last:n.last||('#'+num), num:num!=null?num:0,
+        temp:/#\d+$/.test(name||'#'),
         pts:0, reb:0, ast:0, fouls:0, on:false, starter:false, fgm:0, fga:0, tpm:0, tpa:0 };
+    if(p.temp && num!=null){ p.fi=(GAME[side].name||'?')[0]; p.first=GAME[side].name; p.last='#'+num; }
     L.push(p);
   }
   return p;
@@ -2571,6 +2680,7 @@ function tdOnRows(rows){
 }
 // The other phone undid or fixed a play: bring this phone in line.
 function tdOnIds(rows){
+  tdFetchNames();
   const byId=new Map(rows.map(r=>[r.id,r]));
   let queued=new Set(), editing=new Set();
   try{ queueLoad().forEach(it=>{ if(it.row&&it.row.id) queued.add(it.row.id); }); }catch(e){}
@@ -2908,6 +3018,7 @@ function evtPlayerName(e){
   if(e.pnum==null) return null;
   // pfirst is full first name if entered as "First Last"; pfi is just initial
   const first = (e.pfirst && e.pfirst.length>1) ? e.pfirst : (e.pfi ? e.pfi+'.' : '');
+  if(e.plast==='#'+e.pnum) return `#${e.pnum} ${first}`.trim();        // added mid-game, no name yet
   const name = first ? `${first} ${e.plast||''}` : (e.plast||'');
   return `#${e.pnum} ${name.trim()}`;
 }
@@ -3040,13 +3151,10 @@ function openSub(p,side){
   const all=PL[side].filter(x=>!x.on).slice().sort((a,b)=>(parseInt(a.num)||0)-(parseInt(b.num)||0));
   const bench=all.filter(x=>!isFouledOut(x));
   const out=all.filter(isFouledOut);
-  if(!bench.length){
-    flash(out.length ? 'Everyone on the bench has fouled out' : 'No bench players','bad');
-    return;
-  }
   subTgt={p,side};
   document.getElementById('sub-title').textContent=`Sub out #${p.num} ${pName(p)}`;
-  const list=document.getElementById('sub-list');list.innerHTML='';
+  document.getElementById('sub-sub').textContent='Select player entering the game';
+  const list=document.getElementById('sub-list');list.innerHTML='<button class="sub-add" onclick="subKeypad()">+ ADD PLAYER</button>';
   const ac=side==='home'?'var(--hl)':'var(--al)';
   bench.forEach(bp=>{
     const row=document.createElement('div');row.className='sub-row';
@@ -3130,16 +3238,16 @@ function suRenderGamesList() {
   const filt = `<div class="su-gfilter">${chip('all',`All (${SCHED_GAMES.length})`)}${chip('boys',`Boys (${nB})`)}${chip('girls',`Girls (${nG})`)}</div>`;
   // Keep the picked game visible even if the filter would hide it.
   const shown = SCHED_GAMES
-    .filter(g => suGenderFilter==='all' || g.id===suSelectedGameId || (suGenderFilter==='girls') === isGirlsGame(g))
-    .slice().sort((a,b)=> (isGirlsGame(a)-isGirlsGame(b)) || a.home.name.localeCompare(b.home.name));
+    .filter(g => suGenderFilter==='all' || g.id===suSelectedGameId || fwMine(g) || (suGenderFilter==='girls') === isGirlsGame(g))
+    .slice().sort((a,b)=> (fwMine(b)-fwMine(a)) || (isGirlsGame(a)-isGirlsGame(b)) || a.home.name.localeCompare(b.home.name));
   const rows = shown.map(g => {
     const live = g.status==='active' ? ' · 🔴 LIVE' : (g.status==='final' ? ' · FINAL' : '');
     const girls = isGirlsGame(g);
     return `
-    <div class="su-game-row${suSelectedGameId===g.id?' selected':''}" onclick="suSelectGame('${g.id}')">
+    <div class="su-game-row${suSelectedGameId===g.id?' selected':''}${fwMine(g)?' mine':''}" onclick="suSelectGame('${g.id}')">
       <span class="su-game-badge${girls?' girls':''}">${girls?'GIRLS':'BOYS'}</span>
       <div style="flex:1">
-        <div class="su-game-teams">${g.away.name} @ ${g.home.name}</div>
+        <div class="su-game-teams">${fwMine(g)?'★ ':''}${g.away.name} @ ${g.home.name}</div>
         <div class="su-game-meta">${girls?'Girls':'Boys'} varsity${g.venue?' · '+g.venue:''}${live}</div>
       </div>
     </div>
@@ -3202,6 +3310,7 @@ async function suSelectGame(id) {
   const g = SCHED_GAMES.find(x=>x.id===id);
   if(!g) return;
   G_game_id=g.id; G_home_team_id=g.homeId; G_away_team_id=g.awayId; _gameFinalized=(g.status==='final');
+  rcReset(); SU_UNI.home=SU_UNI.away=null;
 
   // Pre-fill the editable New Game form and reveal it so the roster is visible
   // and correctable before tip-off (mirrors how football/baseball show the roster).
@@ -3214,6 +3323,7 @@ async function suSelectGame(id) {
   document.getElementById('su-event').value = '';
   document.getElementById('su-venue').value = g.venue || '';
   if(g.date) document.getElementById('su-date').value = g.date;
+  ucLoadSetup();
 
   suSetMode('new');                 // reveal the roster editor (this clears su-error)
   const errEl = document.getElementById('su-error');
@@ -3224,8 +3334,8 @@ async function suSelectGame(id) {
     fetchRosterIntoForm(g.homeId, 'home'),
     fetchRosterIntoForm(g.awayId, 'away')
   ]);
-  g.home.roster = SU.home.players.map(p=>({num:p.num,name:p.first?p.first+' '+p.last:p.last}));
-  g.away.roster = SU.away.players.map(p=>({num:p.num,name:p.first?p.first+' '+p.last:p.last}));
+  g.home.roster = SU.home.players.map(p=>({num:p.num,name:p.first?p.first+' '+p.last:p.last,dbId:p.dbId}));
+  g.away.roster = SU.away.players.map(p=>({num:p.num,name:p.first?p.first+' '+p.last:p.last,dbId:p.dbId}));
 
   if(hc===0 && ac===0){
     errEl.style.color = '#c0392b';
@@ -3369,7 +3479,7 @@ function suTipOff() {
     ]).then(([hr, ar])=>{
       const build = (roster, pfx) => (roster||[]).map((r,i)=>{
         const n = parseName(r.name);
-        return { id:`${pfx}${i+1}`, fi:n.fi, first:n.first, last:n.last, num:parseInt(r.num)||0,
+        return { id:`${pfx}${i+1}`, fi:n.fi, first:n.first, last:n.last, num:parseInt(r.num)||0, dbId:r.dbId||null,
           pts:0, reb:0, ast:0, fouls:0, on:i<5, starter:i<5, fgm:0, fga:0, tpm:0, tpa:0 };
       });
       PL.home = build(hr,'h');
@@ -3416,7 +3526,7 @@ function suTipOff() {
       fi: p.fi || (p.last?p.last[0].toUpperCase():'?'),
       first: p.first || '',
       last: p.last || '?',
-      num: parseInt(p.num)||0,
+      num: parseInt(p.num)||0, dbId: p.dbId||null,
       pts:0, reb:0, ast:0, fouls:0, on:p.starter, starter:!!p.starter,
       fgm:0, fga:0, tpm:0, tpa:0
     }));
@@ -3521,29 +3631,481 @@ function pickTeamColor(row){
   push(readable(row.alt_color,true));
   return opts;   // best first
 }
+// What the cards look like: 'tint' (light wash of the school color), 'white'
+// (white jersey, colored trim) or 'solid' (solid jersey).
 function setTeamColorVars(){
-  const c=GAME.colors||DEF_COL;
-  document.documentElement.style.setProperty('--hl', c.home||DEF_COL.home);
-  document.documentElement.style.setProperty('--al', c.away||DEF_COL.away);
-  document.body.classList.toggle('home-white', !!c.homeWhite);
+  const c=GAME.colors||DEF_COL, st=document.documentElement.style;
+  const jh=c.homeJersey||c.home||DEF_COL.home, ja=c.awayJersey||c.away||DEF_COL.away;
+  st.setProperty('--hl', c.home||DEF_COL.home);
+  st.setProperty('--al', c.away||DEF_COL.away);
+  st.setProperty('--hj', jh); st.setProperty('--aj', ja);
+  st.setProperty('--ht', jerseyText(jh)); st.setProperty('--at', jerseyText(ja));
+  // homeWhite: games saved by an older version of this page
+  const hs=c.homeStyle||(c.homeWhite?'white':'tint'), as=c.awayStyle||(c.homeWhite?'solid':'tint');
+  [['home',hs],['away',as]].forEach(([side,v])=>{
+    const p=document.getElementById(side+'-panel'); if(!p) return;
+    p.classList.toggle('j-white', v==='white'); p.classList.toggle('j-solid', v==='solid');
+  });
 }
-async function applyTeamColors(){
-  setTeamColorVars();                                  // saved colors (restore) or defaults
+function jerseyText(h){ const c=hexRgb(h); return c && lum(c)>0.36 ? '#111111' : '#ffffff'; }
+
+// School colors, kept on the phone once we've seen them. They used to be one
+// request at tip-off: if the gym wifi dropped it, the whole game was blue/red.
+const SCH_COL_KEY='mbr_school_colors';
+let SCH_COL={}; try{ SCH_COL=JSON.parse(localStorage.getItem(SCH_COL_KEY)||'{}')||{}; }catch(e){}
+const schKey=n=>String(n||'').trim().toLowerCase();
+async function loadSchoolColors(names){
+  const want=names.map(n=>String(n||'').replace(/"/g,'').trim()).filter(Boolean);
+  if(!want.length) return true;
   try{
-    const names=[GAME.home.name,GAME.away.name].map(n=>`"${String(n||'').replace(/"/g,'')}"`).join(',');
-    const rows=await sbFetch(`schools?school_name=in.(${encodeURIComponent(names)})&select=school_name,display_color,alt_color,home_color,away_color,third_color`);
-    const find=n=>(rows||[]).find(r=>(r.school_name||'').toLowerCase()===String(n||'').trim().toLowerCase());
-    const hOpts=pickTeamColor(find(GAME.home.name)), aOpts=pickTeamColor(find(GAME.away.name));
-    const home=hOpts[0]||DEF_COL.home;
-    let away=aOpts[0]||DEF_COL.away, homeWhite=false;
-    if(colDist(hexRgb(away),hexRgb(home))<110){
-      if(hOpts.length && aOpts.length) homeWhite=true;     // both real schools: home wears white
-      else away=[DEF_COL.away,DEF_COL.home,'#111827'].find(x=>colDist(hexRgb(x),hexRgb(home))>=110);
+    const rows=await sbFetch(`schools?school_name=in.(${encodeURIComponent(want.map(n=>`"${n}"`).join(','))})&select=school_name,display_color,alt_color,home_color,away_color,third_color`);
+    if(!Array.isArray(rows)) throw new Error('schools: '+JSON.stringify(rows).slice(0,120));
+    rows.forEach(r=>{ SCH_COL[schKey(r.school_name)]=r; });
+    try{ localStorage.setItem(SCH_COL_KEY, JSON.stringify(SCH_COL)); }catch(e){}
+    return true;
+  }catch(e){ console.warn('school colors', e); return false; }
+}
+// GAME.uniform = {home, away}: the color picked for tonight, or null for the school's own.
+function computeTeamColors(){
+  const u=GAME.uniform||{};
+  const hOpts=pickTeamColor(SCH_COL[schKey(GAME.home.name)]), aOpts=pickTeamColor(SCH_COL[schKey(GAME.away.name)]);
+  const main={ home:hOpts[0]||DEF_COL.home, away:aOpts[0]||DEF_COL.away };
+  if(u.home || u.away){
+    const out={};
+    ['home','away'].forEach(s=>{
+      const white=u[s] && isWhiteish(u[s]);
+      out[s]       = (u[s] && !white) ? (readable(u[s],true)||'#4b5563') : main[s];
+      out[s+'Jersey'] = (u[s] && !white) ? u[s] : main[s];
+      out[s+'Style']  = white ? 'white' : 'solid';
+    });
+    // Only one side was picked and it matches the other's usual color: the
+    // other team must be in white.
+    ['home','away'].forEach(s=>{ const o=s==='home'?'away':'home';
+      if(!u[s] && out[o+'Style']==='solid' && colDist(hexRgb(out[s+'Jersey']),hexRgb(out[o+'Jersey']))<110) out[s+'Style']='white'; });
+    return out;
+  }
+  const home=main.home; let away=main.away, hs='tint', as='tint';
+  if(colDist(hexRgb(away),hexRgb(home))<110){
+    if(hOpts.length && aOpts.length){ hs='white'; as='solid'; }     // both real schools: home wears white
+    else away=[DEF_COL.away,DEF_COL.home,'#111827'].find(x=>colDist(hexRgb(x),hexRgb(home))>=110);
+  }
+  return { home, away, homeStyle:hs, awayStyle:as };
+}
+function isWhiteish(h){ const c=hexRgb(h); return !!c && lum(c)>0.8 && Math.max(...c)-Math.min(...c)<25; }
+let _colRun=0, _colOk=false;
+async function applyTeamColors(){
+  const run=++_colRun; _colOk=false;
+  const have=()=>[GAME.home.name,GAME.away.name].some(n=>SCH_COL[schKey(n)]);
+  if(have() || GAME.uniform?.home || GAME.uniform?.away || !GAME.colors) GAME.colors=computeTeamColors();
+  setTeamColorVars();
+  scheduleSave();
+  for(const wait of [0,2000,5000,15000,30000,60000]){
+    if(wait) await new Promise(r=>setTimeout(r,wait));
+    if(run!==_colRun) return;
+    if(await loadSchoolColors([GAME.home.name,GAME.away.name])){
+      if(run!==_colRun) return;
+      _colOk=true; GAME.colors=computeTeamColors(); setTeamColorVars(); scheduleSave();
+      return;
     }
-    GAME.colors={home, away, homeWhite};
-    setTeamColorVars();
-    scheduleSave();
-  }catch(e){ console.warn('team colors', e); }
+  }
+}
+window.addEventListener('online', ()=>{ if(!_colOk && document.getElementById('scorer-ui').style.display!=='none') applyTeamColors(); });
+
+// ── Uniform picker (setup screen and mid-game) ──
+const SU_UNI={home:null, away:null};
+const UNI_COLORS=[['White','#ffffff'],['Black','#111111'],['Gray','#6b7280'],['Navy','#1e2a5a'],['Royal','#2563eb'],['Light blue','#60a5fa'],
+  ['Green','#15803d'],['Red','#dc2626'],['Maroon','#7f1d1d'],['Orange','#ea580c'],['Gold','#eab308'],['Purple','#6d28d9']];
+function ucHtml(side, name, picked, fn){
+  const row=SCH_COL[schKey(name)]||{}, own=[];
+  [row.display_color,row.alt_color,row.home_color,row.away_color,row.third_color].forEach(h=>{
+    const c=hexRgb(h); if(c && !own.some(o=>colDist(hexRgb(o),c)<45)) own.push(rgbHex(c)); });
+  const rest=UNI_COLORS.filter(([,h])=>!own.some(o=>colDist(hexRgb(o),hexRgb(h))<45));
+  const sw=(h,l)=>`<button type="button" class="uc-sw${picked===h?' on':''}" style="background:${h}" title="${l}" aria-label="${l}" onclick="${fn}('${side}','${h}')"></button>`;
+  return `<button type="button" class="uc-auto${picked?'':' on'}" onclick="${fn}('${side}',null)">Usual</button>`
+    + own.map(h=>sw(h,'School color '+h)).join('') + (own.length?'<span class="uc-sep"></span>':'')
+    + rest.map(([l,h])=>sw(h,l)).join('');
+}
+function ucRenderSetup(){
+  ['home','away'].forEach(s=>{ const el=document.getElementById('uc-'+s);
+    if(el) el.innerHTML=ucHtml(s, document.getElementById(`su-${s}-name`).value, SU_UNI[s], 'ucPick'); });
+}
+function ucPick(side,h){ SU_UNI[side]=h; ucRenderSetup(); }
+function ucLoadSetup(){
+  ucRenderSetup();
+  loadSchoolColors(['home','away'].map(s=>document.getElementById(`su-${s}-name`).value)).then(ok=>{ if(ok) ucRenderSetup(); });
+}
+
+// ══ SAVING ROSTER FIXES TO THE DATABASE ═══════
+// Same reach as the Roster Submit page: add a player, or fix a name/number, for
+// this season on a Maine schedule team. Teams people made themselves keep their
+// roster on the team row (saved at tip-off), so they're skipped here. Nothing
+// is ever deleted, and test mode writes nothing.
+const _canon={};
+async function isScheduleTeam(teamId){
+  if(!teamId) return false;
+  if(_canon[teamId]!==undefined) return _canon[teamId];
+  const rows=await sbFetch(`teams?id=eq.${teamId}&select=owner_id`);
+  if(!Array.isArray(rows)) throw new Error('team lookup failed');
+  return _canon[teamId] = !!(rows[0] && rows[0].owner_id===null);
+}
+async function dbAddPlayer(teamId, p){
+  if(G_test_mode || !(await isScheduleTeam(teamId))) return null;
+  const r=await fetch(`${SB_URL}/rest/v1/players?select=id`, { method:'POST',
+    headers:{apikey:SB_KEY,Authorization:`Bearer ${SB_KEY}`,'Content-Type':'application/json',Prefer:'return=representation'},
+    body:JSON.stringify({ team_id:teamId, sport_id:BASKETBALL_SPORT_ID, season_year:curSeason(), name:p.name,
+      number:p.num!==''&&p.num!=null?String(p.num):null, grade:p.grade||null, height:p.height||null, position:p.position||null }) });
+  if(r.status===409) return null;                       // already on the roster
+  if(!r.ok) throw new Error('add player '+r.status);
+  const d=await r.json(); return d && d[0] ? d[0].id : null;
+}
+async function dbFixPlayer(teamId, dbId, patch){
+  if(G_test_mode || !dbId || !(await isScheduleTeam(teamId))) return;
+  const r=await fetch(`${SB_URL}/rest/v1/players?id=eq.${dbId}&team_id=eq.${teamId}`, { method:'PATCH',
+    headers:{apikey:SB_KEY,Authorization:`Bearer ${SB_KEY}`,'Content-Type':'application/json',Prefer:'return=minimal'},
+    body:JSON.stringify(patch) });
+  if(!r.ok) throw new Error('fix player '+r.status);
+}
+
+// ══ ROSTER PHOTO CHECK ════════════════════════
+const escH=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+let RC={run:0, diffs:[]};
+const rcOut=h=>{ document.getElementById('rc-out').innerHTML=h; };
+function rcReset(){ RC.run++; RC.diffs=[]; rcOut(''); document.getElementById('rc-go').disabled=false; }
+async function rcShrink(file){
+  let src;
+  try{ src=await createImageBitmap(file,{imageOrientation:'from-image'}); }
+  catch(e){ src=await new Promise((ok,no)=>{ const im=new Image(); im.onload=()=>ok(im); im.onerror=()=>no(new Error("that photo couldn't be opened")); im.src=URL.createObjectURL(file); }); }
+  const w=src.width||src.naturalWidth, h=src.height||src.naturalHeight, k=Math.min(1,1800/Math.max(w,h));
+  const c=document.createElement('canvas'); c.width=Math.round(w*k); c.height=Math.round(h*k);
+  c.getContext('2d').drawImage(src,0,0,c.width,c.height);
+  const u=c.toDataURL('image/jpeg',0.85); return u.slice(u.indexOf(',')+1);
+}
+const suFull=p=>(p.first?p.first+' '+p.last:(p.last||'')).trim();
+const rcClean=n=>String(n||'').replace(/["“][^"“”]*["”]/g,' ').replace(/["“”*]/g,'').replace(/\((c|cc|capt\.?|captain)\)/ig,'').replace(/\s+/g,' ').trim();
+const rcNum=n=>{ const m=/\d+/.exec(String(n??'')); return m?String(parseInt(m[0],10)):''; };
+const rcNorm=n=>rcClean(n).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z]/g,'');
+function rcSim(a,b){
+  a=rcNorm(a); b=rcNorm(b); if(!a||!b) return 0;
+  let prev=Array.from({length:b.length+1},(_,i)=>i);
+  for(let i=1;i<=a.length;i++){ const cur=[i];
+    for(let j=1;j<=b.length;j++) cur[j]=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));
+    prev=cur; }
+  return 1-prev[b.length]/Math.max(a.length,b.length);
+}
+const rcSplit=n=>{ const w=rcClean(n).split(' '); return {f:rcNorm(w[0]), l:rcNorm(w.slice(1).join(' '))}; };
+const RC_NICK=[['mike','michael'],['bill','william'],['will','william'],['bob','robert'],['rob','robert'],['jim','james'],['jimmy','james'],['jack','john'],['johnny','john'],
+  ['jon','jonathan'],['kate','katherine'],['katie','katherine'],['katie','kathryn'],['kate','kathryn'],['liz','elizabeth'],['beth','elizabeth'],['libby','elizabeth'],['maggie','margaret'],
+  ['tony','anthony'],['drew','andrew'],['andy','andrew'],['nick','nicholas'],['zach','zachary'],['zack','zachary'],['jake','jacob'],['charlie','charles'],['chuck','charles'],
+  ['ted','theodore'],['teddy','theodore'],['theo','theodore'],['hank','henry'],['harry','henry'],['wes','wesley'],['becca','rebecca'],['lexi','alexis'],['lexi','alexandra'],['ally','allison'],['ollie','oliver'],['eddie','edward'],['dick','richard'],['rick','richard']];
+// Mike / Michael, Gabe / Gabriel: the same kid under a short name.
+function rcSameFirst(a,b){
+  if(a===b) return true; const [s,l]=a.length<=b.length?[a,b]:[b,a];
+  if(s.length>=2 && l.startsWith(s)) return true;
+  if(s.length>=3 && l.length-s.length>=2 && l.startsWith(s.slice(0,3))) return true;
+  return RC_NICK.some(([x,y])=>s===x&&l===y);
+}
+function rcCompare(side, photo){
+  const db=SU[side].players.filter(p=>suFull(p)||p.num!=='').map(p=>({p, name:suFull(p), num:rcNum(p.num), used:false}));
+  const ph=photo.map(x=>({name:rcClean(x.name), num:rcNum(x.number), raw:x, m:null})).filter(x=>x.name);
+  const pass=t=>ph.forEach(x=>{ if(x.m) return; const hit=db.filter(d=>!d.used&&t(x,d)).sort((a,b)=>rcSim(x.name,b.name)-rcSim(x.name,a.name))[0]; if(hit){ hit.used=true; x.m=hit; } });
+  const S=(x,d)=>[rcSplit(x.name),rcSplit(d.name)];
+  pass((x,d)=>rcNorm(x.name)===rcNorm(d.name));
+  pass((x,d)=>{ const [a,b]=S(x,d); return a.l&&a.l===b.l&&rcSameFirst(a.f,b.f); });
+  pass((x,d)=>{ const [a,b]=S(x,d); return x.num!==''&&x.num===d.num&&(rcSim(x.name,d.name)>=.55||(a.l&&a.l===b.l)||rcNorm(x.name)===b.f+b.l||(a.f===b.l&&a.l===b.f)); });
+  pass((x,d)=>rcSim(x.name,d.name)>=.8);
+  const out=[];
+  ph.forEach(x=>{
+    if(!x.m){ out.push({side,type:'add',name:x.name,num:x.num,raw:x.raw}); return; }
+    const d=x.m, [a,b]=S(x,d);
+    if(rcNorm(x.name)!==rcNorm(d.name)){
+      // Short name vs long name for the same kid: the short one is what he goes by.
+      const longer=a.l&&a.l===b.l&&rcSameFirst(a.f,b.f)&&a.f.length>b.f.length;
+      if(!longer) out.push({side,type:'name',p:d.p,from:d.name,name:x.name,num:x.num||d.num});
+    }
+    if(x.num!==''&&x.num!==d.num) out.push({side,type:'num',p:d.p,name:d.name,from:d.num,num:x.num});
+  });
+  // On our roster but not in the photo: just mentioned. They stay available —
+  // a kid missing from the program can still check in.
+  return {diffs:out, extra:db.filter(d=>!d.used&&d.name), matched:ph.filter(x=>x.m).length, total:ph.length};
+}
+async function rcFiles(list){
+  const files=[...(list||[])].filter(f=>/^image\//.test(f.type)||/\.(heic|jpe?g|png)$/i.test(f.name)).slice(0,4);
+  if(!files.length) return;
+  suSyncRoster('home'); suSyncRoster('away');
+  const nm=s=>document.getElementById(`su-${s}-name`).value.trim();
+  if(!nm('home')&&!nm('away')){ rcOut('<div class="su-fmt-note" style="color:#c0392b">Pick the teams first.</div>'); return; }
+  rcReset(); const run=RC.run, btn=document.getElementById('rc-go');
+  btn.disabled=true; rcOut('<div class="su-fmt-note">Reading the photo… this can take up to a minute. You can keep setting up.</div>');
+  try{
+    const lists=await rcRead(await Promise.all(files.map(rcShrink)), nm);
+    if(run!==RC.run) return;                              // teams changed while it was reading
+    const seen={}, diffs=[];
+    lists.forEach(t=>{
+      const players=(t.players||[]).filter(p=>p&&rcClean(p.name)); if(!players.length) return;
+      // Trust the names over the heading when the rosters make it obvious.
+      const ov=s=>rcCompare(s,players).matched, h=ov('home'), a=ov('away');
+      const side = Math.max(h,a)>=3 && h!==a ? (h>a?'home':'away') : t.side;
+      if((side!=='home'&&side!=='away')||seen[side]) return;
+      seen[side]=rcCompare(side,players); diffs.push(...seen[side].diffs);
+    });
+    if(!seen.home&&!seen.away) throw new Error("I couldn't find either team's roster in that photo. Try a closer, straighter shot.");
+    RC.seen=seen; RC.diffs=diffs; rcRender();
+  }catch(e){ if(run===RC.run) rcOut(`<div class="su-fmt-note" style="color:#c0392b">${escH(e.message||'That didn’t work. Try again.')}</div>`); }
+  finally{ if(run===RC.run) btn.disabled=false; }
+}
+async function rcRead(images, nm){
+  const g=s=>document.getElementById(`su-${s}-gender`).value;
+  const ro=s=>SU[s].players.filter(p=>suFull(p)).map(p=>`${p.num} ${suFull(p)}`.trim()).join('; ')||'(none on file)';
+  const prompt=`These photos show basketball rosters (a game program, roster sheet or scorebook page) for ${nm('away')||'the visitors'} at ${nm('home')||'the home team'}, ${g('home')} varsity.
+
+Read the ${g('home')} varsity roster for each of these two teams that appears. Ignore other teams, the other gender, JV and freshman lists, coaches, managers and athletic directors.
+
+What we have on file, only to help with unclear handwriting:
+home = ${nm('home')}: ${ro('home')}
+away = ${nm('away')}: ${ro('away')}
+
+Rules:
+- Report what the photo says, even where it differs from our list. Finding the differences is the point, so never copy a name or number from our list that you can't see in the photo.
+- Names as "First Last", without captain marks or asterisks.
+- number is the jersey number as text ("00" stays "00"). If there are separate home and away numbers, use the first. Leave it empty if there isn't one (for example "Inj").
+- height like 5'10", grade as digits (Fr=9, So=10, Jr=11, Sr=12), position as printed. Leave out anything not shown.
+Give the result by calling the save_rosters tool.`;
+  const str={type:'string'};
+  const tool={ name:'save_rosters', description:'Save the rosters read from the photos.', input_schema:{ type:'object', required:['teams'], properties:{
+    teams:{ type:'array', items:{ type:'object', required:['side','players'], properties:{
+      side:{ type:'string', enum:['home','away','unknown'] },
+      players:{ type:'array', items:{ type:'object', required:['name','number'], properties:{ name:str, number:str, grade:str, height:str, position:str } } } } } } } } };
+  const content=images.map(data=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data}}));
+  content.push({type:'text',text:prompt});
+  let resp;
+  try{ resp=await fetch(`${SB_URL}/functions/v1/claude-proxy`,{ method:'POST', cache:'no-store',
+    headers:{'Content-Type':'application/json',Authorization:`Bearer ${SB_KEY}`},
+    body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:32000,tools:[tool],tool_choice:{type:'auto'},messages:[{role:'user',content}]}) }); }
+  catch(e){ throw new Error('No connection. Try again when you have signal.'); }
+  const d=await resp.json().catch(()=>({}));
+  if(!resp.ok||d.error){ console.error('[roster photo]',d); throw new Error('The photo reader had a problem. Try again in a minute.'); }
+  const use=(d.content||[]).find(b=>b.type==='tool_use');
+  if(!use||!use.input||!Array.isArray(use.input.teams)) throw new Error("I couldn't read that photo. Try a closer, straighter shot.");
+  return use.input.teams;
+}
+const rcHash=n=>n!==''&&n!=null?'#'+escH(n):'no number';
+function rcRender(){
+  const nm=s=>escH(document.getElementById(`su-${s}-name`).value.trim()||s);
+  const line=d=>({
+    add :`<b>${d.num!==''?'#'+escH(d.num)+' ':''}${escH(d.name)}</b><small>In the photo, not on our roster. Accept adds the player.</small>`,
+    num :`<b>${escH(d.name)}: ${rcHash(d.from)} → ${rcHash(d.num)}</b><small>Different number in the photo.</small>`,
+    name:`<b>${d.num!==''?'#'+escH(d.num)+' ':''}${escH(d.from)} → ${escH(d.name)}</b><small>Spelled differently in the photo.</small>`
+  })[d.type];
+  let h='';
+  ['away','home'].forEach(s=>{
+    const t=RC.seen[s]; if(!t){ h+=`<div class="rc-team">${nm(s)}</div><div class="su-fmt-note">Not in the photo.</div>`; return; }
+    const ds=RC.diffs.filter(d=>d.side===s);
+    h+=`<div class="rc-team">${nm(s)}</div><div class="su-fmt-note">${ds.length?`${t.total} players in the photo, ${ds.length} difference${ds.length===1?'':'s'}`:`✓ All ${t.total} players match`}</div>`;
+    if(t.extra.length) h+=`<div class="su-fmt-note">Not in the photo, still available tonight: ${t.extra.map(d=>`${d.num!==''?'#'+escH(d.num)+' ':''}${escH(d.name)}`).join(', ')}</div>`;
+    ds.forEach(d=>{ const i=RC.diffs.indexOf(d);
+      h+=`<div class="rc-row"><div class="rc-txt">${line(d)}</div><button class="y${d.ok===true?' on':''}" onclick="rcSet(${i},true)">Accept</button><button class="n${d.ok===false?' on':''}" onclick="rcSet(${i},false)">Reject</button></div>`; });
+  });
+  if(RC.diffs.length){
+    const n=RC.diffs.filter(d=>d.ok).length;
+    h+=`<div style="display:flex;gap:8px;margin-top:10px"><button class="rc-btn" onclick="rcAll()">Accept all</button><button class="rc-btn go" id="rc-save" ${n?'':'disabled'} onclick="rcSave()">Save ${n} change${n===1?'':'s'}</button></div>`;
+  }
+  rcOut(h);
+}
+function rcSet(i,v){ const d=RC.diffs[i]; if(!d) return; d.ok = d.ok===v ? undefined : v; rcRender(); }
+function rcAll(){ RC.diffs.forEach(d=>{ if(d.ok===undefined) d.ok=true; }); rcRender(); }
+async function rcSave(){
+  const list=RC.diffs.filter(d=>d.ok), run=RC.run, tid={home:G_home_team_id,away:G_away_team_id};
+  if(!list.length) return;
+  document.getElementById('rc-save').disabled=true;
+  suSyncRoster('home'); suSyncRoster('away');
+  const jobs=[];
+  list.forEach(d=>{
+    const L=SU[d.side].players;
+    if(d.type==='add'){
+      const n=parseName(d.name), p={id:`su-p-${++suPidCount}`,num:d.num,last:n.last,fi:n.fi,first:n.first,starter:false,dbId:null};
+      SU[d.side].players=L.filter(x=>suFull(x)||x.num!=='').concat(p);     // drop the blank starter rows
+      const num=/\d/.test(d.raw.number||'')?String(d.raw.number).trim():'';
+      jobs.push(async()=>{ const id=await dbAddPlayer(tid[d.side],{name:d.name,num,grade:rcNum(d.raw.grade),height:rcClean2(d.raw.height),position:d.raw.position}); if(id) p.dbId=id; });
+      return;
+    }
+    if(d.type==='num')  d.p.num=d.num;
+    if(d.type==='name'){ const n=parseName(d.name); d.p.fi=n.fi; d.p.first=n.first; d.p.last=n.last; }
+    jobs.push(async()=>{ if(!d.p.dbId) return dbAddPlayer(tid[d.side],{name:suFull(d.p),num:d.p.num});
+      return dbFixPlayer(tid[d.side],d.p.dbId, d.type==='num'?{number:d.num}:{name:d.name}); });
+  });
+  ['home','away'].forEach(s=>{
+    // A roster that came entirely from the photo has no starters yet.
+    if(SU[s].players.length>=5 && !SU[s].players.some(p=>p.starter)) SU[s].players.slice(0,5).forEach(p=>p.starter=true);
+    // The rows on screen still hold the old values and a render reads them back.
+    document.getElementById(`su-${s}-roster`).innerHTML=''; suRenderRoster(s);
+  });
+  rcOut('<div class="su-fmt-note">Saving…</div>');
+  let bad=0; for(const j of jobs){ try{ await j(); }catch(e){ bad++; console.warn('roster save',e); } }
+  if(run!==RC.run) return;
+  const n=list.length, short=['home','away'].filter(s=>SU[s].players.filter(p=>p.starter).length<5);
+  RC.diffs=[];
+  rcOut(`<div class="su-fmt-note" style="color:${bad?'#b45309':'#16a34a'}">✓ ${n} change${n===1?'':'s'} made for tonight${bad?`, but ${bad} couldn't be saved to the roster database`:(G_test_mode?' (test mode: database not changed)':(jobs.length?' and saved to the roster':''))}.${short.length?' Check the starters below.':''}</div>`);
+}
+const rcClean2=h=>{ const m=/(\d)\s*['’\-‘]\s*(\d{1,2})/.exec(String(h||'')); return m?`${m[1]}'${m[2]}"`:null; };
+
+// ══ TEAMS I SCORE ═════════════════════════════
+// "I do all the Windham boys games": those games go to the top of the list with
+// a star. Saved to the account when signed in, so it follows you to any phone;
+// otherwise it stays on this one.
+const FW_KEY='mbr_bb_follow', FW_DIRTY='mbr_bb_follow_dirty';
+let FW=[]; try{ FW=JSON.parse(localStorage.getItem(FW_KEY)||'[]')||[]; }catch(e){}
+function fwMine(g){ return FW.some(t=>t.id===g.homeId||t.id===g.awayId); }
+function fwStore(){ try{ localStorage.setItem(FW_KEY,JSON.stringify(FW)); }catch(e){} }
+let _fwAdding=false;
+const fwSchools=()=>(window._schools&&window._schools.length)?window._schools:MAINE_TEAMS.map(t=>t.name);
+function fwRender(msg){
+  const el=document.getElementById('su-follow'); if(!el) return;
+  const chips=FW.map((t,i)=>`<span class="fw-chip">★ ${escH(t.name)} ${/girl/i.test(t.gender)?'Girls':'Boys'} <button onclick="fwRemove(${i})" aria-label="Remove">✕</button></span>`).join('');
+  el.innerHTML=`<div class="su-card-title">Teams I Score</div>
+    ${FW.length?'':'<div class="su-fmt-note">Score the same team all season? Add it and its games go to the top of the list.</div>'}
+    <div class="fw-row">${chips}${_fwAdding?'':'<button class="su-add-btn" style="padding:8px 12px" onclick="fwOpen()">+ Add a team</button>'}</div>
+    ${_fwAdding?`<div class="su-row" style="align-items:center">
+      <input id="fw-name" class="su-select" list="fw-schools" placeholder="School" autocomplete="off" style="flex:1;min-width:130px">
+      <datalist id="fw-schools">${fwSchools().map(n=>`<option value="${escH(n)}">`).join('')}</datalist>
+      <select id="fw-gender" class="su-select" style="width:90px"><option value="boys">Boys</option><option value="girls">Girls</option></select>
+      <button class="su-add-btn" style="padding:9px 14px" onclick="fwAdd()">Add</button></div>`:''}
+    <div class="su-fmt-note" id="fw-msg">${msg||(FW.length?(MBR.isSignedIn()?'Saved to your account.':'Saved on this phone. Sign in to have it on every phone you use.'):'')}</div>`;
+}
+function fwOpen(){ _fwAdding=true; fwRender(); document.getElementById('fw-name').focus(); }
+async function fwAdd(){
+  const typed=document.getElementById('fw-name').value.trim(), gender=document.getElementById('fw-gender').value, msg=document.getElementById('fw-msg');
+  if(!typed) return;
+  msg.textContent='Looking up…';
+  const name=fwSchools().find(n=>n.toLowerCase()===typed.toLowerCase())||typed;
+  let row=null;
+  try{ const rows=await sbFetch(`teams?school_name=eq.${encodeURIComponent(name)}&sport_id=eq.${BASKETBALL_SPORT_ID}&gender=ilike.${gender}&owner_id=is.null&select=id,school_name,gender&limit=1`); row=Array.isArray(rows)&&rows[0]; }
+  catch(e){ msg.textContent='No connection. Try again.'; return; }
+  if(!row){ msg.textContent=`No ${gender} team found for "${typed}". Pick the school from the list.`; return; }
+  if(!FW.some(t=>t.id===row.id)) FW.push({id:row.id,name:row.school_name,gender});
+  _fwAdding=false; fwChanged();
+}
+function fwRemove(i){ FW.splice(i,1); fwChanged(); }
+function fwChanged(){ fwStore(); try{ localStorage.setItem(FW_DIRTY,'1'); }catch(e){} fwRender(); suRenderGamesList(); fwSync(); }
+async function fwSync(){
+  if(!MBR.isSignedIn()) return;
+  try{
+    const s=await MBR.ensureSession(); if(!s) return;
+    const h={apikey:SB_KEY,Authorization:`Bearer ${s.access_token}`,'Content-Type':'application/json'}, url=`${SB_URL}/auth/v1/user`;
+    const u=await (await fetch(url,{headers:h})).json(); if(!u||!u.id) return;
+    const mine=u.user_metadata&&u.user_metadata.bball_scores_for, dirty=localStorage.getItem(FW_DIRTY);
+    if(Array.isArray(mine) && !dirty){ FW=mine; fwStore(); }
+    else if(dirty){
+      const r=await fetch(url,{method:'PUT',headers:h,body:JSON.stringify({data:{bball_scores_for:FW}})});
+      if(r.ok) localStorage.removeItem(FW_DIRTY);
+    }
+    if(!_fwAdding) fwRender(); suRenderGamesList();
+  }catch(e){ console.warn('teams I score', e); }
+}
+function fwInit(){ fwRender(); }
+
+// ══ PLAYERS ADDED OR FIXED MID-GAME ═══════════
+// A kid checks in who isn't on the roster. Number first, nothing else: he goes
+// in as "Windham #3" and gets a real name later from ROSTER ✎.
+let _kp='';
+function subKeypad(){
+  _kp='';
+  document.getElementById('sub-title').textContent = subTgt ? `New player in for #${subTgt.p.num}` : 'New player';
+  document.getElementById('sub-sub').textContent='Jersey number. You can add the name later.';
+  document.getElementById('sub-list').innerHTML=`<div class="kp-num" id="kp-num">#</div>
+    <div class="kp-grid">${[1,2,3,4,5,6,7,8,9].map(n=>`<button onclick="kpTap('${n}')">${n}</button>`).join('')}<button onclick="kpTap('')">⌫</button><button onclick="kpTap('0')">0</button><button id="kp-ok" onclick="kpDone()" style="background:var(--green);border-color:var(--green);color:#fff">IN</button></div>`;
+}
+function kpTap(d){ _kp = d==='' ? _kp.slice(0,-1) : (_kp+d).slice(-2); document.getElementById('kp-num').textContent='#'+_kp; }
+function kpDone(){
+  if(_kp===''||!subTgt) return;
+  const side=subTgt.side, num=parseInt(_kp,10), have=PL[side].find(p=>Number(p.num)===num);
+  if(have && have.on){ flash(`#${num} is already on the floor`,'mfl'); return; }
+  doSub(have || newPlayer(side,num));
+}
+function newPlayer(side,num,name){
+  const n=name?parseName(name):{fi:(GAME[side].name||'?')[0].toUpperCase(), first:GAME[side].name||'Team', last:'#'+num};
+  const p={ id:(side==='home'?'h':'a')+'x'+num+'_'+Math.random().toString(36).slice(2,6), fi:n.fi, first:n.first, last:n.last, num, dbId:null, temp:!name,
+    pts:0, reb:0, ast:0, fouls:0, on:false, starter:false, fgm:0, fga:0, tpm:0, tpa:0 };
+  PL[side].push(p); return p;
+}
+let RS=null;     // {side, rows:{home:[],away:[]}}
+function openRosterEdit(){
+  const mk=side=>PL[side].slice().sort((a,b)=>(b.temp?1:0)-(a.temp?1:0)||a.num-b.num).map(p=>({p,num:String(p.num),name:p.temp?'':suFull(p)}));
+  RS={ side:selSide||(PL.home.some(p=>p.temp)&&!PL.away.some(p=>p.temp)?'home':'away'), rows:{home:mk('home'),away:mk('away')}, uni:Object.assign({home:null,away:null},GAME.uniform) };
+  rsRender(); document.getElementById('rs-modal').classList.add('show');
+}
+function rsClose(){ document.getElementById('rs-modal').classList.remove('show'); RS=null; }
+function rsRead(){ document.querySelectorAll('#rs-list .rs-row').forEach((el,i)=>{ const r=RS.rows[RS.side][i]; r.num=el.querySelector('.n').value.trim(); r.name=el.querySelector('.t').value.trim(); }); }
+function rsRender(){
+  ['home','away'].forEach(s=>{ const b=document.getElementById('rs-tab-'+s); b.textContent=GAME[s].name; b.classList.toggle('on',RS.side===s); });
+  document.getElementById('rs-colors').innerHTML=ucHtml(RS.side,GAME[RS.side].name,RS.uni[RS.side],'rsColor');
+  document.getElementById('rs-list').innerHTML=RS.rows[RS.side].map(r=>`<div class="rs-row${!r.p||r.p.temp?' temp':''}"><input class="n" inputmode="numeric" maxlength="2" value="${escH(r.num)}" placeholder="#"><input class="t" autocapitalize="words" autocomplete="off" value="${escH(r.name)}" placeholder="${r.p?'Name':'Name (can wait)'}"></div>`).join('');
+}
+function rsTab(s){ rsRead(); RS.side=s; rsRender(); }
+function rsColor(s,h){ rsRead(); RS.uni[s]=h; rsRender(); }
+function rsAdd(){ rsRead(); RS.rows[RS.side].unshift({p:null,num:'',name:''}); rsRender(); document.querySelector('#rs-list .n').focus(); }
+function rsSave(){
+  rsRead();
+  for(const side of ['home','away']){
+    const rows=RS.rows[side].filter(r=>r.p||r.num||r.name), seen={};
+    for(const r of rows){
+      if(!/^\d{1,2}$/.test(r.num)){ RS.side=side; rsRender(); flash(`${r.name||'New player'} needs a number`,'mfl'); return; }
+      const n=parseInt(r.num,10);
+      // Two kids already sharing a number came from the roster; only stop a new clash.
+      if(seen[n] && !(seen[n].p&&r.p&&seen[n].p.num===n&&r.p.num===n)){ RS.side=side; rsRender(); flash(`Two players are #${n}`,'mfl'); return; }
+      seen[n]=r;
+    }
+  }
+  let n=0;
+  ['home','away'].forEach(side=>{
+    const tid=side==='home'?G_home_team_id:G_away_team_id;
+    RS.rows[side].forEach(r=>{
+      if(!r.p && !r.num) return;
+      const num=parseInt(r.num,10), name=rcClean(r.name);
+      if(!r.p){ const p=newPlayer(side,num,name); n++; if(name) rsDbAdd(tid,p); return; }
+      const p=r.p, renamed=name && name!==(p.temp?'':suFull(p)), renum=num!==Number(p.num);
+      if(!renamed && !renum) return;
+      n++;
+      if(renamed){ const x=parseName(name); p.fi=x.fi; p.first=x.first; p.last=x.last; }
+      const wasTemp=p.temp; p.num=num;
+      if(renamed) p.temp=false;
+      else if(p.temp) p.last='#'+num;
+      relabelPlays(p, side);
+      // A new number mid-game is usually a borrowed jersey, so it stays with this
+      // game. A real name is worth keeping.
+      if(renamed){ if(wasTemp||!p.dbId) rsDbAdd(tid,p); else dbFixPlayer(tid,p.dbId,{name:suFull(p)}).catch(e=>console.warn('name save',e)); }
+    });
+  });
+  const u=RS.uni, colorMoved=(u.home||null)!==(GAME.uniform?.home||null)||(u.away||null)!==(GAME.uniform?.away||null);
+  if(colorMoved){ GAME.uniform=u; GAME.colors=computeTeamColors(); setTeamColorVars(); }
+  rsClose(); renderPl(); updSel(); renderFeed(); renderLog(); scheduleSave();
+  if(n && _gameFinalized) afterFinalEdit();
+  flash(n||colorMoved?'Saved':'No changes','made');
+}
+function rsDbAdd(tid,p){ dbAddPlayer(tid,{name:suFull(p),num:p.num}).then(id=>{ if(id){ p.dbId=id; scheduleSave(); } }).catch(e=>{ console.warn('player save',e); flash('Saved for this game only (no signal)',''); }); }
+// Put a player's new name/number on every play already logged, here and online.
+// (Never send a second roster_set: the live page starts everyone back at zero.)
+function relabelPlays(p, side){
+  const rows=[];
+  evts.forEach(e=>{ if(e.pid!==p.id||e.side!==side) return;
+    e.pnum=p.num; e.plast=p.last; e.pfi=p.fi; e.pfirst=p.first;
+    if(e.sbid) rows.push({ id:e.sbid, player_name:pName(p), player_num:p.num||null }); });
+  if(!rows.length || !G_game_id || G_test_mode) return;
+  try{ const q=queueLoad(), by=new Map(rows.map(x=>[x.id,x])); let hit=false;
+    q.forEach(it=>{ const x=it.row&&by.get(it.row.id); if(x){ Object.assign(it.row,x); hit=true; } }); if(hit) queueSave(q); }catch(_){}
+  sendEdits(rows);
+}
+// Scoring together: if the other phone put a name on "Windham #3", pick it up.
+async function tdFetchNames(){
+  for(const side of ['home','away']) for(const p of PL[side].filter(x=>x.temp)){
+    try{
+      const rows=await sbFetch(`game_events?game_id=eq.${G_game_id}&team_id=eq.${side==='home'?G_home_team_id:G_away_team_id}&player_num=eq.${p.num}&select=player_name&order=created_at.desc&limit=1`);
+      const nm=Array.isArray(rows)&&rows[0]&&rows[0].player_name;
+      if(!nm || /#\d+$/.test(nm) || !p.temp) continue;
+      const n=parseName(nm); p.fi=n.fi; p.first=n.first; p.last=n.last; p.temp=false;
+      evts.forEach(e=>{ if(e.pid===p.id){ e.plast=p.last; e.pfi=p.fi; e.pfirst=p.first; } });
+      renderPl(); renderFeed(); renderLog(); scheduleSave();
+    }catch(e){}
+  }
 }
 
 function enterScorer(){
@@ -3562,6 +4124,7 @@ function enterScorer(){
   updFoulsDisplay('home'); updFoulsDisplay('away');
   renderFeed(); renderLog();
   setChartSide('home');
+  GAME.uniform={home:SU_UNI.home, away:SU_UNI.away}; GAME.colors=null;
   applyTeamColors();
   scheduleSave();
 }
@@ -3733,6 +4296,7 @@ async function suAcPick(e, side) {
   document.getElementById(`su-${side}-name`).value = name;
   document.getElementById(`su-${side}-short`).value = item.dataset.short;
   document.getElementById(`su-${side}-ac`).style.display='none';
+  rcReset(); SU_UNI[side]=null; ucLoadSetup();
   const errEl = document.getElementById('su-error');
   errEl.style.color = '#6b7280'; errEl.textContent = `Loading ${name} roster…`;
   // Pull this team's roster from Supabase straight into the setup form,
@@ -3856,6 +4420,7 @@ function renderAuthLine(){
         + `<a href="my_games.html" style="color:#2b3fd4">my teams &amp; games</a> · <a href="#" onclick="doSignOut();return false;" style="color:#888">sign out</a>`
       : '';
     loadMyTeams();
+    fwSync();
   });
 }
 function signInFromSetup(){ startSignIn(); }
@@ -3906,6 +4471,7 @@ function pickMyTeam(side, id){
   if(gsel) gsel.value = /girl/i.test(t.gender||'') ? 'girls' : 'boys';
   if(side==='home') G_home_team_id=t.id; else G_away_team_id=t.id;   // reuse, never recreate
   loadOwnedRoster(side, t.roster||[]);
+  rcReset(); SU_UNI[side]=null; ucLoadSetup();
   flash(`${t.school_name} loaded into ${side}`,'made');
 }
 function clearPicked(side){ if(side==='home') G_home_team_id=null; else G_away_team_id=null; }
@@ -3919,7 +4485,7 @@ function stashSetup(){
     away:{name:g('su-away-name'),short:g('su-away-short'),gender:g('su-away-gender')},
     event:g('su-event'), venue:g('su-venue'), date:g('su-date'),
     rosters:{home:SU.home.players, away:SU.away.players},
-    hId:G_home_team_id, aId:G_away_team_id
+    hId:G_home_team_id, aId:G_away_team_id, uni:SU_UNI
   };
   try{ localStorage.setItem(AUTH_RESUME_KEY, JSON.stringify(s)); }catch(e){}
 }
@@ -3935,6 +4501,7 @@ function checkAuthResume(){
   set('su-event',s.event); set('su-venue',s.venue); set('su-date',s.date);
   SU.home.players=(s.rosters&&s.rosters.home)||[];
   SU.away.players=(s.rosters&&s.rosters.away)||[];
+  Object.assign(SU_UNI, s.uni||{}); ucLoadSetup();
   suRenderRoster('home'); suRenderRoster('away');
   G_home_team_id=s.hId||null; G_away_team_id=s.aId||null;
   renderAuthLine();
@@ -4009,6 +4576,8 @@ function init(){
   checkRestore();
   renderAuthLine();
   checkAuthResume();
+  ucLoadSetup();
+  fwInit();
 }
 if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', init);
 else init();
@@ -4100,7 +4669,7 @@ async function endGame(){
   // Always give the scorer the local downloads.
   // Report first: the PDF takes a moment to build and iOS shows one share sheet
   // at a time, so leading with the CSV left a silent gap that looked broken.
-  flash('Building report\u2026','made');
+  const end = MBR.endScreen({ gameId:G_game_id, line:`${GAME.away.name} ${GAME.away.score}, ${GAME.home.name} ${GAME.home.score}` });
   generatePDF()
     .catch(e=>console.warn("pdf",e))
     .finally(()=>{ generateCSV().catch(e=>console.warn('csv',e)); });
@@ -4108,23 +4677,23 @@ async function endGame(){
 
   if(G_game_id && !G_test_mode && !_gameFinalized){
     _gameFinalized=true;
-    // final score + status
-    await sbPatch('games','id=eq.'+G_game_id,{
+    const saved = await MBR.finalizeGame(G_game_id,{
       status:'final',
       home_score:GAME.home.score, away_score:GAME.away.score,
       home_score_live:GAME.home.score, away_score_live:GAME.away.score,
       game_clock:'Final'
-    }).catch(e=>console.warn('final patch failed', e));
+    });
+    clearTimeout(_saveStateTimer); localStorage.removeItem('mbr_bb_game');
     pushFinalStats();
+    if(saved==='saved') end.set('saved','The final score is saved. Sending the report\u2026'); else end.set(saved);
     await autoUploadGameReport();
     await emailGameReport();
-    flash('Final saved · report emailed','made');
-    localStorage.removeItem('mbr_bb_game');
+    if(saved==='saved') end.set('saved','The final score and stats are saved.');
     try{ MBR.tandemStop(true); clearInterval(TD.tick); tdBadge(); }catch(e){}
     offerNextGame();
   } else if(G_test_mode){
-    flash('Test game ended — nothing saved','');
-  }
+    end.set('test');
+  } else end.set('saved','This game was already final.');
 }
 
 // Per-player final stat lines (schema-free JSON events, like football/baseball).

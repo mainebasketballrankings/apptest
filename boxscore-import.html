@@ -1993,12 +1993,15 @@ RULES:
   const resp = await fetch('https://vtwupenqieesoktonbzg.supabase.co/functions/v1/claude-proxy', {
     method: 'POST', cache: 'no-store',
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SUPABASE_ANON}` },
-    body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 8000, tools: [tool], tool_choice: { type: 'auto' },
+    body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 32000, tools: [tool], tool_choice: { type: 'auto' },
       messages: [{ role: 'user', content }] })
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok || data.type === 'error' || data.error) throw new Error(data.error?.message || `API ${resp.status}`);
-  if (data.stop_reason === 'max_tokens') throw new Error('the reply was cut off. Try fewer photos at once.');
+  // The model reasons before answering, and that reasoning counts against
+  // max_tokens; 8,000 ran out before it got to the answer, so this is 32,000.
+  console.log('[book] stop:', data.stop_reason, 'usage:', JSON.stringify(data.usage || {}));
+  if (data.stop_reason === 'max_tokens') throw new Error('the reader ran out of room before finishing. Try again, or send one team’s page at a time.');
   const use = data.content?.find(b => b.type === 'tool_use');
   if (use && use.input && Array.isArray(use.input.basketball)) {
     use.input.basketball.forEach(r => { if (r.number != null) r.number = String(r.number); });

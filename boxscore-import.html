@@ -1971,7 +1971,8 @@ RULES:
 - The team for each page comes from its TEAM line; also look for B/W (or home/visitor) marks that tie a page to a team.`;
   const content = images.map(data => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }));
   content.push({ type: 'text', text: prompt + `\n\nGive the result by calling the save_scorebook tool.` });
-  // A forced tool call always comes back as structured JSON. Free text broke on
+  // A tool call always comes back as structured JSON (forced tool_choice isn't
+  // supported by this model, so the prompt asks for it and tool_choice is auto). Free text broke on
   // things like jersey "00" written as a bare number (invalid JSON).
   const num = { type: 'number' };
   const tool = {
@@ -1992,7 +1993,7 @@ RULES:
   const resp = await fetch('https://vtwupenqieesoktonbzg.supabase.co/functions/v1/claude-proxy', {
     method: 'POST', cache: 'no-store',
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SUPABASE_ANON}` },
-    body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 8000, tools: [tool], tool_choice: { type: 'tool', name: 'save_scorebook' },
+    body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 8000, tools: [tool], tool_choice: { type: 'auto' },
       messages: [{ role: 'user', content }] })
   });
   const data = await resp.json().catch(() => ({}));

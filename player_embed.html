@@ -164,10 +164,20 @@ async function sbAll(path) {               // PostgREST caps a page at ~1,000 ro
   }
 }
 
+// The card lives in an iframe, so it can't set the browser tab or address bar
+// itself. Hand the name and readable slug to the Ghost page, which does both.
+function tellHost(name, slug) {
+  try { window.parent.postMessage({ type: 'mbr-player', name: name || '', slug: slug || '' }, '*'); } catch (e) {}
+}
+
 // ── Who is this? ────────────────────────────────────────────────────────────
 async function resolveAthlete() {
   const a = qp('athlete');
   if (a && UUID.test(a)) return a;
+  if (a) {                                   // readable link: ?athlete=carter-brathwaite
+    const r = await sb(`athletes?slug=eq.${encodeURIComponent(a.toLowerCase())}&select=id`);
+    if (r[0]) return r[0].id;
+  }
   const id = qp('id') || qp('player_id');
   if (id && UUID.test(id)) {
     const r = await sb(`players?id=eq.${id}&select=athlete_id`);
@@ -304,7 +314,7 @@ async function load() {
   }
 
   const [ath, rows, awards] = await Promise.all([
-    sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year,placeholder`),
+    sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year,placeholder,slug`),
     sb(`players?athlete_id=eq.${aid}&select=${PLAYER_COLS},teams(id,school_name,gender,logo_url,team_class,team_region)&order=season_year.desc`),
     sb(`athlete_awards?athlete_id=eq.${aid}&select=season_year,award,detail,school,sport_id&order=season_year.desc,award.asc`).catch(() => []),
   ]);
@@ -402,6 +412,7 @@ function render(ath, rows, log, oppName, awards) {
   STATE.sport = sport;
   STATE.sports = sports;
   document.title = `${ath.name || latest.name} — Maine Basketball Rankings`;
+  tellHost(ath.name || latest.name, ath.slug);
   let html = `<div id="pHead">${headHtml(sport)}</div>`;
   if (sports.length > 1) html += `<div class="sport-tabs">${sports.map(s => `<button class="sport-tab${s === sport ? ' on' : ''}" data-sport="${s}">${SPORT_LABEL[s]}</button>`).join('')}</div>`;
   html += `<div id="sportBody">${sportBody(sport)}</div>`;
@@ -507,6 +518,7 @@ function renderHistorical(ath, awards) {
   const span = playing.length ? (Math.min(...playing) === Math.max(...playing) ? seasonLabel(playing[0]) : `${seasonLabel(Math.min(...playing))} to ${seasonLabel(Math.max(...playing))}`) : '';
   const initials = ath.name.replace(/[“”"]/g, '').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
   document.title = `${ath.name} — Maine Basketball Rankings`;
+  tellHost(ath.name, ath.slug);
   document.getElementById('app').innerHTML = `
   <div class="p-header">
     <div class="p-logo-fb">${initials}</div>
@@ -656,7 +668,7 @@ function gameLog(sport, slog) {
     const pat = q.trim().replace(/[*,()]/g, '').split(/\s+/).filter(Boolean).join('*');
     if (pat.length < 2) { close(); return; }
     let ath = [];
-    try { ath = await sb(`athletes?name=ilike.*${encodeURIComponent(pat)}*&select=id,name,grad_year&order=name.asc&limit=30`); } catch (e) { return; }
+    try { ath = await sb(`athletes?name=ilike.*${encodeURIComponent(pat)}*&select=id,name,grad_year,slug&order=name.asc&limit=30`); } catch (e) { return; }
     if (my !== seq) return;
     if (!ath.length) { box.innerHTML = '<div class="psr-empty">No players found.</div>'; box.classList.add('open'); return; }
     let rows = [];
@@ -677,7 +689,7 @@ function gameLog(sport, slog) {
     box.innerHTML = items.map(a => {
       const list = by[a.id], last = Math.max(...list.map(r => r.season_year)), first = Math.min(...list.map(r => r.season_year));
       const span = list[0].hofOnly ? `Hall of Fame ${last}` : first === last ? seasonLabel(last) : `${seasonLabel(first)} to ${seasonLabel(last)}`;
-      return `<a class="psr" href="${SITE}/player/?athlete=${a.id}" target="_top"><span class="nm">${esc(a.name)}</span>
+      return `<a class="psr" href="${SITE}/player/?athlete=${encodeURIComponent(a.slug || a.id)}" target="_top"><span class="nm">${esc(a.name)}</span>
         <span class="sub">${esc(school(list))} · ${esc(sports(list))}<br>${a.grad_year ? `Class of ${a.grad_year} · ` : ''}${span}</span></a>`;
     }).join('') || '<div class="psr-empty">No players found.</div>';
     box.classList.add('open'); sel = -1;

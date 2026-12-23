@@ -7,6 +7,7 @@
   4. Publish
 
   Links from the other pages look like:
+    https://www.mainebasketballrankings.com/player/?athlete=carter-brathwaite
     https://www.mainebasketballrankings.com/player/?id=PLAYER_UUID
     https://www.mainebasketballrankings.com/player/?team=TEAM_UUID&name=First%20Last&num=12
   Every query param is passed through to the embed as-is.
@@ -26,7 +27,19 @@
     var frame = document.getElementById('player-frame');
     frame.src = 'https://app.mainebasketballrankings.com/player_embed.html' + window.location.search;
     window.addEventListener('message', function (e) {
-      if (e.data && e.data.type === 'mbr-embed-resize') frame.style.height = e.data.height + 'px';
+      if (!e.data) return;
+      if (e.data.type === 'mbr-embed-resize') frame.style.height = e.data.height + 'px';
+      // Player card loaded: name the tab after the player and swap the long ID
+      // in the address bar for the readable link (no reload; old links still work).
+      if (e.data.type === 'mbr-player' && e.origin === 'https://app.mainebasketballrankings.com') {
+        if (e.data.name) document.title = e.data.name + ' | Maine Basketball Rankings';
+        if (e.data.slug) {
+          var q = new URLSearchParams(window.location.search);
+          ['id', 'player_id', 'team', 'name', 'num'].forEach(function (k) { q.delete(k); });
+          q.set('athlete', e.data.slug);
+          history.replaceState(null, '', window.location.pathname + '?' + q.toString());
+        }
+      }
     });
   })();
 </script>

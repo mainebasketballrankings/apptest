@@ -219,6 +219,7 @@
   </div>
 </div>
 
+<script src="mbr-football-stats.js"></script>
 <script>
 const SB_URL = (window.MBREmbed ? MBREmbed.config.SUPABASE_URL : 'https://vtwupenqieesoktonbzg.supabase.co');
 const SB_KEY    = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ0d3VwZW5xaWVlc29rdG9uYnpnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI0MTA0MzgsImV4cCI6MjA4Nzk4NjQzOH0.OqkqF7NXr5LBQsQ0sl6S2o-kzQqbtBlRCLFszRnUoHA';
@@ -451,6 +452,7 @@ function setMinOptions() {
   minGames = 3;
 }
 function setSub() {
+  if (window.MBRFootballStats && MBRFootballStats.active()) return;
   document.getElementById('pageSub').textContent = season
     ? (statType === 'tourney' ? `${seasonLabel(season)} Maine Basketball Tournament` : `${seasonLabel(season)} Regular Season`)
     : '';
@@ -478,6 +480,7 @@ function setRegionConfOptions() {
   activeConf   = fill('confSel', 'CONF', activeConf);
 }
 function syncUrl() {
+  if (window.MBRFootballStats && MBRFootballStats.active()) return;
   try { const u = new URL(location.href); u.searchParams.set('type', statType); u.searchParams.set('season', season); history.replaceState(null, '', u); } catch (e) {}
 }
 async function refresh() {
@@ -806,6 +809,10 @@ function renderTeamDetail(team) {
 }
 
 // ── INIT ──────────────────────────────────────────────────────────
+// Football lives in mbr-football-stats.js. If that file doesn't load, the page
+// is just basketball, as before.
+const startFootball = window.MBRFootballStats && MBRFootballStats.init();
+if (startFootball) { MBRFootballStats.show(); season = null; }
 setType(statType);
 </script>
 

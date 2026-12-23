@@ -170,7 +170,22 @@
     return fetch(CONFIG.SUPABASE_URL + '/rest/v1/' + path, { headers: { apikey: CONFIG.SUPABASE_KEY, Authorization: 'Bearer ' + CONFIG.SUPABASE_KEY } })
       .then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; });
   }
-  function tagMilestones(root) {
+  // Small "★ 3" pill: how many awards the player won that season, in that sport.
+  // Career points have their own pill and the Hall of Fame isn't a season award.
+  function awardPill(list, href) {
+    var b = document.createElement('a');
+    b.className = 'mbr-award-tag';
+    b.href = href; b.target = '_blank'; b.rel = 'noopener';
+    b.textContent = '\u2605' + list.length;
+    b.title = list.join(' \u00b7 ');
+    b.setAttribute('aria-label', list.length + (list.length === 1 ? ' award: ' : ' awards: ') + list.join(', '));
+    b.style.cssText = 'display:inline-block;margin-left:5px;padding:0 4px;border-radius:3px;font-size:10px;font-weight:700;' +
+      'line-height:1.5;vertical-align:1px;letter-spacing:.3px;text-decoration:none;background:#fdf3d7;color:#8a6100;border:1px solid #ecd9a0;';
+    return b;
+  }
+  // opts.awards: also show that season's award count (team pages).
+  function tagMilestones(root, opts) {
+    var wantAwards = !!(opts && opts.awards);
     var links = Array.prototype.filter.call((root || document).querySelectorAll('a.plink:not([data-pts-done])'), function (a) {
       return /[?&]id=[0-9a-f-]{36}/i.test(a.getAttribute('href') || '');
     });
@@ -178,19 +193,34 @@
     var pids = [];
     links.forEach(function (a) { a.setAttribute('data-pts-done', '1'); var m = a.getAttribute('href').match(/[?&]id=([0-9a-f-]{36})/i); if (pids.indexOf(m[1]) < 0) pids.push(m[1]); });
     var chunks = []; for (var i = 0; i < pids.length; i += 80) chunks.push(pids.slice(i, i + 80));
-    return Promise.all(chunks.map(function (c) { return restGet('players?id=in.(' + c.join(',') + ')&select=id,athlete_id'); }))
+    return Promise.all(chunks.map(function (c) { return restGet('players?id=in.(' + c.join(',') + ')&select=id,athlete_id,season_year,sport_id'); }))
       .then(function (res) {
-        var ath = {}; [].concat.apply([], res).forEach(function (r) { if (r.athlete_id) ath[r.id] = r.athlete_id; });
-        var aids = Object.keys(ath).map(function (k) { return ath[k]; }).filter(function (v, i, a) { return a.indexOf(v) === i; });
+        var ath = {}; [].concat.apply([], res).forEach(function (r) { if (r.athlete_id) ath[r.id] = r; });
+        var aids = Object.keys(ath).map(function (k) { return ath[k].athlete_id; }).filter(function (v, i, a) { return a.indexOf(v) === i; });
         if (!aids.length) return;
         var ac = []; for (var j = 0; j < aids.length; j += 80) ac.push(aids.slice(j, j + 80));
-        return Promise.all(ac.map(function (c) { return restGet('athlete_awards?athlete_id=in.(' + c.join(',') + ')&award=in.(%221,000%20Points%22,%222,000%20Points%22)&select=athlete_id,award'); }))
+        var which = wantAwards ? '&award=neq.Maine%20Basketball%20HOF' : '&award=in.(%221,000%20Points%22,%222,000%20Points%22)';
+        return Promise.all(ac.map(function (c) { return restGet('athlete_awards?athlete_id=in.(' + c.join(',') + ')' + which + '&select=athlete_id,award,detail,season_year,sport_id&order=award'); }))
           .then(function (r2) {
-            var best = {}; [].concat.apply([], r2).forEach(function (w) { best[w.athlete_id] = (best[w.athlete_id] === '2K' || /^2/.test(w.award)) ? '2K' : '1K'; });
+            var best = {}, won = {};
+            [].concat.apply([], r2).forEach(function (w) {
+              if (/^[12],000 Points$/.test(w.award)) best[w.athlete_id] = (best[w.athlete_id] === '2K' || /^2/.test(w.award)) ? '2K' : '1K';
+              else (won[w.athlete_id] = won[w.athlete_id] || []).push(w);
+            });
             links.forEach(function (a) {
-              var pid = a.getAttribute('href').match(/[?&]id=([0-9a-f-]{36})/i)[1];
-              var k = best[ath[pid]];
-              if (k && !(a.nextSibling && a.nextSibling.className === 'mbr-pts-tag')) a.parentNode.insertBefore(milestonePill(k), a.nextSibling);
+              var href = a.getAttribute('href');
+              var r = ath[href.match(/[?&]id=([0-9a-f-]{36})/i)[1]];
+              if (!r) return;
+              var after = a, k = best[r.athlete_id];
+              if (k) {
+                if (!(a.nextSibling && a.nextSibling.className === 'mbr-pts-tag')) a.parentNode.insertBefore(milestonePill(k), a.nextSibling);
+                after = a.nextSibling;
+              }
+              if (!wantAwards) return;
+              var list = (won[r.athlete_id] || []).filter(function (w) {
+                return w.season_year === r.season_year && (!w.sport_id || !r.sport_id || w.sport_id === r.sport_id);
+              }).map(function (w) { return w.award + (w.detail ? ' (' + w.detail + ')' : ''); });
+              if (list.length) after.parentNode.insertBefore(awardPill(list, href), after.nextSibling);
             });
           });
       });

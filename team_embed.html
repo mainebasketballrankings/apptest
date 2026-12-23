@@ -16,7 +16,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800;900&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="mbr-season.js"></script>
-<script src="mbr-embed.js"></script>
+<script src="mbr-embed.js?v=2"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
@@ -553,7 +553,7 @@ async function bballSeasonHtml(tid, games, players) {
       <div class="section-header"><span>Regular Season Stats</span></div>
       <div class="roster-wrap">
         <table class="rt">
-          <thead><tr><th>#</th><th style="position:sticky;left:0;background:var(--bg);z-index:3">Name</th><th class="rt-stat-gap-th"></th>
+          <thead><tr><th>#</th><th style="position:sticky;left:0;background:#fff;z-index:3">Name</th><th class="rt-stat-gap-th"></th>
             <th>GP</th><th>PTS</th><th>PPG</th><th>RPG</th><th>APG</th><th>SPG</th><th>BPG</th><th>FG%</th><th>3P%</th><th>FT%</th></tr></thead>
           <tbody>${body}</tbody>
         </table>
@@ -665,7 +665,12 @@ async function load() {
     // and land the visitor on an empty page. Newest first. If the team has only
     // ever played one season there is nothing to switch between, so it stays a
     // plain chip.
-    const availableSeasons = [...new Set((seasonRows || []).map(r => r.season_year))]
+    // Football seasons loaded as season totals have a roster but no games.
+    let rosterSeasons = [];
+    if (sport === 'football') {
+      rosterSeasons = await sb(`players?team_id=eq.${tid}&season_year=lt.${MBR_SEASON.current()}&select=season_year&limit=2000`).catch(() => []);
+    }
+    const availableSeasons = [...new Set([...(seasonRows || []), ...(rosterSeasons || [])].map(r => r.season_year))]
       .filter(Boolean).sort((a, b) => b - a);
     if (!availableSeasons.includes(seasonYear)) availableSeasons.unshift(seasonYear);
 
@@ -1208,7 +1213,7 @@ async function load() {
           rows.sort((a, b) => (parseInt(a.number) || 999) - (parseInt(b.number) || 999));
           const numCell  = r => `<td class="rt-num">${r.number != null && r.number !== '' ? r.number : '—'}</td>`;
           const nameCell = r => `<td class="rt-name">${plink(r.name, r.pid, tid, r.number)}</td>`;
-          const nameTh   = '<th>#</th><th style="position:sticky;left:0;background:var(--bg);z-index:3">Name</th><th class="rt-stat-gap-th"></th>';
+          const nameTh   = '<th>#</th><th style="position:sticky;left:0;background:#fff;z-index:3">Name</th><th class="rt-stat-gap-th"></th>';
           const gap      = '<td class="rt-stat-gap"></td>';
           const avg = (y, n) => n ? (y / n).toFixed(1) : '';
 
@@ -1223,7 +1228,7 @@ async function load() {
               head:['TKL','AST','TOT','SK','INT','PD'], cells: s => [s.tkl, s.ast, s.tkl + s.ast, s.sk, s.dint, s.pd] },
           ].filter(c => rows.some(r => c.has(r.s)));
 
-          const bioHead = '<th>#</th><th style="position:sticky;left:0;background:var(--bg);z-index:3">Name</th>'
+          const bioHead = '<th>#</th><th style="position:sticky;left:0;background:#fff;z-index:3">Name</th>'
             + '<th style="text-align:center">Pronunciation</th><th style="text-align:center">Pos</th><th style="text-align:center">Grade</th>';
           const bioBody = rows.filter(r => r.pos !== undefined || r.grade !== undefined).map(r =>
             `<tr>${numCell(r)}${nameCell(r)}<td class="rt-pron">${r.pron || ''}</td><td class="rt-pos">${r.pos || ''}</td><td class="rt-grade" style="text-align:center">${r.grade || ''}</td></tr>`).join('');
@@ -1264,7 +1269,7 @@ async function load() {
         const isBball = sport === 'basketball';
         const isBase  = sport === 'baseball' || sport === 'softball';
         const headCells = [
-          '<th>#</th>','<th style="position:sticky;left:0;background:var(--bg);z-index:3">Name</th>',
+          '<th>#</th>','<th style="position:sticky;left:0;background:#fff;z-index:3">Name</th>',
           '<th style="text-align:center">Pronunciation</th>',
           ...(isBball ? ['<th style="text-align:center">Ht</th>'] : []),
           '<th style="text-align:center">Pos</th>','<th style="text-align:center">Grade</th>',
@@ -1432,7 +1437,7 @@ async function load() {
       ${adBannerHtml}
       ${rosterHtml}`;
     if (window.MBREmbed && MBREmbed.tagHOF) MBREmbed.tagHOF(app);
-    if (window.MBREmbed && MBREmbed.tagMilestones) MBREmbed.tagMilestones(app);
+    if (window.MBREmbed && MBREmbed.tagMilestones) MBREmbed.tagMilestones(app, { awards: true });
 
     document.title = `${team.school_name} ${SPORT_NAME[sport] || ''} — Maine Basketball Rankings`;
 

@@ -408,11 +408,11 @@ function logoEl(url, name, sz = 40) {
 // ── DATE NAV ──────────────────────────────────────────
 let currentDate = null;
 
-async function loadGamesForDate(date) {
+async function loadGamesForDate(date, unknown = false) {
   // No season_year filter: an exact game_date already pins down the season, and
   // hardcoding one meant dates outside it came back empty ("No games on this date").
   const games = await api(
-    `games?game_date=eq.${date}&status=in.(final,scheduled,postponed,active)` +
+    `games?game_date=eq.${date}&date_unknown=eq.${unknown}&status=in.(final,scheduled,postponed,active)` +
     `&select=id,sport_id,home_team:home_team_id(school_name),away_team:away_team_id(school_name)` +
     `&order=sport_id,home_team_id&limit=100`
   );
@@ -432,7 +432,14 @@ async function loadGamesForDate(date) {
   });
 }
 
-function setDateLabel(date) {
+// "1977-78" for season_year 1978.
+function seasonLbl(sy) { return `${sy - 1}-${String(sy).slice(2)}`; }
+
+function setDateLabel(date, g) {
+  if (g && g.date_unknown) {
+    document.getElementById('dateLabel').textContent = `${seasonLbl(g.season_year)} · date unknown`;
+    return;
+  }
   const d = new Date(date + 'T12:00:00');
   document.getElementById('dateLabel').textContent =
     d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
@@ -544,7 +551,7 @@ async function searchGames(qRaw) {
   // gender lives on the team, not the game — without it, the boys' and girls'
   // soccer games between the same two schools on the same day are two
   // identical-looking rows.
-  const sel = `id,game_date,sport_id,status,home_score,away_score,` +
+  const sel = `id,game_date,date_unknown,season_year,sport_id,status,home_score,away_score,` +
               `home_team:home_team_id(school_name,gender),` +
               `away_team:away_team_id(school_name,gender)`;
   const today = todayStr();
@@ -578,7 +585,8 @@ function renderSearchResults(games) {
     const d = new Date(g.game_date + 'T12:00:00');
     // Results span seasons (the same matchup recurs each year), so the year
     // isn't decoration here — without it two rows can look identical.
-    const date = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    const date = g.date_unknown ? `${seasonLbl(g.season_year)} season`
+      : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
     const sport = SPORT_LABELS[g.sport_id] || '';
     const away = g.away_team?.school_name || '?';
     const home = g.home_team?.school_name || '?';
@@ -705,8 +713,10 @@ async function init() {
   currentDate   = g.game_date;
 
   // Wire date nav
-  setDateLabel(currentDate);
-  await loadGamesForDate(currentDate);
+  // A historical game with no known date has a placeholder game_date: label it
+  // by season, and list only other undated games that share the placeholder.
+  setDateLabel(currentDate, g);
+  await loadGamesForDate(currentDate, !!g.date_unknown);
   wireDateNav(gameId);
   const ht      = g.home_team || {};
   const at      = g.away_team || {};
@@ -793,7 +803,7 @@ async function init() {
     <div class="matchup-card">
       <div class="matchup-top">
         <span class="matchup-sport">${sport}</span>
-        <span class="matchup-date">${fdt(g.game_date)}</span>
+        <span class="matchup-date">${g.date_unknown ? `${seasonLbl(g.season_year)} season · date unknown` : fdt(g.game_date)}</span>
         ${(g.venue || g.location) ? `<span class="matchup-venue">📍 ${g.venue || g.location}</span>` : ''}
       </div>
 
@@ -1216,6 +1226,7 @@ function renderBasketballBox(box, homeId, awayId, homeName, awayName) {
   // rebounds or assists), so it shows a dash rather than a row of zeros.
   const given = (...keys) => all.some(p => keys.some(k => p[k] != null && p[k] !== ''));
   const DASH = '—';
+  const has = (p, ...keys) => keys.some(k => p[k] != null && p[k] !== '');
   // Scorebook rows carry 2s (fg2) and 3s (tpm) instead of field goals.
   all.forEach(p => { if ((p.fgm == null || p.fgm === '') && p.fg2 != null) p.fgm = n(p.fg2) + n(p.tpm); });
   const showMin = all.some(p => n(p.mins) > 0);
@@ -1232,12 +1243,14 @@ function renderBasketballBox(box, homeId, awayId, homeName, awayName) {
     ['FG',  given('fgm','fga')        ? p => ma(p.fgm, p.fga, 'fga') : () => DASH],
     ['3PT', given('tpm','tpa')        ? p => ma(p.tpm, p.tpa, 'tpa') : () => DASH],
     ['FT',  given('ftm','fta')        ? p => ma(p.ftm, p.fta, 'fta') : () => DASH],
-    ['REB', given('reb','oreb','dreb') ? p => reb(p) : () => DASH, p => given('reb','oreb','dreb') && reb(p) >= 10],
-    ['AST', given('ast') ? p => n(p.ast) : () => DASH, p => given('ast') && n(p.ast) >= 5],
-    ['STL', given('stl') ? p => n(p.stl) : () => DASH],
-    ['BLK', given('blk') ? p => n(p.blk) : () => DASH],
-    ['TO',  given('to')  ? p => n(p.to)  : () => DASH],
-    ['PF',  given('fls') ? p => n(p.fls) : () => DASH],
+    // Per player too: a scorebook row with rebounds/assists added by hand for one
+    // kid shouldn't turn everyone else's blank into a 0.
+    ['REB', given('reb','oreb','dreb') ? p => has(p,'reb','oreb','dreb') ? reb(p) : DASH : () => DASH, p => has(p,'reb','oreb','dreb') && reb(p) >= 10],
+    ['AST', given('ast') ? p => has(p,'ast') ? n(p.ast) : DASH : () => DASH, p => has(p,'ast') && n(p.ast) >= 5],
+    ['STL', given('stl') ? p => has(p,'stl') ? n(p.stl) : DASH : () => DASH],
+    ['BLK', given('blk') ? p => has(p,'blk') ? n(p.blk) : DASH : () => DASH],
+    ['TO',  given('to')  ? p => has(p,'to')  ? n(p.to)  : DASH : () => DASH],
+    ['PF',  given('fls') ? p => has(p,'fls') ? n(p.fls) : DASH : () => DASH],
   ];
   const pct = (m, a) => a > 0 ? Math.round(m / a * 100) + '%' : '—';
 
@@ -1255,8 +1268,14 @@ function renderBasketballBox(box, homeId, awayId, homeName, awayName) {
     }).join('');
     const t = {};
     ['mins','pts','fgm','fga','tpm','tpa','ftm','fta','ast','stl','blk','to','fls']
-      .forEach(k => t[k] = players.reduce((s, p) => s + n(p[k]), 0));
-    t.reb = players.reduce((s, p) => s + reb(p), 0);
+      .forEach(k => { if (players.some(p => has(p, k))) t[k] = players.reduce((s, p) => s + n(p[k]), 0); });
+    if (players.some(p => has(p, 'reb', 'oreb', 'dreb'))) t.reb = players.reduce((s, p) => s + reb(p), 0);
+    // Only a full box (every player) gets a team total for that stat; one kid's
+    // hand-added rebounds in a scorebook game isn't a team total.
+    ['reb','ast','stl','blk','to','fls'].forEach(k => {
+      const ks = k === 'reb' ? ['reb','oreb','dreb'] : [k];
+      if (!players.every(p => has(p, ...ks))) delete t[k];
+    });
     const totals = `<tr class="bb-total">
         <td class="left">Team</td>
         ${cols.map(([, get]) => `<td>${get(t)}</td>`).join('')}

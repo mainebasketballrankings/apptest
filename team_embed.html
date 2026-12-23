@@ -296,6 +296,12 @@ function resolveMinDenom(cutoffRows) {
   return star && star.min_denom ? +star.min_denom : 12;
 }
 
+// Historical games with no known date carry a placeholder game_date that only keeps
+// the book's order; show a dash instead of the fake date.
+function gdate(g) {
+  return g.date_unknown ? '<span title="Date unknown" style="color:var(--gray)">—</span>' : fdt(g.game_date);
+}
+
 function resolveRegEnd(cutoffRows, className, seasonYear) {
   const rows = cutoffRows || [];
   const exact = className && rows.find(r => r.class_name === className);
@@ -1028,7 +1034,7 @@ async function load() {
         ? `${oppRecordMap[oid].w}-${oppRecordMap[oid].p - oppRecordMap[oid].w}` : null;
 
       return `<tr>
-        <td class="dtxt">${fdt(g.game_date)}${tb}</td>
+        <td class="dtxt">${gdate(g)}${tb}</td>
         <td>
           <div class="opp-cell">
             ${at}
@@ -1098,7 +1104,7 @@ async function load() {
         const scoreTxt = fin ? `${ms}–${ops}` : (g.status === 'scheduled' ? 'Sched.' : 'Live');
         const evtLabel = g.event ? `<div style="font-size:11px;color:var(--gray);margin-top:1px">${g.event}</div>` : '';
         return `<tr>
-          <td class="dtxt">${fdt(g.game_date)}</td>
+          <td class="dtxt">${gdate(g)}</td>
           <td>
             <div class="opp-cell">
               ${at}

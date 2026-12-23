@@ -617,7 +617,7 @@ function plink(p, team) {
 
 async function fetchSchedule(teamId, season) {
   const { data } = await _sb.from('games')
-    .select(`id, game_date, game_time, status, home_score, away_score, is_tournament, is_preseason, is_summer, event, owner_id, stats_uploaded, stats_source,
+    .select(`id, game_date, date_unknown, game_time, status, home_score, away_score, is_tournament, is_preseason, is_summer, event, owner_id, stats_uploaded, stats_source,
              home_team_id, away_team_id,
              home_team:home_team_id(school_name), away_team:away_team_id(school_name)`)
     .eq('season_year', season)
@@ -864,7 +864,7 @@ function buildPacketHTML(mx, sched, rosters) {
   const meetings = sched.home.filter(g => g.id !== game.id && g.status === 'final' &&
     (g.home_team_id === away.id || g.away_team_id === away.id));
   const meetHTML = meetings.length ? `<h3>Earlier meetings</h3><ul class="meet">${meetings.map(g =>
-    `<li>${dateShort(g.game_date)}: ${esc(g.away_team?.school_name)} ${g.away_score}, ${esc(g.home_team?.school_name)} ${g.home_score}</li>`).join('')}</ul>` : '';
+    `<li>${g.date_unknown ? '—' : dateShort(g.game_date)}: ${esc(g.away_team?.school_name)} ${g.away_score}, ${esc(g.home_team?.school_name)} ${g.home_score}</li>`).join('')}</ul>` : '';
 
   const page1 = `
   <section class="pg">
@@ -921,7 +921,7 @@ function buildPacketHTML(mx, sched, rosters) {
         res = `<span class="up">${g.game_time ? fmtTime(g.game_time) : ''}</span>`;
       }
       const cls = [g.id === game.id ? 'this' : '', g.is_tournament ? 'po' : ''].join(' ').trim();
-      return `<tr class="${cls}"><td>${dateShort(g.game_date)}</td>
+      return `<tr class="${cls}"><td>${g.date_unknown ? '—' : dateShort(g.game_date)}</td>
         <td>${isHome ? 'vs' : '@'} ${esc(opp || '?')}${oppRec}${common.has(oppId) ? ' <span class="cm">◆</span>' : ''}</td>
         <td class="res">${res}</td></tr>`;
     }).join('');

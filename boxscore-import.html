@@ -1970,18 +1970,45 @@ RULES:
 - Ignore personal fouls, time-outs, team fouls, turnovers and quarters played.
 - The team for each page comes from its TEAM line; also look for B/W (or home/visitor) marks that tie a page to a team.`;
   const content = images.map(data => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }));
-  content.push({ type: 'text', text: prompt });
+  content.push({ type: 'text', text: prompt + `\n\nGive the result by calling the save_scorebook tool.` });
+  // A forced tool call always comes back as structured JSON. Free text broke on
+  // things like jersey "00" written as a bare number (invalid JSON).
+  const num = { type: 'number' };
+  const tool = {
+    name: 'save_scorebook',
+    description: 'Save the players and scores read from the scorebook pages.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        game: { type: 'object', properties: { home_team: { type: 'string' }, away_team: { type: 'string' }, home_score: num, away_score: num } },
+        basketball: { type: 'array', items: { type: 'object', properties: {
+          team: { type: 'string' }, name: { type: 'string' }, last: { type: 'string' }, number: { type: 'string', description: 'jersey digits as text, e.g. "00"' },
+          pts: num, fg2: num, tpm: num, ftm: num, fta: num }, required: ['team', 'name'] } },
+        warnings: { type: 'array', items: { type: 'string' } }
+      },
+      required: ['game', 'basketball']
+    }
+  };
   const resp = await fetch('https://vtwupenqieesoktonbzg.supabase.co/functions/v1/claude-proxy', {
     method: 'POST', cache: 'no-store',
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SUPABASE_ANON}` },
-    body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 8000, messages: [{ role: 'user', content }] })
+    body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 8000, tools: [tool], tool_choice: { type: 'tool', name: 'save_scorebook' },
+      messages: [{ role: 'user', content }] })
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok || data.type === 'error' || data.error) throw new Error(data.error?.message || `API ${resp.status}`);
+  if (data.stop_reason === 'max_tokens') throw new Error('the reply was cut off. Try fewer photos at once.');
+  const use = data.content?.find(b => b.type === 'tool_use');
+  if (use && use.input && Array.isArray(use.input.basketball)) {
+    use.input.basketball.forEach(r => { if (r.number != null) r.number = String(r.number); });
+    return use.input;
+  }
+  // Fallback: plain-text JSON.
   const raw = data.content?.find(b => b.type === 'text')?.text || '';
   let body = raw.replace(/```json\n?|```/g, '').trim();
   const a = body.indexOf('{'), b = body.lastIndexOf('}');
   if (a >= 0 && b > a) body = body.slice(a, b + 1);
+  body = body.replace(/("number"\s*:\s*)(\d+)/g, '$1"$2"');   // bare jersey numbers like 00
   try { return JSON.parse(body); }
   catch (e) { console.error('[book] unparseable reply:', raw); throw new Error('the reply wasn’t readable. Try again, or retake the photos.'); }
 }

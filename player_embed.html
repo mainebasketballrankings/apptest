@@ -682,12 +682,14 @@ function gameLog(sport, slog) {
     const by = {};
     rows.forEach(r => (by[r.athlete_id] = by[r.athlete_id] || []).push(r));
     // Historical award winners have no roster rows; list them by their award years and school.
-    const noRows = ath.filter(a => !by[a.id]).map(a => a.id);
+    // Same for kids whose only roster is an all-star team, so their real school shows.
+    const isStar = r => r.teams && (r.teams.team_region === 'Lobster Bowl' || r.teams.team_class === 'ALL');
+    const noRows = ath.filter(a => !by[a.id] || by[a.id].every(isStar)).map(a => a.id);
     let aw = [];
-    if (noRows.length) { try { aw = await sb(`athlete_awards?athlete_id=in.(${noRows.join(',')})&select=athlete_id,season_year,award,school`); } catch (e) {} }
+    if (noRows.length) { try { aw = await sb(`athlete_awards?athlete_id=in.(${noRows.join(',')})&select=athlete_id,season_year,sport_id,award,school`); } catch (e) {} }
     if (my !== seq) return;
-    aw.forEach(w => { if (/HOF/.test(w.award)) return; (by[w.athlete_id] = by[w.athlete_id] || []).push({ season_year: w.season_year, sport_id: BASKETBALL_ID, teams: w.school ? { school_name: w.school } : null }); });
-    aw.forEach(w => { if (!by[w.athlete_id]) by[w.athlete_id] = [{ season_year: w.season_year, sport_id: BASKETBALL_ID, teams: null, hofOnly: true }]; });
+    aw.forEach(w => { if (/HOF/.test(w.award)) return; (by[w.athlete_id] = by[w.athlete_id] || []).push({ season_year: w.season_year, sport_id: w.sport_id || BASKETBALL_ID, teams: w.school ? { school_name: w.school } : null }); });
+    aw.forEach(w => { if (!by[w.athlete_id]) by[w.athlete_id] = [{ season_year: w.season_year, sport_id: w.sport_id || BASKETBALL_ID, teams: null, hofOnly: true }]; });
     const school = list => { const r = (list || []).find(x => x.teams && x.teams.team_region !== 'Lobster Bowl' && x.teams.team_class !== 'ALL') || (list || [])[0]; return r && r.teams ? r.teams.school_name : ''; };
     const sports = list => [...new Set((list || []).map(r => SPORT_LABEL[SPORT_BY_ID[r.sport_id]]).filter(Boolean))].join(', ');
     const items = ath.filter(a => by[a.id]).sort((x, y) => Math.max(...by[y.id].map(r => r.season_year)) - Math.max(...by[x.id].map(r => r.season_year)) || x.name.localeCompare(y.name));

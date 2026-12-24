@@ -1103,7 +1103,8 @@ ${pdfText}`;
 // matched and a duplicate got created. Last names skip both.
 const NAME_SUFFIX = /^(jr|sr|ii|iii|iv|v)$/;
 function cleanName(name) {
-  return (name || '').replace(/\*/g, ' ').replace(/\s+/g, ' ').trim();
+  return (name || '').replace(/\*/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/^(C\S*) Braithwaite$/i, '$1 Brathwaite');   // Cony's Carter: misspelled on an old roster
 }
 function lastNameKey(name) {
   const words = cleanName(name).toLowerCase().split(' ')
@@ -2144,6 +2145,10 @@ async function finishParse(parsed) {
         return nm ? !JUNK.test(nm) : !!String(p.number || '').trim();
       });
     });
+    TABS_BY_KIND[currentKind].forEach(tab => parsed[tab].forEach(p => {
+      const nm = cleanName(p.name);
+      if (/ Brathwaite$/.test(nm)) { p.name = nm; p.last = 'Brathwaite'; }
+    }));
     renderPreview(parsed);
     // One-team box score: say so up front rather than look like a failure.
     const teamsWithRows = new Set(TABS_BY_KIND[currentKind]

@@ -148,10 +148,16 @@
     padding: 9px 14px; border-radius: 6px; }
   .up-btn:hover { background: var(--green2); }
 
+  .season { margin-top: 12px; display: flex; align-items: center; gap: 8px; font: 700 13px 'Barlow Condensed', sans-serif;
+    letter-spacing: .5px; text-transform: uppercase; color: var(--gray); }
+  .season select { font: 600 16px 'Barlow Condensed', sans-serif; color: var(--ink); padding: 7px 10px; min-height: 38px;
+    border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+
   .state { padding: 60px 16px; text-align: center; color: var(--lgray); }
   .spinner { width: 26px; height: 26px; border: 3px solid var(--border); border-top-color: var(--green2);
     border-radius: 50%; animation: spin .7s linear infinite; margin: 0 auto 12px; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  .also { font-size: 13px; color: var(--gray); margin-top: 10px; line-height: 1.5; }
   .updated { font-size: 12px; color: var(--lgray); margin-top: 10px; text-align: right; }
 
   @media (max-width: 760px) {
@@ -168,9 +174,11 @@
 
   <div class="tabs" id="sportTabs"></div>
   <div class="tabs under" id="genderTabs"></div>
+  <div class="season" id="seasonWrap" style="display:none"><label for="seasonSel">Season</label><select id="seasonSel"></select></div>
   <div class="tabs cls" id="classTabs" style="margin-top:12px"></div>
   <div class="scroll-hint">Scroll sideways to see the whole bracket →</div>
   <div class="bracket-scroll"><div class="bracket" id="bracket"><div class="state"><div class="spinner"></div>Loading…</div></div></div>
+  <div class="also" id="also"></div>
   <div class="updated" id="updated"></div>
 </div>
 <div class="pop" id="pop" role="dialog" aria-live="polite"></div>
@@ -191,15 +199,18 @@ const SPORTS = {
   // (A, 8-man) or one 8-team bracket (C). A class only appears once every seed
   // in it is locked, so a class with a week left stays hidden on its own.
   football:    { label: 'Football',     id: 'fa905ca5-f416-409b-81ac-777179ee5576', genders: ['Boys'],          regions: true,  score: ['Points for/gm', 'Points against/gm'], noTies: true },
+  // first: oldest season with a bracket. skip: no tournament that year (2021, Covid).
+  basketball:  { label: 'Basketball',   id: 'b31ab283-b28e-4ba8-9684-b1cf30cea219', genders: ['Boys', 'Girls'], regions: true,  score: ['Points for/gm', 'Points against/gm'], noTies: true, first: 2001, skip: [2021] },
 };
-const CLASS_ORDER = ['A', 'B', 'C', 'D', 'S', '8', '8Large', '8Small'];
+const FIRST_SEASON = 2027;   // every other sport's brackets start in fall 2026
+const CLASS_ORDER = ['AA', 'A', 'B', 'C', 'D', 'S', '8', '8Large', '8Small'];
 const CLASS_NAME = { '8': '8-Man', '8Large': '8-Man Large', '8Small': '8-Man Small' };
 const clsName = c => CLASS_NAME[c] || `Class ${c}`;
 const regionName = reg => { const [c, ...r] = String(reg || '').split(' '); return [CLASS_NAME[c] || c, ...r].join(' '); };
 // Workbook codes shorten the 8-man classes (8LargeNorthSemis14 -> 8L)
 const SLOT_CLASS = { '8Large': '8L', '8Small': '8S' };
-const ROUND_NO = { play_in: 1, quarters: 2, semis: 3, regional: 4, gold_ball: 5 };
-const ROUND_LABEL = { play_in: 'Play-In', quarters: 'Quarterfinal', semis: 'Semifinal', regional: 'Regional Final', gold_ball: 'Gold Ball' };
+const ROUND_NO = { prelim0: 0.25, prelim: 0.5, play_in: 1, quarters: 2, semis: 3, regional: 4, gold_ball: 5 };
+const ROUND_LABEL = { prelim0: 'First Round', prelim: 'First Round', play_in: 'Play-In', quarters: 'Quarterfinal', semis: 'Semifinal', regional: 'Regional Final', gold_ball: 'Gold Ball' };
 // 16-slot bracket in quarter order — the same pairing as the workbook codes.
 const PAIRS = [[1, 16], [8, 9], [4, 13], [5, 12], [2, 15], [7, 10], [3, 14], [6, 11]];
 
@@ -215,7 +226,20 @@ let sport = SPORTS[qs.get('sport')] ? qs.get('sport') : 'soccer';
 let gender = qs.get('gender') || SPORTS[sport].genders[0];
 if (!SPORTS[sport].genders.includes(gender)) gender = SPORTS[sport].genders[0];
 let cls = qs.get('class') || null;
-const cache = {};          // `${sport}|${gender}` -> data
+// Season being shown. null = the current one (or last year's, until this year's is set).
+let season = +qs.get('season') || null;
+const seasonsOf = sp => {
+  const out = [];
+  for (let y = SEASON; y >= Math.min(SEASON, SPORTS[sp].first || FIRST_SEASON); y--) if (!(SPORTS[sp].skip || []).includes(y)) out.push(y);
+  return out;
+};
+if (season && !seasonsOf(sport).includes(season)) season = null;
+let shown = season || SEASON;                    // the season on screen
+const isPast = () => shown < SEASON;
+// Basketball runs across the new year (2025-26); the fall sports are one year.
+const seasonName = y => sport === 'basketball' ? `${y - 1}-${String(y).slice(2)}` : String(y - 1);
+const cacheKey = () => `${sport}|${gender}|${shown}`;
+const cache = {};          // `${sport}|${gender}|${season}` -> data
 let schools = null;        // school_name -> { display, alt }
 let nodesById = {};        // rendered game key -> node
 let popKey = null;
@@ -254,10 +278,10 @@ async function loadSchools() {
   return schools;
 }
 
-const TGAME_SELECT = 'id,home_team_id,away_team_id,home_score,away_score,home_score_live,away_score_live,status,game_date,game_time,location,event,home_seed,away_seed,is_neutral_site';
+const TGAME_SELECT = 'id,home_team_id,away_team_id,home_score,away_score,home_score_live,away_score_live,status,game_date,game_time,location,event,home_seed,away_seed,is_neutral_site,date_unknown,host_unknown';
 
 async function loadData(force) {
-  const key = `${sport}|${gender}`;
+  const key = cacheKey(), yr = shown, past = isPast();
   if (cache[key] && !force) return cache[key];
   const S = SPORTS[sport];
   const teams = await rest(`teams?sport_id=eq.${S.id}&gender=eq.${gender}&owner_id=is.null&select=id,school_name,logo_url,team_class,team_region`);
@@ -268,54 +292,54 @@ async function loadData(force) {
   const snap = {};
   // rankings_latest: one row per team, its newest snapshot.
   for (let i = 0; i < ids.length; i += 80) {
-    const rows = await rest(`rankings_latest?season_year=eq.${SEASON}&team_id=in.${inList(ids.slice(i, i + 80))}` +
+    const rows = await rest(`rankings_latest?season_year=eq.${yr}&team_id=in.${inList(ids.slice(i, i + 80))}` +
       `&select=team_id,snapshot_date,tournament_odds,wins,losses,ties,avg_pf,avg_pa,sos_rank`);
     rows.forEach(r => { snap[r.team_id] = r; });
   }
   // Same 10-day window as before: a team whose newest snapshot is stale
   // (dropped out of the push weeks ago) shouldn't feed old odds into a bracket.
   const newest = Object.values(snap).reduce((m, r) => r.snapshot_date > m ? r.snapshot_date : m, '');
-  if (newest) {
+  if (newest && !past) {
     const cut = new Date(new Date(newest + 'T12:00:00') - 10 * 864e5).toISOString().slice(0, 10);
     Object.keys(snap).forEach(k => { if (snap[k].snapshot_date < cut) delete snap[k]; });
   }
   // Fallback to the full table if the view has nothing for this season.
-  if (ids.length && !Object.keys(snap).length) {
-    const top = await rest(`rankings_snapshots?season_year=eq.${SEASON}&team_id=in.${inList(ids.slice(0, 60))}&order=snapshot_date.desc&select=snapshot_date&limit=1`);
+  if (!past && ids.length && !Object.keys(snap).length) {
+    const top = await rest(`rankings_snapshots?season_year=eq.${yr}&team_id=in.${inList(ids.slice(0, 60))}&order=snapshot_date.desc&select=snapshot_date&limit=1`);
     const latest = top[0] && top[0].snapshot_date;
     if (latest) {
       const since = new Date(new Date(latest + 'T12:00:00') - 10 * 864e5).toISOString().slice(0, 10);
       for (let i = 0; i < ids.length; i += 80) {
-        const rows = await rest(`rankings_snapshots?season_year=eq.${SEASON}&team_id=in.${inList(ids.slice(i, i + 80))}` +
+        const rows = await rest(`rankings_snapshots?season_year=eq.${yr}&team_id=in.${inList(ids.slice(i, i + 80))}` +
           `&snapshot_date=gte.${since}&order=snapshot_date.desc` +
           `&select=team_id,snapshot_date,tournament_odds,wins,losses,ties,avg_pf,avg_pa,sos_rank`);
         rows.forEach(r => { if (!snap[r.team_id]) snap[r.team_id] = r; });
       }
     }
   }
-  const tgames = (await rest(`games?sport_id=eq.${S.id}&season_year=eq.${SEASON}&is_tournament=eq.true&owner_id=is.null&select=${TGAME_SELECT}`))
+  const tgames = (await rest(`games?sport_id=eq.${S.id}&season_year=eq.${yr}&is_tournament=eq.true&owner_id=is.null&select=${TGAME_SELECT}`))
     .filter(g => byId[g.home_team_id] && byId[g.away_team_id]);
 
   // Bracket games that are scheduled (date / site set in the workbook) before
   // the teams are known — the Gold Ball, mostly. Shown in the empty boxes.
   let slots = {};
   try {
-    const rows = await rest(`tournament_slots?sport_id=eq.${S.id}&gender=eq.${gender}&season_year=eq.${SEASON}` +
+    const rows = await rest(`tournament_slots?sport_id=eq.${S.id}&gender=eq.${gender}&season_year=eq.${yr}` +
       `&select=team_class,team_region,round,slot,game_date,game_time,location,is_neutral_site`);
     rows.forEach(r => { slots[[r.team_class, r.team_region || '', r.round, r.slot || ''].join('|')] = r; });
   } catch (e) { console.warn('[bracket] slots', e); }
 
-  const data = { teams, byId, snap, tgames, slots, reg: null, loadedAt: new Date() };
+  const data = { teams, byId, snap, tgames, slots, yr, past, reg: null, loadedAt: new Date() };
   cache[key] = data;
   loadRegular(data);                         // head-to-head, in the background
   return data;
 }
 
 async function loadRegular(data) {
-  const S = SPORTS[sport];
+  const S = SPORTS[sport], yr = data.yr;
   try {
-    const rows = await rest(`games?sport_id=eq.${S.id}&season_year=eq.${SEASON}&is_tournament=eq.false&status=eq.final&owner_id=is.null` +
-      `&select=id,home_team_id,away_team_id,home_score,away_score,game_date,is_neutral_site&order=game_date.asc`);
+    const rows = await rest(`games?sport_id=eq.${S.id}&season_year=eq.${yr}&is_tournament=eq.false&status=eq.final&owner_id=is.null` +
+      `&select=id,home_team_id,away_team_id,home_score,away_score,game_date,is_neutral_site,date_unknown&order=game_date.asc,id.asc`);
     data.reg = rows.filter(g => data.byId[g.home_team_id] && data.byId[g.away_team_id]);
   } catch (e) { console.warn('[bracket] regular season', e); data.reg = []; }
   if (popKey) openPop(popKey, true);         // fill in the card if it's waiting
@@ -370,6 +394,88 @@ function buildRegion(region, sd) {
   return { pi, qf, sf, rf };
 }
 
+// ── Past seasons ───────────────────────────────────────────────────────────
+// Schools change class and region, seeds are missing for some years, and the
+// open tournaments (2001, 2002) had an extra round, so a finished bracket is
+// not drawn from seeds. It is read off the games themselves: every game says
+// which bracket it was in ("B East · Semifinal"), and each team in it is
+// followed back to the game it won to get there.
+const EVENT_RE = /^(?:Class )?(\w+)(?: (\w+))? · /;
+const SEED_POS = Object.fromEntries(PAIRS.flat().map((sd, i) => [sd, i]));
+function buildArchive(data) {
+  const byReg = {}, gold = {}, seedOf = {};
+  data.tgames.forEach(g => {
+    if (g.home_seed) seedOf[g.home_team_id] = g.home_seed;
+    if (g.away_seed) seedOf[g.away_team_id] = g.away_seed;
+    const m = EVENT_RE.exec(g.event || ''), rd = roundOf(g.event);
+    if (!m || !rd) return;
+    if (rd === 'gold_ball') gold[m[1]] = g;
+    else if (m[2]) (byReg[`${m[1]} ${m[2]}`] = byReg[`${m[1]} ${m[2]}`] || []).push(Object.assign({}, g, { _rd: rd }));
+  });
+  const wonBy = g => g._win ? g._win : g.home_score == null || g.home_score === g.away_score ? null : g.home_score > g.away_score ? g.home_team_id : g.away_team_id;
+  const has = (g, t) => g.home_team_id === t || g.away_team_id === t;
+  const trees = {};
+  Object.entries(byReg).forEach(([region, games]) => {
+    // A bye team's seed is only stored on games it played as a seeded team. When
+    // one team lacks a seed and one number is missing from 1..N, that's its seed.
+    const inReg = [...new Set(games.flatMap(g => [g.home_team_id, g.away_team_id]))];
+    const bare = inReg.filter(t => !seedOf[t]);
+    const gap = inReg.map((_, i) => i + 1).filter(n => !inReg.some(t => seedOf[t] === n));
+    if (bare.length === 1 && gap.length === 1) seedOf[bare[0]] = gap[0];
+    // A semifinal nobody has a score for: the two quarterfinal winners that
+    // turn up in no other semifinal must have played it.
+    [['quarters', 'semis', 'regional', 2], ['play_in', 'quarters', 'semis', 4]].forEach(([lo, mid, hi, want]) => {
+      const mids = games.filter(g => g._rd === mid);
+      if (lo !== 'quarters' || mids.length !== want - 1) return;
+      const left = games.filter(g => g._rd === lo).map(wonBy).filter(t => t && !mids.some(g => has(g, t)));
+      if (left.length !== 2) return;
+      const up = games.find(g => g._rd === hi && left.some(t => has(g, t)));
+      games.push({ id: `none-${region}-${mid}`, _none: true, _rd: mid, home_team_id: left[0], away_team_id: left[1],
+        home_score: null, away_score: null, _win: up ? left.find(t => has(up, t)) : null });
+    });
+    // The open tournaments had several rounds of play-ins, often with only a
+    // rough date. A team's later one is by date, then the one against an
+    // opponent that had already won a play-in itself.
+    const piWins = t => games.filter(g => g._rd === 'play_in' && wonBy(g) === t);
+    const opp = (g, t) => g.home_team_id === t ? g.away_team_id : g.home_team_id;
+    const later = t => piWins(t).sort((a, b) => a.game_date !== b.game_date ? (a.game_date < b.game_date ? 1 : -1)
+      : piWins(opp(b, t)).length - piWins(opp(a, t)).length);
+    const DEEPER = { play_in: 'prelim', prelim: 'prelim0', prelim0: 'prelim0' };
+    const used = new Set();
+    const nodeOf = (g, rd) => {
+      used.add(g);
+      const kid = t => {
+        const from = (g._rd === 'play_in' ? [] : games.filter(x => !used.has(x) && x._rd !== 'play_in' && ROUND_NO[x._rd] < ROUND_NO[g._rd] && has(x, t) && (wonBy(x) === t || wonBy(x) == null))
+          .sort((a, b) => ROUND_NO[b._rd] - ROUND_NO[a._rd]))[0] || later(t).find(x => !used.has(x));
+        if (!from) return leaf(t, seedOf[t]);
+        return nodeOf(from, from._rd !== 'play_in' ? from._rd : g._rd === 'play_in' ? DEEPER[rd] : 'play_in');
+      };
+      let A = g.home_team_id, B = g.away_team_id, a = kid(A), b = kid(B);
+      const pos = n => n.kind === 'leaf' ? [SEED_POS[n.seed] ?? 99, n.seed ?? 99] : [n.pos, n.top];
+      const [pa, ta] = pos(a), [pb, tb] = pos(b);
+      if (pb < pa) { [A, B] = [B, A]; [a, b] = [b, a]; }
+      const best = ta <= tb ? [pa, ta] : [pb, tb];       // a game sits where its best seed belongs
+      const n = { kind: 'game', a, b, round: rd, region, key: `${region}|${g.id}`, pos: best[0], top: best[1] };
+      n._r = { A, B, g: g._none ? null : g, win: wonBy(g) };
+      if (g._none) n.noGame = true;
+      return n;
+    };
+    const rf = games.find(g => g._rd === 'regional');
+    if (!rf) return;
+    const root = nodeOf(rf, 'regional');
+    // Rows: one per outermost game, everything else centred on what feeds it.
+    let row = 0;
+    (function lay(n) {
+      const kids = [n.a, n.b].filter(k => k.kind === 'game');
+      if (!kids.length) { n.y = row + 0.5; row++; return; }
+      kids.forEach(lay);
+      n.y = kids.reduce((t, k) => t + k.y, 0) / kids.length;
+    })(root);
+    trees[region] = { region, rf: root, rows: row, missed: games.filter(g => !used.has(g)) };
+  });
+  return { trees, gold, seedOf };
+}
+
 // Resolve teams, the matching game in the database, and the winner of every node.
 function resolveAll(root, data) {
   const pair = (a, b) => [a, b].sort().join('|');
@@ -421,7 +527,7 @@ function teamColors(t) {
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function fmtWhen(g) {
   if (!g) return '';
-  const d = g.game_date ? new Date(g.game_date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' }) : '';
+  const d = g.game_date && !g.date_unknown ? new Date(g.game_date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' }) : '';
   let t = '';
   if (g.game_time) { const [h, m] = g.game_time.split(':'); const hh = +h % 12 || 12; t = `${hh}:${m}${+h < 12 ? 'am' : 'pm'}`; }
   return [d, t].filter(Boolean).join(' ');
@@ -429,6 +535,7 @@ function fmtWhen(g) {
 function site(g, data) {
   if (!g) return '';
   if (g.location) return g.location;
+  if (g.host_unknown) return '';
   const h = data.byId[g.home_team_id];
   return g.is_neutral_site ? 'Neutral site' : h ? `@ ${h.school_name}` : '';
 }
@@ -486,7 +593,7 @@ function metaLine(n, res, data) {
   if (g && g.status === 'active') return `<div class="meta"><span class="live">LIVE</span></div>`;
   if (g && g.status === 'final') {
     const tie = g.home_score != null && g.home_score === g.away_score;
-    return `<div class="meta"><span class="fin">Final${tie && !SPORTS[sport].noTies ? (sport === 'fieldhockey' ? ' · strokes' : ' · PKs') : ''}</span></div>`;
+    return `<div class="meta"><span class="fin">Final${tie && !SPORTS[sport].noTies ? (sport === 'fieldhockey' ? ' · strokes' : ' · PKs') : ''}${isPast() && g.game_date && !g.date_unknown ? ' · ' + new Date(g.game_date + 'T12:00:00').toLocaleDateString('en-US', { month: 'numeric', day: 'numeric' }) : ''}</span></div>`;
   }
   if (g && g.status === 'postponed') return `<div class="meta">Postponed</div>`;
   if (g) return `<div class="meta" title="${esc(site(g, data))}">${esc(fmtWhen(g))}${site(g, data) ? ' · ' + esc(site(g, data)) : ''}</div>`;
@@ -495,15 +602,17 @@ function metaLine(n, res, data) {
     const where = sl.location || (sl.is_neutral_site ? 'Neutral site' : '');
     return `<div class="meta" title="${esc(where)}">${esc(fmtWhen(sl))}${where ? ' · ' + esc(where) : ''}</div>`;
   }
-  return `<div class="meta" style="color:#b5b5b5">${roundName(n)}</div>`;
+  return `<div class="meta" style="color:#b5b5b5">${n.noGame ? 'Score not on file' : roundName(n)}</div>`;
 }
 
 function render() {
-  const data = cache[`${sport}|${gender}`];
+  const data = cache[cacheKey()];
   const el = document.getElementById('bracket');
   closePop();
   if (!data) return;
-  const { seeds, seedOf, ready } = buildSeeds(data);
+  const arc = data.past ? buildArchive(data) : null;
+  const { seeds, seedOf, ready } = arc ? { seeds: arc.trees, seedOf: arc.seedOf, ready: {} } : buildSeeds(data);
+  data.seedOf = seedOf;
   const classReady = c => Object.keys(ready).every(r => r.split(' ')[0] !== c || ready[r]);
   const classes = [...new Set(Object.keys(seeds).map(r => r.split(' ')[0]))].filter(classReady)
     .sort((a, b) => CLASS_ORDER.indexOf(a) - CLASS_ORDER.indexOf(b));
@@ -518,22 +627,22 @@ function render() {
   syncUrl();
 
   const regs = Object.keys(seeds).filter(r => r.split(' ')[0] === cls).sort();
-  const trees = regs.map(r => ({ region: r, ...buildRegion(r, seeds[r]) }));
+  const trees = arc ? regs.map(r => arc.trees[r]) : regs.map(r => ({ region: r, ...buildRegion(r, seeds[r]) }));
   const twoRegions = trees.length === 2;
   // Columns per side, outermost first — only rounds that actually have a game on
   // that side (a 6-team football region starts at the quarters, a 4-team one at the semis)
   const roundsUnder = n => { const s = new Set(); (function walk(x) { if (x && x.kind === 'game') { s.add(x.round); walk(x.a); walk(x.b); } })(n); return s; };
   const sideL = roundsUnder(twoRegions ? trees[0].rf : trees[0].sf[0]);
   const sideR = roundsUnder(twoRegions ? trees[1].rf : trees[0].sf[1]);
-  const sideCols = twoRegions ? ['play_in', 'quarters', 'semis', 'regional'] : ['play_in', 'quarters', 'semis'];
+  const sideCols = twoRegions ? ['prelim0', 'prelim', 'play_in', 'quarters', 'semis', 'regional'] : ['play_in', 'quarters', 'semis'];
   const colsL = sideCols.filter(r => sideL.has(r));
   const colsR = sideCols.filter(r => sideR.has(r));
-  const rows = twoRegions ? 8 : 4;
+  const rows = arc ? Math.max(...trees.map(t => t.rows)) : twoRegions ? 8 : 4;
   const centerX = colsL.length * (W + G);
   const totalW = centerX + W + colsR.length * (W + G);
   // Rows are spaced for play-in games; without any, tighten them up.
   const has = r => colsL.includes(r) || colsR.includes(r);
-  const rowH = has('play_in') ? ROW : has('quarters') ? 62 : 46;
+  const rowH = arc ? ROW : has('play_in') ? ROW : has('quarters') ? 62 : 46;
   let totalH = HEAD + rows * rowH + 10;
 
   const placed = [];                         // { node, x, y, side }
@@ -549,9 +658,11 @@ function render() {
   let center, centerKids;
   if (twoRegions) {
     const [N, Sx] = trees;
-    place(N.rf, 'L', 0); place(Sx.rf, 'R', 0);
+    // Past brackets can be taller on one side; centre the shorter one.
+    place(N.rf, 'L', arc ? (N.rows - rows) / 2 : 0); place(Sx.rf, 'R', arc ? (Sx.rows - rows) / 2 : 0);
     center = N.rf && Sx.rf ? game(N.rf, Sx.rf, 'gold_ball', cls, `${cls}|gb`, rows / 2) : null;
     centerKids = [N.rf, Sx.rf];
+    if (arc && center && !arc.gold[cls]) center.noGame = true;   // final not in the database
   } else {
     const T = trees[0];
     place(T.sf[0], 'L', 0); place(T.sf[1], 'R', 4);
@@ -592,7 +703,7 @@ function render() {
 
   // headers
   let heads = '';
-  const LBL = { play_in: 'Play-In', quarters: 'Quarterfinals', semis: 'Semifinals', regional: 'Regional Final' };
+  const LBL = { prelim0: 'First Round', prelim: 'First Round', play_in: 'Play-In', quarters: 'Quarterfinals', semis: 'Semifinals', regional: 'Regional Final' };
   colsL.forEach((r, i) => { heads += `<div class="col-head" style="left:${i * (W + G)}px;width:${W}px;top:${REGION_H}px">${LBL[r]}</div>`; });
   colsR.forEach((r, i) => { heads += `<div class="col-head" style="left:${centerX + (W + G) * (colsR.length - i)}px;width:${W}px;top:${REGION_H}px">${LBL[r]}</div>`; });
   heads += `<div class="col-head" style="left:${centerX}px;width:${W}px;top:${REGION_H}px">${twoRegions ? 'Gold Ball' : 'Final'}</div>`;
@@ -620,6 +731,7 @@ function render() {
   el.style.width = totalW + 'px';
   el.style.height = totalH + 'px';
   el.innerHTML = `<svg class="lines" width="${totalW}" height="${totalH}">${lines}</svg>${heads}${boxes}`;
+  renderAlso(arc ? trees.flatMap(t => t.missed) : [], data);
   fitBracket();
   el.querySelectorAll('.game.has-pop').forEach(b => {
     b.addEventListener('mouseenter', () => { if (matchMedia('(hover: hover)').matches) openPop(b.dataset.key); });
@@ -629,9 +741,19 @@ function render() {
   });
 
   const live = data.tgames.some(g => g.status === 'active');
-  document.getElementById('updated').innerHTML =
+  document.getElementById('updated').innerHTML = arc ? '' :
     `${live ? '<span style="color:var(--red);font-weight:600">● Games in progress</span> · ' : ''}Updated ${data.loadedAt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
   window.dispatchEvent(new Event('resize'));
+}
+
+// Past games that can't be tied to a spot in the bracket (a score further on is missing).
+function renderAlso(list, data) {
+  const nm = t => esc(data.byId[t].school_name);
+  document.getElementById('also').innerHTML = !list.length ? '' : `<b>Also played</b> ` + list.map(g => {
+    const hw = g.home_score > g.away_score;
+    const [w, ws, l, ls] = hw ? [g.home_team_id, g.home_score, g.away_team_id, g.away_score] : [g.away_team_id, g.away_score, g.home_team_id, g.home_score];
+    return `${nm(w)} ${ws}, ${nm(l)} ${ls} (${ROUND_LABEL[g._rd].toLowerCase()})`;
+  }).join(' · ');
 }
 
 // Shrink the bracket to the page width when it's only a little too wide;
@@ -675,10 +797,10 @@ function closePop() {
 function openPop(key, refreshOnly) {
   clearTimeout(popCloseTimer);
   const n = nodesById[key];
-  const data = cache[`${sport}|${gender}`];
+  const data = cache[cacheKey()];
   if (!n || !data || !n._r || !n._r.A || !n._r.B) return;
   if (refreshOnly && popKey !== key) return;
-  const { seedOf } = buildSeeds(data);
+  const seedOf = data.seedOf || {};
   const r = n._r, A = data.byId[r.A], B = data.byId[r.B];
   const sa = data.snap[r.A] || {}, sb = data.snap[r.B] || {};
   const g = r.g;
@@ -706,32 +828,32 @@ function openPop(key, refreshOnly) {
     const meets = data.reg.filter(x => (x.home_team_id === r.A && x.away_team_id === r.B) || (x.home_team_id === r.B && x.away_team_id === r.A));
     h2h = meets.length ? meets.map(x => {
       const h = data.byId[x.home_team_id], a = data.byId[x.away_team_id];
-      const d = new Date(x.game_date + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      const d = x.date_unknown ? '' : new Date(x.game_date + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
       const hw = x.home_score > x.away_score, aw = x.away_score > x.home_score;
       return `<div><span class="d">${d}</span>${hw ? '<b>' : ''}${esc(h.school_name)} ${x.home_score}${hw ? '</b>' : ''}, ` +
         `${aw ? '<b>' : ''}${esc(a.school_name)} ${x.away_score}${aw ? '</b>' : ''}${x.is_neutral_site ? ' <span class="d">(neutral)</span>' : ''}</div>`;
-    }).join('') : `<div class="h2h none">Didn't meet in the regular season.</div>`;
+    }).join('') : `<div class="h2h none">${data.past ? 'No regular-season meeting on file.' : "Didn't meet in the regular season."}</div>`;
   }
 
-  const when = g ? [fmtWhen(g), site(g, data)].filter(Boolean).join(' · ') : 'Not scheduled yet';
+  const when = g ? [fmtWhen(g), site(g, data)].filter(Boolean).join(' · ') : n.noGame ? 'Score not on file' : 'Not scheduled yet';
   const showScore = g && (g.status === 'final' || g.status === 'active');
   const sc = tid => g.home_team_id === tid ? liveScore(g, 'h') : liveScore(g, 'a');
   // Logo and name link to the team page
   const team = (t, s) => `<a class="pop-team" href="${SITE}/team/?id=${t.id}" target="_blank" rel="noopener" title="${esc(t.school_name)} team page">` +
     `${t.logo_url ? `<img src="${esc(t.logo_url)}" alt="${esc(t.school_name)}" onerror="this.remove()">` : ''}` +
-    `<div class="pn"><b>#${seedOf[t.id] || '–'}</b>${esc(t.school_name)}</div><div class="pr">${rec(s)}</div></a>`;
+    `<div class="pn">${seedOf[t.id] || !data.past ? `<b>#${seedOf[t.id] || '–'}</b>` : ''}${esc(t.school_name)}</div>${data.past && s.wins == null ? '' : `<div class="pr">${rec(s)}</div>`}</a>`;
 
   pop.innerHTML = `<button class="pop-close" aria-label="Close">×</button>
     <div class="pop-round">${roundName(n)}${n.round === 'gold_ball' || n.isTitle ? ` · ${esc(clsName(cls))}` : ` · ${esc(regionName(n.region))}`}</div>
     <div class="pop-when">${g && g.status === 'active' ? '<span style="color:var(--red);font-weight:700">LIVE</span> · ' : g && g.status === 'final' ? 'Final · ' : ''}${esc(when)}</div>
     <div class="pop-teams">${team(A, sa)}<div class="pop-vs">${showScore ? `<span class="pop-score">${sc(r.A)}–${sc(r.B)}</span>` : 'vs'}</div>${team(B, sb)}</div>
-    <table class="cmp">
+    ${data.past && sa.avg_pf == null && sb.avg_pf == null ? '' : `<table class="cmp">
       ${row(S.score[0], num(sa.avg_pf), num(sb.avg_pf), sa.avg_pf, sb.avg_pf, true)}
       ${row(S.score[1], num(sa.avg_pa), num(sb.avg_pa), sa.avg_pa, sb.avg_pa, false)}
       ${row('Margin/gm', sgn(dA), sgn(dB), dA, dB, true)}
       ${row('Strength of schedule', ord(sa.sos_rank), ord(sb.sos_rank), sa.sos_rank, sb.sos_rank, false)}
-    </table>
-    <div class="h2h-head">Head-to-head this season</div>
+    </table>`}
+    <div class="h2h-head">Head-to-head ${data.past ? 'in ' + seasonName(data.yr) : 'this season'}</div>
     <div class="h2h">${h2h}</div>
     ${g ? `<a class="pop-link" href="${SITE}/matchup/?id=${g.id}" target="_blank" rel="noopener">Full matchup →</a>` : ''}
     <div class="upsell">
@@ -765,7 +887,10 @@ function renderTabs() {
   const gt = document.getElementById('genderTabs');
   gt.style.display = gs.length > 1 ? '' : 'none';
   gt.innerHTML = gs.map(g => `<button class="tab${g === gender ? ' on' : ''}" data-g="${g}">${g}</button>`).join('');
-  document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { sport = b.dataset.s; gender = SPORTS[sport].genders[0]; cls = null; go(); });
+  const ys = seasonsOf(sport), sw = document.getElementById('seasonWrap');
+  sw.style.display = ys.length > 1 ? '' : 'none';
+  document.getElementById('seasonSel').innerHTML = ys.map(y => `<option value="${y}"${y === shown ? ' selected' : ''}>${seasonName(y)}</option>`).join('');
+  document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { sport = b.dataset.s; gender = SPORTS[sport].genders[0]; cls = null; season = null; go(); });
   document.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { gender = b.dataset.g; cls = null; go(); });
 }
 function renderClassTabs(classes) {
@@ -775,18 +900,33 @@ function renderClassTabs(classes) {
 }
 function syncUrl() {
   const p = new URLSearchParams({ sport, gender, class: cls || '' });
+  if (isPast()) p.set('season', shown);
   try { history.replaceState(null, '', `${location.pathname}?${p}`); } catch (e) {}
 }
 
+let goNo = 0;
 async function go() {
+  const no = ++goNo;
+  shown = season || SEASON;
   renderTabs();
+  document.getElementById('also').innerHTML = '';
   const el = document.getElementById('bracket');
   el.style.width = ''; el.style.height = '';
   el.innerHTML = `<div class="state"><div class="spinner"></div>Loading…</div>`;
   try {
-    await Promise.all([loadSchools(), loadData()]);
+    const [, data] = await Promise.all([loadSchools(), loadData()]);
+    if (no !== goNo) return;                 // another tab was picked while this loaded
+    // This year's bracket isn't set yet: open on the last finished one.
+    const prev = seasonsOf(sport).find(y => y < SEASON);
+    if (!season && prev && !data.tgames.length && !Object.keys(buildSeeds(data).seeds).length) {
+      shown = prev;
+      renderTabs();
+      await loadData();
+      if (no !== goNo) return;
+    }
     render();
   } catch (e) {
+    if (no !== goNo) return;
     console.error(e);
     el.innerHTML = `<div class="state">Couldn't load the bracket. Check your connection and refresh.</div>`;
   }
@@ -795,14 +935,16 @@ async function go() {
 // ── Live updates: re-read playoff games every minute while the tab is visible
 setInterval(async () => {
   if (document.hidden) return;
-  const data = cache[`${sport}|${gender}`];
-  if (!data) return;
+  const data = cache[cacheKey()];
+  if (!data || data.past) return;          // finished seasons don't change
+  const yr = data.yr, key = cacheKey();
   try {
-    const fresh = (await rest(`games?sport_id=eq.${SPORTS[sport].id}&season_year=eq.${SEASON}&is_tournament=eq.true&owner_id=is.null&select=${TGAME_SELECT}`))
+    const fresh = (await rest(`games?sport_id=eq.${SPORTS[sport].id}&season_year=eq.${yr}&is_tournament=eq.true&owner_id=is.null&select=${TGAME_SELECT}`))
       .filter(g => data.byId[g.home_team_id] && data.byId[g.away_team_id]);
     if (JSON.stringify(fresh) === JSON.stringify(data.tgames)) return;
     data.tgames = fresh;
     data.loadedAt = new Date();
+    if (key !== cacheKey()) return;
     const keep = popKey;
     render();
     if (keep && nodesById[keep]) openPop(keep);
@@ -817,6 +959,7 @@ setInterval(async () => {
   if (typeof ResizeObserver === 'function') new ResizeObserver(send).observe(document.body);
 })();
 
+document.getElementById('seasonSel').addEventListener('change', e => { season = +e.target.value; go(); });
 go();
 </script>
 </body>

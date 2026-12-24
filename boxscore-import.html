@@ -1332,6 +1332,14 @@ function syncEdit(inp) {
 
 // Check for existing import and show conflict UI if found
 async function checkConflictThenPush() {
+  // A scorebook whose players don't add up to the final was misread somewhere
+  // (circled quarter totals taken for a player's points, say): needs a second tap.
+  const cb = document.getElementById('btnConfirm');
+  if (parsedData?._book && parsedData._mismatch && !cb.dataset.sure) {
+    cb.dataset.sure = '1'; cb.dataset.label = cb.textContent;
+    cb.textContent = 'Points don’t match the final. Push anyway?';
+    return;
+  }
   const btn = document.getElementById('btnConfirm');
   btn.disabled = true; btn.textContent = 'Checking…';
 
@@ -1964,6 +1972,10 @@ Return ONLY valid JSON, no markdown:
 
 RULES:
 - Take each player's numbers from the SCORING SUMMARY columns at the right of their row (FG 2's, 3's, FTA, FTM, TP): fg2 = 2-point field goals made, tpm = 3-pointers made, fta/ftm = free throws attempted/made, pts = TP. The marks inside the quarter boxes drift between rows, so use them only to fill a summary cell that is blank.
+- Large CIRCLED numbers written across the quarter boxes are the TEAM's points for that quarter, not a player's. Scorers put them wherever there is room, often on the row of someone who didn't score. Never give one to a player. (They match the First Q / First Half / Third Q / Final score boxes.)
+- In the quarter boxes a 2 or 3 is a made basket, a small filled-in dot is a made free throw and a small open circle is a missed one. If the summary has only TP filled in, count these marks for fg2, tpm, ftm and fta.
+- Handwritten rows often sit half a line off the printed ones. Line up the name, fouls, quarter marks and TP in order from top to bottom, and make sure the row you picked is the one where the marks add up to the TP.
+- Before answering, add up each team. If the players don't add up to the final score, you have misread something: re-check for circled quarter totals and shifted rows, and read it again.
 - Check every player: pts must equal 2*fg2 + 3*tpm + ftm. Check every team: the players' pts must add up to that team's final score. Put any mismatch in "warnings"; do not change numbers to force a match.
 - Final scores come from the FINAL SCORE box (or the running score).
 - Include every player listed, even with no points. Never invent players. Do not return team, totals or coach rows.
@@ -2027,9 +2039,13 @@ function bookWarnings(parsed) {
     const side = resolveSideForRow(p, parsed._homeInfo, parsed._awayInfo);
     if (side) sums[side.teamId] = (sums[side.teamId] || 0) + (+p.pts || 0);
   }
+  parsed._mismatch = false;
+  const cb = document.getElementById('btnConfirm');
+  if (cb.dataset.sure) { cb.textContent = cb.dataset.label; delete cb.dataset.sure; }
   const hId = currentGame.home_team_id || currentGame.home_team?.id, aId = currentGame.away_team_id || currentGame.away_team?.id;
   [[hId, currentGame.home_score], [aId, currentGame.away_score]].forEach(([id, score]) => {
     if (sums[id] != null && score != null && sums[id] !== score) {
+      parsed._mismatch = true;
       notes.push(`${allTeams.find(t => t.id === id)?.school_name || 'A team'}'s players add up to ${sums[id]}, but the final is ${score}.`);
     }
   });

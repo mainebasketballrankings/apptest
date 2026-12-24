@@ -76,6 +76,8 @@
     .award.hof { background: #1f2a44; color: #fff; border-color: #1f2a44; }
     .pts-tag { display: inline-block; margin-left: 10px; padding: 1px 7px; border-radius: 4px; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; vertical-align: 6px; background: #e8f1ea; color: #1f6b3a; border: 1px solid #b9d6c1; }
     .pts-tag.k2 { background: #d4a017; color: #2b1d00; border-color: #b8860b; }
+    .golds { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 10px; vertical-align: -3px; }
+    .golds svg { width: 26px; height: 26px; display: block; }
     .vids { margin: 16px 0; }
     .vids-hd { display: flex; align-items: baseline; gap: 10px; font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 18px; margin-bottom: 8px; color: var(--black); }
     .vids-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
@@ -325,13 +327,17 @@ async function load() {
     return;
   }
 
-  const [ath, rows, awards, vids] = await Promise.all([
+  const [ath, rows, awards, vids, titles] = await Promise.all([
     sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year,placeholder,slug`),
     sb(`players?athlete_id=eq.${aid}&select=${PLAYER_COLS},teams(id,school_name,gender,logo_url,team_class,team_region)&order=season_year.desc`),
     sb(`athlete_awards?athlete_id=eq.${aid}&select=season_year,award,detail,school,sport_id&order=season_year.desc,award.asc`).catch(() => []),
-    sb(`athlete_videos?athlete_id=eq.${aid}&select=videos(youtube_id,title,published_at)`).catch(() => []),
+    sb(`athlete_videos?athlete_id=eq.${aid}&select=videos(youtube_id,title,published_at,channel_name)`).catch(() => []),
+    sb(`athlete_titles?athlete_id=eq.${aid}&select=sport_id,season_year,class,school_name&order=season_year.asc`).catch(() => []),
   ]);
-  VIDEOS = vids.map(v => v.videos).filter(Boolean).sort((x, y) => String(y.published_at || '').localeCompare(String(x.published_at || '')));
+  TITLES = titles;
+  // Our own videos first, then other channels; newest first in each.
+  const ours = v => (v.channel_name === OUR_CHANNEL ? 0 : 1);
+  VIDEOS = vids.map(v => v.videos).filter(Boolean).sort((x, y) => ours(x) - ours(y) || String(y.published_at || '').localeCompare(String(x.published_at || '')));
   if (!rows.length) {
     // Historical award winner with no roster on file yet.
     if (ath[0] && awards && awards.length) { renderHistorical(ath[0], awards); return; }
@@ -416,6 +422,8 @@ async function load() {
 // ── Render ──────────────────────────────────────────────────────────────────
 let STATE = null;
 let VIDEOS = [];
+let TITLES = [];
+const OUR_CHANNEL = 'Maine Basketball Rankings';
 function render(ath, rows, log, oppName, awards) {
   STATE = { ath, rows, log, oppName, awards: awards || [] };
   const latest = rows[0];
@@ -470,7 +478,7 @@ function headHtml(sport) {
   <div class="p-header">
     ${logo ? `<img class="p-logo" src="${esc(logo)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'p-logo-fb',textContent:'${initials}'}))">` : `<div class="p-logo-fb">${initials}</div>`}
     <div class="p-info">
-      <div><span class="p-name">${esc(ath.name || latest.name)}</span>${has(jersey) ? `<span class="p-num">#${esc(jersey)}</span>` : ''}${ptsTag(STATE.awards)}</div>
+      <div><span class="p-name">${esc(ath.name || latest.name)}</span>${has(jersey) ? `<span class="p-num">#${esc(jersey)}</span>` : ''}${ptsTag(STATE.awards)}${goldsHtml()}</div>
       ${say ? `<div class="p-say">Pronounced: ${esc(say)}</div>` : ''}
       <div class="p-school">${teamLink(curSchool)}<span class="muted">·</span><span>${sports.map(s => SPORT_LABEL[s]).join(', ')}</span></div>
       ${others.length ? `<div class="p-prev">Also played for ${others.map(o => `${teamLink(o)} (${[...new Set(o.seasons)].sort().map(seasonLabel).join(', ')})`).join(', ')}</div>` : ''}
@@ -530,23 +538,59 @@ function awardsHtml(list, showSchool) {
   }).join('')}</div>`;
 }
 
-// Videos from the MBR YouTube channel that name this player. Thumbnails only until
+// Gold Balls: one gold ball per state title, drawn as that sport's ball.
+const G1 = '#d9a514', G2 = '#7a5600';
+const ball = inner => `<circle cx="16" cy="16" r="14" fill="url(#mbrGold)" stroke="${G2}" stroke-width="1.6"/>${inner}`;
+const line = (d, w) => `<path d="${d}" fill="none" stroke="${G2}" stroke-width="${w || 1.6}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const GOLD_ART = {
+  basketball: ball(line('M2 16H30M16 2V30M6 6.2C11 11 11 21 6 25.8M26 6.2C21 11 21 21 26 25.8')),
+  football: `<g transform="rotate(-35 16 16)"><path d="M1.5 16C6 7 26 7 30.5 16C26 25 6 25 1.5 16Z" fill="url(#mbrGold)" stroke="${G2}" stroke-width="1.6"/>${line('M10.5 16H21.5M13 13.8V18.2M16 13.8V18.2M19 13.8V18.2M6 11.6V20.4M26 11.6V20.4')}</g>`,
+  baseball: ball(line('M7 5.5C12 11 12 21 7 26.5M25 5.5C20 11 20 21 25 26.5') + line('M8.2 10.5L11.8 9.4M9.4 14.6L13 14.4M9.4 18.2L13 18.6M8.2 22L11.6 23.2M23.8 10.5L20.2 9.4M22.6 14.6L19 14.4M22.6 18.2L19 18.6M23.8 22L20.4 23.2', 1.2)),
+  softball: ball(line('M5.5 7C11 9.5 21 9.5 26.5 7M5.5 25C11 22.5 21 22.5 26.5 25') + line('M10 7.2L9.4 10.4M14 7.6V11M18 7.6V11M22 7.2L22.6 10.4M10 24.8L9.4 21.6M14 24.4V21M18 24.4V21M22 24.8L22.6 21.6', 1.2)),
+  soccer: ball(`<path d="M16 10.5L21.2 14.3L19.2 20.4H12.8L10.8 14.3Z" fill="${G2}"/>` + line('M16 10.5V2.4M21.2 14.3L29 11.8M19.2 20.4L24 27M12.8 20.4L8 27M10.8 14.3L3 11.8', 1.5)),
+  field_hockey: ball([[11, 9], [16, 8], [21, 9], [8.5, 14], [13.5, 13.5], [18.5, 13.5], [23.5, 14], [8.5, 19], [13.5, 19], [18.5, 19], [23.5, 19], [11, 24], [16, 24.5], [21, 24]].map(c => `<circle cx="${c[0]}" cy="${c[1]}" r="1.2" fill="${G2}"/>`).join('')),
+  lacrosse: ball(line('M8 11C10 7.5 13 6 16.5 6', 2)),
+  volleyball: ball(line('M16 16C16 9 12 4.5 7.5 5M16 16C22 12.5 28 14.5 29.6 18.5M16 16C10 19.5 9 25.5 11.8 29M16 10.2C21 7.6 26 9 28 11.5M21 18.3C20.7 24 17 28 14.5 29.6M11 18.8C6.5 16.5 3.5 12 3.8 9.5', 1.5)),
+};
+function goldsHtml() {
+  if (!TITLES.length) return '';
+  const seen = new Set();
+  const defs = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><radialGradient id="mbrGold" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffe9a3"/><stop offset=".45" stop-color="#f0c33c"/><stop offset="1" stop-color="${G1}"/></radialGradient></defs></svg>`;
+  return `<span class="golds">${defs}${TITLES.map(t => {
+    const sport = SPORT_BY_ID[t.sport_id] || (t.sport_id || '').startsWith('e26b0fcc') && 'volleyball';
+    const key = `${sport}|${t.season_year}`;
+    if (!GOLD_ART[sport] || seen.has(key)) return '';
+    seen.add(key);
+    const tip = `${seasonLabel(t.season_year)} ${SPORT_LABEL[sport]} State Champion, ${t.school_name}`;
+    return `<svg viewBox="0 0 32 32" role="img" aria-label="${esc(tip)}"><title>${esc(tip)}</title>${GOLD_ART[sport]}</svg>`;
+  }).join('')}</span>`;
+}
+
+// Videos from YouTube (ours and other channels we follow) that name this player. Thumbnails only until
 // one is clicked, so the page stays light; the player loads in place.
-const VIDS_SHOWN = 3;
+const VIDS_SHOWN = 3, VIDS_STEP = 9;
 function vidHtml(v) {
   const d = v.published_at ? new Date(v.published_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
-  const title = String(v.title || '').replace(/(^|\s)#\w+/g, '').trim() || v.title;
+  const sub = [v.channel_name && v.channel_name !== OUR_CHANNEL ? v.channel_name : '', d].filter(Boolean).join(' · ');
+  const title = String(v.title || '').replace(/(^|\s)#[a-z]\w*/gi, '').trim() || v.title;
   return `<div class="vid"><button type="button" class="vid-box" data-yt="${esc(v.youtube_id)}" aria-label="Play ${esc(title)}"><img src="https://i.ytimg.com/vi/${esc(v.youtube_id)}/mqdefault.jpg" alt="" loading="lazy"><span class="play"></span></button>
-    <div class="vid-ttl">${esc(title)}</div>${d ? `<div class="vid-dt">${d}</div>` : ''}</div>`;
+    <div class="vid-ttl">${esc(title)}</div>${sub ? `<div class="vid-dt">${esc(sub)}</div>` : ''}</div>`;
 }
+const moreBtn = left => `<button type="button" class="vids-more">Show ${Math.min(left, VIDS_STEP)} more${left > VIDS_STEP ? ` (${left} left)` : ''}</button>`;
 function videosHtml() {
   if (!VIDEOS.length) return '';
   const more = VIDEOS.length - VIDS_SHOWN;
-  return `<div class="vids"><div class="vids-hd">Videos</div><div class="vids-row">${VIDEOS.slice(0, VIDS_SHOWN).map(vidHtml).join('')}</div>${more > 0 ? `<button type="button" class="vids-more">Show ${more} more</button>` : ''}</div>`;
+  return `<div class="vids"><div class="vids-hd">Videos</div><div class="vids-row">${VIDEOS.slice(0, VIDS_SHOWN).map(vidHtml).join('')}</div>${more > 0 ? moreBtn(more) : ''}</div>`;
 }
 document.addEventListener('click', e => {
   const more = e.target.closest('.vids-more');
-  if (more) { more.previousElementSibling.insertAdjacentHTML('beforeend', VIDEOS.slice(VIDS_SHOWN).map(vidHtml).join('')); more.remove(); return; }
+  if (more) {
+    const row = more.previousElementSibling, at = row.children.length;
+    row.insertAdjacentHTML('beforeend', VIDEOS.slice(at, at + VIDS_STEP).map(vidHtml).join(''));
+    const left = VIDEOS.length - at - VIDS_STEP;
+    if (left > 0) more.outerHTML = moreBtn(left); else more.remove();
+    return;
+  }
   const b = e.target.closest('.vid-box[data-yt]');
   if (!b) return;
   const box = document.createElement('div');
@@ -567,7 +611,7 @@ function renderHistorical(ath, awards) {
   <div class="p-header">
     <div class="p-logo-fb">${initials}</div>
     <div class="p-info">
-      <div><span class="p-name">${esc(ath.name)}</span>${ptsTag(awards)}</div>
+      <div><span class="p-name">${esc(ath.name)}</span>${ptsTag(awards)}${goldsHtml()}</div>
       ${schools.length || span ? `<div class="p-school">${schools.map(esc).join(', ')}${schools.length && span ? '<span class="muted">·</span>' : ''}${span ? `<span>${span}</span>` : ''}</div>` : ''}
       ${awardsHtml(awards, schools.length > 1)}
     </div>

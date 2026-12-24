@@ -413,7 +413,7 @@ async function loadGamesForDate(date, unknown = false) {
   // hardcoding one meant dates outside it came back empty ("No games on this date").
   const games = await api(
     `games?game_date=eq.${date}&date_unknown=eq.${unknown}&status=in.(final,scheduled,postponed,active)` +
-    `&select=id,sport_id,home_team:home_team_id(school_name),away_team:away_team_id(school_name)` +
+    `&select=id,sport_id,host_unknown,home_team:home_team_id(school_name),away_team:away_team_id(school_name)` +
     `&order=sport_id,home_team_id&limit=100`
   );
   const sel = document.getElementById('gameSelect');
@@ -424,7 +424,7 @@ async function loadGamesForDate(date, unknown = false) {
   }
   games.forEach(g => {
     const sport = SPORT_LABELS[g.sport_id] || '';
-    const label = `${sport}: ${g.away_team?.school_name || '?'} @ ${g.home_team?.school_name || '?'}`;
+    const label = `${sport}: ${g.away_team?.school_name || '?'} ${g.host_unknown ? 'vs.' : '@'} ${g.home_team?.school_name || '?'}`;
     const opt = document.createElement('option');
     opt.value = g.id;
     opt.textContent = label;
@@ -551,7 +551,7 @@ async function searchGames(qRaw) {
   // gender lives on the team, not the game — without it, the boys' and girls'
   // soccer games between the same two schools on the same day are two
   // identical-looking rows.
-  const sel = `id,game_date,date_unknown,season_year,sport_id,status,home_score,away_score,` +
+  const sel = `id,game_date,date_unknown,host_unknown,season_year,sport_id,status,home_score,away_score,` +
               `home_team:home_team_id(school_name,gender),` +
               `away_team:away_team_id(school_name,gender)`;
   const today = todayStr();
@@ -597,7 +597,7 @@ function renderSearchResults(games) {
       ? `${g.away_score}–${g.home_score}` : '';
     return `<button class="search-result" data-id="${g.id}">
         <span class="sr-date">${date}</span>
-        <span class="sr-match">${away} @ ${home}<br><span class="sr-sport">${tag}</span></span>
+        <span class="sr-match">${away} ${g.host_unknown ? 'vs.' : '@'} ${home}<br><span class="sr-sport">${tag}</span></span>
         <span class="sr-score">${score}</span>
       </button>`;
   }).join('');
@@ -795,7 +795,7 @@ async function init() {
   const aBarPct = isFinal ? ((aScore/tot)*100).toFixed(1) : 50;
 
   // ── RENDER ───────────────────────────────────────────
-  document.title = `${at.school_name} @ ${ht.school_name} — MBR`;
+  document.title = `${at.school_name} ${g.host_unknown ? 'vs.' : '@'} ${ht.school_name} — MBR`;
 
   document.getElementById('root').innerHTML = `
 
@@ -803,7 +803,7 @@ async function init() {
     <div class="matchup-card">
       <div class="matchup-top">
         <span class="matchup-sport">${sport}</span>
-        <span class="matchup-date">${g.date_unknown ? `${seasonLbl(g.season_year)} season · date unknown` : fdt(g.game_date)}</span>
+        <span class="matchup-date">${g.date_unknown ? `${seasonLbl(g.season_year)} season · date unknown` : fdt(g.game_date)}${g.host_unknown ? ' · home/away unknown' : ''}</span>
         ${(g.venue || g.location) ? `<span class="matchup-venue">📍 ${g.venue || g.location}</span>` : ''}
       </div>
 

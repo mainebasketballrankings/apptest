@@ -209,7 +209,7 @@ const PLAYER_COLS = ['id', 'team_id', 'sport_id', 'season_year', 'name', 'number
   'pass_comp', 'pass_att', 'pass_yds', 'pass_td', 'pass_int', 'rush_att', 'rush_yds', 'rush_td', 'rec', 'rec_yds', 'rec_td',
   'tkl', 'tkl_ast', 'sk', 'def_int', 'pd', 'fg_made', 'fg_att', 'xp_made', 'xp_att',
   'goals', 'shots', 'sog', 'card_yellow', 'card_red', 'gk_saves', 'gk_ga', 'gk_sog_faced', 'gk_svpct'].join(',');
-const GAME_COLS = 'id,game_date,status,home_team_id,away_team_id,home_score,away_score,is_tournament,is_preseason,is_summer,owner_id,sport_id,season_year,stats_source';
+const GAME_COLS = 'id,host_unknown,game_date,status,home_team_id,away_team_id,home_score,away_score,is_tournament,is_preseason,is_summer,owner_id,sport_id,season_year,stats_source';
 
 // ── Per-game stat lines → one shape per sport ───────────────────────────────
 function parseStats(s) { if (typeof s === 'string') { try { return JSON.parse(s); } catch (e) { return {}; } } return s || {}; }
@@ -646,7 +646,7 @@ function gameLog(sport, slog) {
       const tags = (g.is_tournament ? `<span class="tag t" title="${esc(g.event || '')}">${esc(g.event ? String(g.event).split('·').pop().trim() : 'Tourney')}</span>` : '')
         + (g.is_preseason ? '<span class="tag p">Pre</span>' : '') + (e.src === 'book' ? '<span class="tag b">Book</span>' : '');
       return `<tr${e.src ? '' : ' class="nostat"'}><td class="l">${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</td>
-        <td class="l">${home ? 'vs' : '@'} <a href="${SITE}/team/?id=${oid}" target="_blank" rel="noopener">${esc(oppName[oid] || 'Opponent')}</a>${tags}</td><td class="l">${res}</td>
+        <td class="l">${g.host_unknown ? '<span title="Home/away unknown">?</span>' : home ? 'vs' : '@'} <a href="${SITE}/team/?id=${oid}" target="_blank" rel="noopener">${esc(oppName[oid] || 'Opponent')}</a>${tags}</td><td class="l">${res}</td>
         ${groups.map(gr => gr.cols.map(c => { const v = colVal(c, e.s); return `<td>${has(v) ? esc(v) : '—'}</td>`; }).join('')).join('')}</tr>`;
     }).join('');
     const team = (STATE.rows.find(r => r.sport === sport && r.season_year === y) || {}).team || {};

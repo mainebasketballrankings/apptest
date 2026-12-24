@@ -538,7 +538,9 @@ function awardsHtml(list, showSchool) {
     const det = hof ? (a.detail && a.detail !== 'Player' ? a.detail : '') : (a.detail || '');
     const yr = hof ? `Class of ${a.season_year}` : seasonLabel(a.season_year);
     const sch = showSchool && a.school ? ` · ${esc(a.school)}` : '';
-    return `<span class="award ${awardClass(a)}">${esc(name)}${det ? ` <span class="det">${esc(det)}</span>` : ''} <span class="yr">${yr}${sch}</span></span>`;
+    // Conference and all-state teams exist in every sport, so say which one unless it's basketball.
+    const sp = a.sport_id && a.sport_id !== BASKETBALL_ID && !/Fitzpatrick/.test(a.award || '') ? SPORT_LABEL[SPORT_BY_ID[a.sport_id]] || '' : '';
+    return `<span class="award ${awardClass(a)}">${esc(name)}${sp ? ` ${esc(sp)}` : ''}${det ? ` <span class="det">${esc(det)}</span>` : ''} <span class="yr">${yr}${sch}</span></span>`;
   }).join('')}</div>`;
 }
 

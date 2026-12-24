@@ -76,6 +76,17 @@
     .award.hof { background: #1f2a44; color: #fff; border-color: #1f2a44; }
     .pts-tag { display: inline-block; margin-left: 10px; padding: 1px 7px; border-radius: 4px; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; vertical-align: 6px; background: #e8f1ea; color: #1f6b3a; border: 1px solid #b9d6c1; }
     .pts-tag.k2 { background: #d4a017; color: #2b1d00; border-color: #b8860b; }
+    .vids { margin: 16px 0; }
+    .vids-hd { display: flex; align-items: baseline; gap: 10px; font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 18px; margin-bottom: 8px; color: var(--black); }
+    .vids-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+    .vid-box { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: #111; cursor: pointer; }
+    .vid-box img, .vid-box iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: cover; }
+    .vid-box .play { position: absolute; left: 50%; top: 50%; width: 52px; height: 36px; margin: -18px 0 0 -26px; border-radius: 9px; background: rgba(0,0,0,.72); }
+    .vid-box .play::after { content: ''; position: absolute; left: 20px; top: 9px; border: solid transparent; border-width: 9px 0 9px 15px; border-left-color: #fff; }
+    .vid-box:hover .play, .vid-box:focus-visible .play { background: #c00; }
+    .vid-ttl { font-size: 14px; line-height: 1.3; margin-top: 6px; }
+    .vid-dt { font-size: 12px; color: var(--lgray); margin-top: 2px; }
+    .vids-more { margin-top: 10px; padding: 6px 14px; border: 1px solid #ccc; border-radius: 6px; background: #fff; font: inherit; font-size: 13px; cursor: pointer; }
     .hist-note { margin-top: 18px; color: var(--lgray); font-size: 14px; }
     .sport-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 16px; }
     .sport-tab { font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 13px; letter-spacing: .4px; text-transform: uppercase; padding: 5px 14px; border-radius: 20px; border: 1.5px solid var(--green); color: var(--green); background: #fff; cursor: pointer; }
@@ -314,11 +325,13 @@ async function load() {
     return;
   }
 
-  const [ath, rows, awards] = await Promise.all([
+  const [ath, rows, awards, vids] = await Promise.all([
     sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year,placeholder,slug`),
     sb(`players?athlete_id=eq.${aid}&select=${PLAYER_COLS},teams(id,school_name,gender,logo_url,team_class,team_region)&order=season_year.desc`),
     sb(`athlete_awards?athlete_id=eq.${aid}&select=season_year,award,detail,school,sport_id&order=season_year.desc,award.asc`).catch(() => []),
+    sb(`athlete_videos?athlete_id=eq.${aid}&select=videos(youtube_id,title,published_at)`).catch(() => []),
   ]);
+  VIDEOS = vids.map(v => v.videos).filter(Boolean).sort((x, y) => String(y.published_at || '').localeCompare(String(x.published_at || '')));
   if (!rows.length) {
     // Historical award winner with no roster on file yet.
     if (ath[0] && awards && awards.length) { renderHistorical(ath[0], awards); return; }
@@ -402,6 +415,7 @@ async function load() {
 
 // ── Render ──────────────────────────────────────────────────────────────────
 let STATE = null;
+let VIDEOS = [];
 function render(ath, rows, log, oppName, awards) {
   STATE = { ath, rows, log, oppName, awards: awards || [] };
   const latest = rows[0];
@@ -414,7 +428,7 @@ function render(ath, rows, log, oppName, awards) {
   STATE.sports = sports;
   document.title = `${ath.name || latest.name} — Maine Basketball Rankings`;
   tellHost(ath.name || latest.name, ath.slug);
-  let html = `<div id="pHead">${headHtml(sport)}</div>`;
+  let html = `<div id="pHead">${headHtml(sport)}</div>${videosHtml()}`;
   if (sports.length > 1) html += `<div class="sport-tabs">${sports.map(s => `<button class="sport-tab${s === sport ? ' on' : ''}" data-sport="${s}">${SPORT_LABEL[s]}</button>`).join('')}</div>`;
   html += `<div id="sportBody">${sportBody(sport)}</div>`;
   document.getElementById('app').innerHTML = html;
@@ -516,6 +530,31 @@ function awardsHtml(list, showSchool) {
   }).join('')}</div>`;
 }
 
+// Videos from the MBR YouTube channel that name this player. Thumbnails only until
+// one is clicked, so the page stays light; the player loads in place.
+const VIDS_SHOWN = 3;
+function vidHtml(v) {
+  const d = v.published_at ? new Date(v.published_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+  const title = String(v.title || '').replace(/(^|\s)#\w+/g, '').trim() || v.title;
+  return `<div class="vid"><button type="button" class="vid-box" data-yt="${esc(v.youtube_id)}" aria-label="Play ${esc(title)}"><img src="https://i.ytimg.com/vi/${esc(v.youtube_id)}/mqdefault.jpg" alt="" loading="lazy"><span class="play"></span></button>
+    <div class="vid-ttl">${esc(title)}</div>${d ? `<div class="vid-dt">${d}</div>` : ''}</div>`;
+}
+function videosHtml() {
+  if (!VIDEOS.length) return '';
+  const more = VIDEOS.length - VIDS_SHOWN;
+  return `<div class="vids"><div class="vids-hd">Videos</div><div class="vids-row">${VIDEOS.slice(0, VIDS_SHOWN).map(vidHtml).join('')}</div>${more > 0 ? `<button type="button" class="vids-more">Show ${more} more</button>` : ''}</div>`;
+}
+document.addEventListener('click', e => {
+  const more = e.target.closest('.vids-more');
+  if (more) { more.previousElementSibling.insertAdjacentHTML('beforeend', VIDEOS.slice(VIDS_SHOWN).map(vidHtml).join('')); more.remove(); return; }
+  const b = e.target.closest('.vid-box[data-yt]');
+  if (!b) return;
+  const box = document.createElement('div');
+  box.className = 'vid-box';
+  box.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(b.dataset.yt)}?autoplay=1&playsinline=1&rel=0" title="${esc(b.getAttribute('aria-label'))}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+  b.replaceWith(box);
+});
+
 // A kid we only know from award lists (BDN All-Maine, Mr./Miss, HOF) — no roster yet.
 function renderHistorical(ath, awards) {
   const schools = [...new Set(awards.filter(a => a.school).sort((x, y) => x.season_year - y.season_year).map(a => a.school))];
@@ -533,6 +572,7 @@ function renderHistorical(ath, awards) {
       ${awardsHtml(awards, schools.length > 1)}
     </div>
   </div>
+  ${videosHtml()}
   <div class="hist-note">No game stats on file for this player yet.</div>`;
 }
 

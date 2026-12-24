@@ -261,6 +261,16 @@
     .toast.err  { background: var(--red); }
 
     .placeholder { padding: 28px; text-align: center; color: var(--lgray); font-size: 13px; }
+    .season-row { display: flex; align-items: center; gap: 8px; padding: 0 0 10px; font-size: 13px; font-weight: 600; }
+    .season-row select, .pdf-parts select { font: inherit; font-size: 14px; padding: 6px 8px; border: 1px solid #ccc; border-radius: 6px; background: #fff; }
+    .pdf-parts { margin-bottom: 14px; font-size: 13px; }
+    .pdf-parts:empty { display: none; }
+    .pdf-part { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 0; }
+    .pdf-part .fn { font-weight: 600; overflow-wrap: anywhere; }
+    .add-pdf { position: relative; display: block; margin-top: 6px; padding: 14px; border: 2px dashed var(--orange); border-radius: 8px; background: #fff7f3; text-align: center; font-size: 15px; font-weight: 700; cursor: pointer; }
+    .add-pdf span { display: block; font-size: 12px; font-weight: 400; color: var(--lgray); margin-top: 2px; }
+    .add-pdf input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+    .use-name { display: block; margin-top: 2px; padding: 0; border: 0; background: none; font-size: 11px; color: #1565c0; text-decoration: underline; cursor: pointer; white-space: nowrap; }
     .sched-summary { font-size: 12px; color: var(--lgray); padding: 10px 12px 4px; }
       .headline-box { margin: 12px 0 4px; }
     .headline-box label { display: block; font-size: 12px; font-weight: 600; color: var(--gray, #555); margin-bottom: 4px; }
@@ -274,7 +284,7 @@
 
 <div class="page">
   <h1 class="page-title">Box Score Import</h1>
-  <p class="page-sub">Upload a PDF box score to add each player's game to their season stats. Basketball, baseball, softball, football, soccer and field hockey.</p>
+  <p class="page-sub">Upload a PDF box score (or one PDF per team, like Hudl's) to add each player's game to their season stats. Basketball, baseball, softball, football, soccer and field hockey.</p>
 
   <!-- STEP 1 -->
   <div class="step active" id="step1">
@@ -297,6 +307,9 @@
       <span id="step2Label">Pick a Game</span>
     </div>
     <div class="step-body">
+      <div class="season-row" id="seasonRow" style="display:none">
+        <label for="seasonSelect">Season</label><select id="seasonSelect"></select>
+      </div>
       <div id="scheduleContainer">
         <div class="placeholder">Select a team above to see the schedule.</div>
       </div>
@@ -339,6 +352,7 @@
 
       <!-- C: Preview -->
       <div class="preview-section" id="stepPreview">
+        <div class="pdf-parts" id="pdfParts"></div>
         <div class="game-info-bar" id="gameInfoBar"></div>
         <div class="preview-tabs" id="previewTabs"></div>
         <div class="prev-tbl-wrap">
@@ -391,7 +405,9 @@ function curSeason() {
   const d = new Date();
   return d.getMonth() >= 7 ? d.getFullYear() + 1 : d.getFullYear();
 }
-const SEASON_YEAR = curSeason();
+// The season being worked on: this one unless the link or the picker says otherwise.
+let SEASON_YEAR = curSeason();
+const seasonText = y => `${y - 1}-${String(y).slice(-2)}`;
 
 pdfjsLib.GlobalWorkerOptions.workerSrc =
   'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -485,8 +501,38 @@ async function init() {
   // Opened from a team page's "+ Stats" link: start on that team.
   const want = new URLSearchParams(location.search).get('team_id');
   const t = want && allTeams.find(x => x.id === want);
-  if (t && IMPORT_SPORT_IDS.includes(t.sport_id)) selectTeam(t);
+  if (t && IMPORT_SPORT_IDS.includes(t.sport_id)) {
+    // The linked game may be from an earlier season: open that season's schedule.
+    const gid = new URLSearchParams(location.search).get('game_id');
+    if (gid) {
+      const { data } = await sb.from('games').select('season_year').eq('id', gid).maybeSingle();
+      if (data?.season_year) SEASON_YEAR = data.season_year;
+    }
+    selectTeam(t);
+  }
 }
+
+// Every season this team has games in, newest first.
+async function loadSeasons(team) {
+  const years = new Set([curSeason(), SEASON_YEAR]);
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from('games').select('season_year')
+      .or(`home_team_id.eq.${team.id},away_team_id.eq.${team.id}`)
+      .is('owner_id', null).order('id').range(from, from + 999);
+    if (error) break;
+    (data || []).forEach(g => g.season_year && years.add(g.season_year));
+    if (!data || data.length < 1000) break;
+  }
+  if (selectedTeam !== team) return;
+  document.getElementById('seasonSelect').innerHTML = [...years].sort((a, b) => b - a)
+    .map(y => `<option value="${y}"${y === SEASON_YEAR ? ' selected' : ''}>${seasonText(y)}</option>`).join('');
+  document.getElementById('seasonRow').style.display = '';
+}
+document.getElementById('seasonSelect').addEventListener('change', e => {
+  SEASON_YEAR = +e.target.value;
+  teamPlayersCache = {};
+  if (selectedTeam) loadSchedule(selectedTeam);
+});
 
 // ── SCHOOL SEARCH ─────────────────────────────────────
 const schoolInput    = document.getElementById('schoolSearch');
@@ -571,6 +617,7 @@ function selectTeam(team) {
   markStep(1, 'done');
   unlockStep(2);
   document.getElementById('step2Label').textContent = label + ' Schedule';
+  loadSeasons(team);
   loadSchedule(team);
 }
 
@@ -581,12 +628,14 @@ function resetTeam() {
   document.getElementById('teamConfirmed').style.display = 'none';
   markStep(1, 'active');
   markStep(2, 'locked');
+  document.getElementById('seasonRow').style.display = 'none';
   document.getElementById('scheduleContainer').innerHTML =
     '<div class="placeholder">Select a team above to see the schedule.</div>';
 }
 
 // ── SCHEDULE ─────────────────────────────────────────
 async function loadSchedule(team) {
+  const season = SEASON_YEAR;
   document.getElementById('scheduleContainer').innerHTML =
     '<div class="placeholder">Loading schedule…</div>';
 
@@ -600,6 +649,7 @@ async function loadSchedule(team) {
     .eq('season_year', SEASON_YEAR)
     .order('game_date');
 
+  if (selectedTeam !== team || SEASON_YEAR !== season) return;   // a newer pick is loading
   if (error) {
     document.getElementById('scheduleContainer').innerHTML =
       '<div class="placeholder">Error loading schedule.</div>';
@@ -607,7 +657,7 @@ async function loadSchedule(team) {
   }
   if (!games?.length) {
     document.getElementById('scheduleContainer').innerHTML =
-      '<div class="placeholder">No games found for this team.</div>';
+      '<div class="placeholder">No games found for this team in ' + seasonText(season) + '.</div>';
     return;
   }
 
@@ -649,7 +699,7 @@ async function loadSchedule(team) {
     const actionCell = isFinal
       ? `<button class="btn btn-sm ${uploaded && !isBook ? 'btn-ghost' : 'btn-orange'}"
            onclick="openModal(decodeGame('${gSafe}'))">
-           ${isBook ? 'Upgrade to PDF' : uploaded ? 'Re-import' : 'Upload PDF'}
+           ${isBook ? 'Upgrade to PDF' : uploaded ? 'Re-import' : 'Upload'}
          </button>`
       : '';
 
@@ -710,17 +760,17 @@ function openModal(game) {
   document.getElementById('headlineInput').value =
     (game.top_performer && game.top_performer.custom) ? (game.top_performer.line || '') : '';
   document.querySelector('#dropZone .drop-label').textContent = currentKind === 'basketball'
-    ? 'Drop a PDF box score or scorebook photos here' : 'Drop PDF box score here';
+    ? 'Drop box score PDFs or scorebook photos here' : 'Drop the box score PDF here';
   document.getElementById('dropSub').textContent = currentKind === 'basketball'
-    ? 'or click to browse · a PDF, or 1–4 photos of the book (both teams’ pages)'
-    : 'or click to browse · PDF files only';
+    ? 'or click to browse. Hudl gives you a separate PDF for each team: add both at once, or one now and the other next. For a scorebook, 1–4 photos.'
+    : 'or click to browse. If each team has its own PDF, add both.';
 
   const isHome   = game.home_team?.id === selectedTeam?.id;
   const opp      = isHome ? game.away_team?.school_name : game.home_team?.school_name;
   const myScore  = isHome ? game.home_score : game.away_score;
   const oppScore = isHome ? game.away_score : game.home_score;
   const dateStr  = game.game_date
-    ? new Date(game.game_date + 'T12:00:00').toLocaleDateString('en-US', { weekday:'short', month:'short', day:'numeric' })
+    ? new Date(game.game_date + 'T12:00:00').toLocaleDateString('en-US', { weekday:'short', month:'short', day:'numeric', ...(SEASON_YEAR === curSeason() ? {} : { year:'numeric' }) })
     : '';
 
   document.getElementById('modalTitle').textContent = `vs ${opp}`;
@@ -737,6 +787,8 @@ function openModal(game) {
     wb.classList.add('active');
   }
 
+  const w0 = document.getElementById('warnBox');
+  baseWarn = w0.classList.contains('active') ? w0.textContent : '';
   document.getElementById('modalOverlay').classList.add('open');
 }
 
@@ -746,9 +798,14 @@ function closeModal() {
   parsedData  = null;
 }
 
+let baseWarn = '';
 function resetModalState() {
+  pdfParts = [];
+  document.getElementById('pdfParts').innerHTML = '';
   showStep('upload');
   document.getElementById('fileInput').value = '';
+  const cb = document.getElementById('btnConfirm');
+  cb.disabled = false; cb.textContent = '✓ Push Stats'; delete cb.dataset.sure;
   document.getElementById('errorBox').className = 'error-box';
   document.getElementById('warnBox').className  = 'warn-box';
 }
@@ -1033,6 +1090,8 @@ CRITICAL RULES:
   - Defense: STL → stl, BLK → blk. Ignore DEFL (deflections) and CHG (charges taken).
   - Ignore Four Factors, PA, PPP, PPG, Advanced Scoring (TP, PoT, SCP, PiP), GP, +/- and MINS.
   - Match every section's values to the athlete by the # and name on the same row.
+  - It covers ONE team only, and doesn't say which: use "" for "team" on every row. The other team's report is a separate file.
+  - Athletes may be listed as "Unknown Athlete" with only a number. Return every one of them, with that name and their number. A trailing ", ABC" after a name is a team code: leave it out.
 
 Box score text:
 ${pdfText}`;
@@ -1089,8 +1148,13 @@ function matchPlayer(p, roster) {
   }
 
   // 3. Number alone — only when the PDF row has no name to go on
-  return pool.find(ep => epNum(ep) === num) || null;
+  //    and only one kid wears it.
+  if (!num) return null;
+  const worn = wearing(num, pool);
+  return worn.length === 1 ? worn[0] : null;
 }
+const wearing = (num, roster) => (roster || []).filter(ep =>
+  (ep.number ?? '').toString().split('/').some(n => n.trim() === String(num ?? '').trim()));
 
 // True when the row's last name is on this roster (number not required).
 function nameOnRoster(p, roster) {
@@ -1196,7 +1260,7 @@ function renderPreview(parsed) {
   // Summary: total rows across every tab this sport has, and how many are new
   // players not already on the roster — same idea as before, just no longer
   // assuming "batting" is the only array that exists.
-  let totalRows = 0, newCount = 0;
+  let totalRows = 0, newCount = 0, numOnly = 0;
   const teamsSeen = new Set();
   tabs.forEach(tab => {
     const rows = parsed[tab] || [];
@@ -1204,12 +1268,13 @@ function renderPreview(parsed) {
       totalRows++;
       teamsSeen.add(p.team);
       const ti = resolveTeamForRow(p, parsed._homeInfo, parsed._awayInfo);
-      if (!ti || !matchPlayer(p, ti.roster)) newCount++;
+      if (!ti || !matchPlayer(p, ti.roster)) { if (cleanName(p.name)) newCount++; else numOnly++; }
     });
   });
   document.getElementById('prevSummary').innerHTML =
-    `<strong>${totalRows}</strong> rows across <strong>${teamsSeen.size}</strong> teams`
-    + (newCount ? ` · <span class="new-count">${newCount} new</span> players will be created` : ' · all matched')
+    `<strong>${totalRows}</strong> rows across <strong>${teamsSeen.size}</strong> team${teamsSeen.size === 1 ? "" : "s"}`
+    + (newCount ? ` · <span class="new-count">${newCount} new</span> players will be created` : numOnly ? '' : ' · all matched')
+    + (numOnly ? ` · <span class="new-count">${numOnly} with only a number</span> (type a name to add them to the roster)` : '')
     + (parsed._flipped ? ` · <span class="new-count">PDF lists home/away opposite our schedule — matched by school name</span>` : '');
 
   showStep('preview');
@@ -1227,6 +1292,31 @@ const GENERIC_TAB_COLS = {
   basketball:  [['pts','PTS'],['fgm','FGM'],['fga','FGA'],['tpm','3PM'],['tpa','3PA'],['ftm','FTM'],['fta','FTA'],
                 ['oreb','OR'],['dreb','DR'],['reb','REB'],['ast','AST'],['stl','STL'],['blk','BLK'],['to','TO'],['fls','PF']],
 };
+
+// A new name on a number somebody already wears is usually last year's name still
+// sitting in Hudl. Offer the roster's name; one tap uses it.
+function sameNumber(p, roster, tab, i) {
+  const worn = p.number ? wearing(p.number, roster) : [];
+  return worn.length === 1
+    ? `<button type="button" class="use-name" data-idx="${i}" data-tab="${tab}" data-name="${esc(worn[0].name)}">#${esc(p.number)} is ${esc(worn[0].name)}?</button>` : '';
+}
+document.getElementById('prevBody').addEventListener('click', e => {
+  const b = e.target.closest('.use-name');
+  if (!b) return;
+  const old = parsedData[b.dataset.tab][+b.dataset.idx];
+  // The same kid can sit in several tables (batting and pitching, say).
+  TABS_BY_KIND[currentKind].forEach(t => (parsedData[t] || []).forEach(x => {
+    if (x !== old && !(x.name === old.name && x.number === old.number && x.team === old.team)) return;
+    x._newName = b.dataset.name;
+  }));
+  TABS_BY_KIND[currentKind].forEach(t => (parsedData[t] || []).forEach(x => {
+    if (!x._newName) return;
+    x.name = x._newName; x.last = x.name.split(' ').pop(); delete x._newName;
+  }));
+  const keep = activeTab;
+  renderPreview(parsedData);
+  document.querySelector(`#previewTabs [data-tab="${keep}"]`)?.click();
+});
 
 function renderTab(tab) {
   const rows  = parsedData[tab] || [];
@@ -1255,7 +1345,8 @@ function renderTab(tab) {
     const match = matchPlayer(p, roster);
     const tag   = match
       ? '<span class="tag-match">Match</span>'
-      : '<span class="tag-new">New</span>';
+      : !cleanName(p.name) ? '<span class="tag-new">No name</span>'
+      : '<span class="tag-new">New</span>' + sameNumber(p, roster, tab, i);
     const tr = document.createElement('tr');
 
     const f = (field, w) =>
@@ -1265,7 +1356,7 @@ function renderTab(tab) {
     if (genCols) {
       tr.innerHTML = `
         <td><input class="editable" style="width:36px" value="${esc(p.number)}" data-field="number" data-idx="${i}" data-tab="${tab}"></td>
-        <td><input class="editable" style="min-width:96px" value="${esc(p.name)}" data-field="name" data-idx="${i}" data-tab="${tab}"></td>
+        <td><input class="editable" style="min-width:96px" value="${esc(p.name)}" placeholder="#${esc(p.number)}" data-field="name" data-idx="${i}" data-tab="${tab}"></td>
         <td style="font-size:11px;color:var(--lgray);white-space:nowrap;max-width:100px;overflow:hidden">${esc(p.team)}</td>
         <td>${tag}</td>
         ${genCols.map(([field]) => f(field, 36)).join('')}`;
@@ -1639,7 +1730,13 @@ async function pushToSupabase(forceReplace = false) {
       // Store full parsed box score for game page reconstruction
       const boxScore = { game: parsedData.game };
       if (parsedData._book) boxScore._book = true;   // the game page shows a scorebook table
-      TABS_BY_KIND[currentKind].forEach(tab => { boxScore[tab] = parsedData[tab]; });
+      TABS_BY_KIND[currentKind].forEach(tab => {
+        boxScore[tab] = (parsedData[tab] || []).map(p => {
+          const row = Object.fromEntries(Object.entries(p).filter(([k]) => !k.startsWith('_')));
+          if (!cleanName(row.name)) row.name = row.last = `#${row.number}`;
+          return row;
+        });
+      });
       await sb.from('games').update({
         stats_uploaded: true,
         stats_source: parsedData._book ? 'book' : 'pdf',
@@ -1751,6 +1848,8 @@ function resolveTeamForRow(p, homeInfo, awayInfo) {
 }
 
 function pickTeamForRow(p, homeInfo, awayInfo) {
+  // From a one-team PDF: the whole file belongs to the team picked for it.
+  if (p._team) return [homeInfo, awayInfo].find(i => i && i.teamId === p._team) || null;
   const side = resolveSideForRow(p, homeInfo, awayInfo);
   if (!side) return null;
   // PDFs sometimes file a section under the wrong team (a whole block of
@@ -1767,6 +1866,7 @@ function pickTeamForRow(p, homeInfo, awayInfo) {
 }
 
 function resolveSideForRow(p, homeInfo, awayInfo) {
+  if (p._team) return [homeInfo, awayInfo].find(i => i && i.teamId === p._team) || null;
   const rowTeam = (p.team || '').trim().toLowerCase();
   if (!rowTeam) {
     // A one-team stat sheet (a coach's own book) has no team names anywhere.
@@ -1813,6 +1913,9 @@ function resolveSideForRow(p, homeInfo, awayInfo) {
 async function ensurePlayer(p, teamId, sportId, roster) {
   const match = matchPlayer(p, roster);
   if (match) return match.id;
+  // Only a jersey number, and nobody on the roster wears it: the line stays in
+  // the box score as "#25", but don't invent a player for it.
+  if (!cleanName(p.name)) return null;
 
   const { data, error } = await sb.from('players').insert({
     team_id:     teamId,
@@ -1831,10 +1934,21 @@ async function ensurePlayer(p, teamId, sportId, roster) {
 }
 
 // ── FILE HANDLING ─────────────────────────────────────
-async function handleFile(file) {
-  if (!file || file.type !== 'application/pdf') { showError('Please select a PDF file.'); return; }
+// One PDF can hold both teams (GameChanger) or just one (Hudl's Stats Report,
+// which comes as a separate file per team). Each file is kept as a "part"; one-team
+// parts are given a side and joined into a single box score.
+let pdfParts = [];
+let partsBusy = false;
+const rowsOf = parsed => TABS_BY_KIND[currentKind].flatMap(tab => parsed[tab] || []);
+const NO_NAME = /^(unknown( (athlete|player))?|#?\d+)$/i;
+
+async function handlePdfs(files, adding) {
+  if (partsBusy) return;
+  partsBusy = true;
   document.getElementById('errorBox').className = 'error-box';
-  document.getElementById('parsingSub').textContent = currentKind === 'football'
+  if (!adding) pdfParts = [];
+  document.getElementById('parsingSub').textContent = files.length > 1 ? 'Reading both teams’ PDFs'
+    : currentKind === 'football'
     ? 'Extracting passing, rushing, receiving, defense, kicking & return stats'
     : currentKind === 'field'
     ? 'Extracting scoring and goalkeeping stats'
@@ -1842,18 +1956,169 @@ async function handleFile(file) {
     ? 'Extracting points, shooting, rebounds, assists and more'
     : 'Extracting batting and pitching stats';
   showStep('parsing');
+  const before = pdfParts.slice(), game = currentGame;
   try {
-    const text = await extractPdfText(file);
-    if (text.trim().length < 80) throw new Error('Could not extract text — is this a scanned image PDF?');
-    const parsed = await parsePdfWithClaude(text, currentKind);
-    await finishParse(parsed);
+    const fresh = await Promise.all(files.map(async file => {
+      const text = await extractPdfText(file);
+      if (text.trim().length < 80) throw new Error(`Could not extract text from ${file.name}. Is it a scanned image?`);
+      const parsed = await parsePdfWithClaude(text, currentKind);
+      parsed.game = parsed.game || {};
+      TABS_BY_KIND[currentKind].forEach(tab => (parsed[tab] = parsed[tab] || []).forEach(p => {
+        if (p.number != null) p.number = String(p.number);
+        if (NO_NAME.test((p.name || '').trim())) p.name = p.last = '';
+      }));
+      return { file: file.name, parsed, oneTeam: /Four Factors/i.test(text) && /All Athletes/i.test(text) };
+    }));
+    if (currentGame !== game) return;            // closed or switched while reading
+    pdfParts = [...before.filter(p => !p.saved), ...fresh];
+    await buildFromParts();
   } catch (err) {
-    showStep('upload');
+    if (currentGame !== game) return;
+    pdfParts = before;
+    showStep(before.length ? 'preview' : 'upload');
     showError('Parse failed: ' + err.message);
-  }
+  } finally { partsBusy = false; }
 }
 
+async function buildFromParts() {
+  const homeId = currentGame.home_team_id || currentGame.home_team?.id;
+  const awayId = currentGame.away_team_id || currentGame.away_team?.id;
+  const [homeInfo, awayInfo] = await Promise.all([loadTeamInfo(homeId), loadTeamInfo(awayId)]);
+  const teamsIn = p => new Set(rowsOf(p.parsed).map(x => (x.team || '').trim().toLowerCase()).filter(Boolean)).size;
+
+  // A PDF with both teams in it is already the whole game.
+  const full = pdfParts.find(p => !p.oneTeam && (teamsIn(p) > 1 || pdfParts.length === 1));
+  if (full) {
+    const extra = pdfParts.length > 1;
+    pdfParts = [full];
+    await finishParse(full.parsed);
+    if (extra) addWarn(`ℹ ${full.file} already has both teams, so only that PDF is used.`);
+    renderParts();
+    return;
+  }
+
+  if (pdfParts.length > 2) { pdfParts = pdfParts.slice(-2); }
+  pdfParts.forEach(p => { p.oneTeam = true; });
+
+  // Whose report is it? The points matching a final score is the best clue,
+  // then names on the roster, then jersey numbers.
+  const score = (part, info, final) => {
+    const rows = rowsOf(part.parsed);
+    if (!rows.length || !info) return 0;
+    let v = 0;
+    if (currentKind === 'basketball' && final != null &&
+        rows.reduce((t, p) => t + (+p.pts || 0), 0) === final) v += 15;
+    const share = f => rows.filter(f).length / rows.length;
+    return v + 20 * share(p => p.name && nameOnRoster(p, info.roster)) + 5 * share(p => wearing(p.number, info.roster).length > 0);
+  };
+  const h = pdfParts.map(p => score(p, homeInfo, currentGame.home_score));
+  const a = pdfParts.map(p => score(p, awayInfo, currentGame.away_score));
+  const set = (part, side) => { if (!part.picked) part.side = side; };
+  if (pdfParts.length === 1) {
+    const mine = selectedTeam?.id === awayId ? awayId : homeId;
+    pdfParts[0].unsure = !pdfParts[0].picked && h[0] === a[0];
+    set(pdfParts[0], h[0] === a[0] ? mine : h[0] > a[0] ? homeId : awayId);
+  } else if (!pdfParts.some(p => p.picked)) {
+    const straight = h[0] + a[1], crossed = a[0] + h[1];
+    pdfParts[0].side = straight >= crossed ? homeId : awayId;
+    pdfParts[1].side = straight >= crossed ? awayId : homeId;
+    pdfParts.forEach(p => { p.unsure = straight === crossed; });
+  } else {
+    const k = pdfParts.findIndex(p => p.picked);
+    pdfParts[1 - k].side = pdfParts[k].side === homeId ? awayId : homeId;
+    pdfParts[1 - k].unsure = pdfParts[k].unsure = false;
+  }
+
+  // Adding the second team later, after the first was already pushed: bring the
+  // saved team back in so replacing the import doesn't drop it.
+  if (pdfParts.length === 1 && currentGame.stats_uploaded && currentGame.stats_source !== 'book') {
+    const other = pdfParts[0].side === homeId ? awayId : homeId;
+    const { data } = await sb.from('games').select('box_score_json').eq('id', currentGame.id).maybeSingle();
+    const box = data?.box_score_json || {};
+    const saved = {};
+    TABS_BY_KIND[currentKind].forEach(tab => {
+      saved[tab] = (Array.isArray(box[tab]) ? box[tab] : []).filter(p => p.team_id === other)
+        .map(p => NO_NAME.test((p.name || '').trim()) ? { ...p, name: '', last: '' } : { ...p });
+    });
+    if (rowsOf(saved).length) pdfParts.push({ file: 'Already imported', parsed: saved, oneTeam: true, saved: true, side: other });
+  }
+
+  const merged = { game: {
+    home_team: teamName(homeId), away_team: teamName(awayId),
+    home_score: currentGame.home_score, away_score: currentGame.away_score,
+    date: currentGame.game_date || '', sport: (SPORT_LABELS[selectedTeam?.sport_id] || '').toLowerCase(),
+  } };
+  pdfParts.forEach(part => {
+    const info = part.side === homeId ? homeInfo : awayInfo;
+    rowsOf(part.parsed).forEach(p => {
+      p._team = part.side; p.team = teamName(part.side); p.team_id = part.side;
+      if (!cleanName(p.name)) {                 // number only: take the roster's name
+        const m = matchPlayer(p, info?.roster);
+        if (m) { p.name = cleanName(m.name); p.last = p.name.split(' ').pop(); p._filled = true; }
+      }
+    });
+  });
+  TABS_BY_KIND[currentKind].forEach(tab => { merged[tab] = pdfParts.flatMap(p => p.parsed[tab] || []); });
+  await finishParse(merged);
+  if (currentKind === 'basketball') {
+    pdfParts.forEach(part => {
+      const pts = rowsOf(part.parsed).reduce((t, p) => t + (+p.pts || 0), 0);
+      const final = part.side === homeId ? currentGame.home_score : currentGame.away_score;
+      if (final != null && pts !== final) addWarn(`⚠ ${teamName(part.side)}'s players add up to ${pts}, but the final is ${final}.`);
+    });
+  }
+  renderParts();
+}
+
+function addWarn(text) {
+  const wb = document.getElementById('warnBox');
+  wb.style.whiteSpace = 'pre-line';
+  wb.textContent = [wb.classList.contains('active') ? wb.textContent : '', text].filter(Boolean).join('\n');
+  wb.classList.add('active');
+}
+
+// Above the preview: which team each PDF is for, and room for the missing one.
+function renderParts() {
+  const el = document.getElementById('pdfParts');
+  const homeId = currentGame.home_team_id || currentGame.home_team?.id;
+  const awayId = currentGame.away_team_id || currentGame.away_team?.id;
+  const sides = new Set(rowsOf(parsedData).map(p => p.team_id).filter(Boolean));
+  const list = pdfParts.filter(p => p.oneTeam).map(p => {
+    const i = pdfParts.indexOf(p);
+    return `<div class="pdf-part"><span class="fn">📄 ${esc(p.file)}</span>${p.saved ? `<span>${esc(teamName(p.side))}</span>` :
+      `<label>is <select data-part="${i}" aria-label="Team for ${esc(p.file)}">${[homeId, awayId].map(id =>
+        `<option value="${id}"${id === p.side ? ' selected' : ''}>${esc(teamName(id))}</option>`).join('')}</select></label>`}
+      ${p.unsure ? '<span class="new-count">Couldn’t tell which team this is. Check it.</span>' : ''}</div>`;
+  }).join('');
+  const missing = sides.size === 1 ? (sides.has(homeId) ? awayId : homeId) : null;
+  el.innerHTML = list + (missing ? `<label class="add-pdf">＋ Add ${esc(teamName(missing))}’s PDF
+    <span>Have a separate PDF for the other team? Add it here before you push.</span>
+    <input type="file" accept=".pdf" id="addPdf"></label>` : '');
+}
+document.getElementById('pdfParts').addEventListener('change', async e => {
+  if (e.target.id === 'addPdf') {
+    const f = e.target.files[0];
+    if (f && isPdf(f)) handlePdfs([f], true); else if (f) showError('Please pick a PDF.');
+    return;
+  }
+  const part = pdfParts[+e.target.dataset.part];
+  if (!part) return;
+  pdfParts = pdfParts.filter(p => !p.saved);
+  pdfParts.forEach(p => {
+    p.picked = p === part;
+    // Names filled in from the old team's roster don't carry over.
+    rowsOf(p.parsed).forEach(x => { if (x._filled) { x.name = x.last = ''; delete x._filled; } });
+  });
+  part.side = e.target.value;
+  await buildFromParts();
+});
+const isPdf = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '');
+
 async function finishParse(parsed) {
+    const base = document.getElementById('warnBox');
+    base.textContent = baseWarn;
+    base.className = baseWarn ? 'warn-box active' : 'warn-box';
+    document.getElementById('pdfParts').innerHTML = '';
     // Use game's known team IDs directly — no fuzzy matching needed
     const homeId = currentGame.home_team_id || currentGame.home_team?.id;
     const awayId = currentGame.away_team_id || currentGame.away_team?.id;
@@ -1888,7 +2153,7 @@ async function finishParse(parsed) {
       const only = [...teamsWithRows][0];
       const nm = allTeams.find(t => t.id === only.teamId)?.school_name || 'One team';
       const wb = document.getElementById('warnBox');
-      wb.textContent = (wb.classList.contains('active') ? wb.textContent + ' ' : '') + `ℹ Only ${nm} has player stats in this ${parsed._book ? 'book' : 'PDF'} (the other team wasn't tracked by name). Just ${nm}'s players will be imported.`;
+      wb.textContent = (wb.classList.contains('active') ? wb.textContent + ' ' : '') + `ℹ Only ${nm} has player stats in this ${parsed._book ? 'book' : 'PDF'} ${parsed._book ? "(the other team wasn't tracked by name)" : 'so far. If the other team has its own PDF, add it below'}. Just ${nm}'s players will be imported.`;
       wb.classList.add('active');
     }
     if (parsed._book) bookWarnings(parsed);
@@ -1905,8 +2170,9 @@ const BOOK_SAVE = ['pts','ftm','fta'];
 async function handleFiles(list) {
   const files = [...(list || [])];
   if (!files.length) return;
-  const pdf = files.find(f => f.type === 'application/pdf');
-  if (pdf) return handleFile(pdf);
+  const pdfs = files.filter(isPdf);
+  if (pdfs.length > 2) return showError('Up to 2 PDFs at a time, please: one for each team.');
+  if (pdfs.length) return handlePdfs(pdfs);
   const imgs = files.filter(f => /^image\//.test(f.type));
   if (!imgs.length) return showError('Please select a PDF, or photos of the scorebook.');
   if (currentKind !== 'basketball') return showError('Scorebook photos only work for basketball. Please upload a PDF.');
@@ -1918,6 +2184,7 @@ async function handleFiles(list) {
 }
 
 async function handleBook(imgs) {
+  pdfParts = [];
   document.getElementById('errorBox').className = 'error-box';
   document.getElementById('parsingSub').textContent = 'Reading the scorebook: points, 2s, 3s and free throws';
   showStep('parsing');
@@ -2098,8 +2365,8 @@ dropZone.addEventListener('drop', e => {
   handleFiles(e.dataTransfer.files);
 });
 document.getElementById('btnConfirm').addEventListener('click', checkConflictThenPush);
-document.getElementById('btnRestart').addEventListener('click', () => showStep('upload'));
-document.getElementById('btnAnother').addEventListener('click', () => showStep('upload'));
+document.getElementById('btnRestart').addEventListener('click', () => { document.getElementById('fileInput').value = ''; showStep('upload'); });
+document.getElementById('btnAnother').addEventListener('click', closeModal);
 document.getElementById('btnDone').addEventListener('click', closeModal);
 
 init();

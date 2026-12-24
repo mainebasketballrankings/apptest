@@ -789,6 +789,9 @@ async function init() {
   const favoredTeam = wp != null ? (wp > 0.5 ? ht.school_name : at.school_name) : null;
   const favoredPct  = wp != null ? Math.max(wp, 1-wp) : null;
   const margin      = isFinal && hScore != null ? Math.abs(hScore - aScore) : null;
+  // Projected combined score, and how far off it was once the game is final
+  const actualTotal = isFinal && hScore != null && aScore != null ? hScore + aScore : null;
+  const totalMiss   = actualTotal != null && g.projected_total != null && !g.is_forfeit ? actualTotal - g.projected_total : null;
   const winnerName  = hWon ? ht.school_name : aWon ? at.school_name : null;
   // Score bar: away pct of total runs
   const tot = (hScore||0) + (aScore||0) || 1;
@@ -887,6 +890,12 @@ async function init() {
           <div class="ctx-item">
             <div class="ctx-label">Result</div>
             <div class="ctx-val ${isUpset ? 'org' : 'grn'}">${isUpset ? '⚡ Upset' : 'Expected'}</div>
+          </div>` : ''}
+        ${g.projected_total != null ? `
+          <div class="ctx-item">
+            <div class="ctx-label">Projected total</div>
+            <div class="ctx-val">${(+g.projected_total).toFixed(1)}</div>
+            ${totalMiss != null ? `<div class="ctx-sub">Actual ${actualTotal} · ${Math.abs(totalMiss) < 0.05 ? 'exactly right' : `missed by ${Math.abs(totalMiss).toFixed(1)}`}</div>` : '<div class="ctx-sub">Combined points</div>'}
           </div>` : ''}
         ${g.stax_index != null ? `
           <div class="ctx-item">

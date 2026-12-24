@@ -493,13 +493,13 @@ function headHtml(sport) {
   </div>`;
 }
 
-// Awards, most prestigious first: Mr./Miss Basketball (and the Fitzpatrick),
+// Awards, most prestigious first: Mr./Miss Basketball (and the Fitzpatrick, Winkin and Miss Softball),
 // then Gatorade POTY, All-America, state player of the year, All-New England, then all-state teams by tier, then the Hall of Fame.
 function awardRank(a) {
   const n = a.award || '', d = a.detail || '';
   if (/Semi-?finalist/i.test(d)) return 2.7;                 // e.g. Fitzpatrick semifinalist
   if (/Finalist/i.test(d)) return 2.5;                       // e.g. Fitzpatrick finalist
-  if (/^(Mr\.|Miss) (Basketball|Baseball|Softball)$|Fitzpatrick/.test(n)) return 1;
+  if (/^(Mr\.|Miss) (Basketball|Softball)$|Fitzpatrick|Winkin/.test(n)) return 1;
   if (/Gatorade/.test(n)) return 2;
   if (/^All-America$/.test(n)) return 2.1;
   if (/(MSCA|USC State) Player of the Year/.test(n)) return 2.2;
@@ -554,8 +554,8 @@ function awardsHtml(list, showSchool) {
     const det = hof ? (a.detail && a.detail !== 'Player' ? a.detail : '') : (a.detail || '');
     const yr = hof ? `Class of ${a.season_year}` : seasonLabel(a.season_year);
     const sch = showSchool && a.school ? ` · ${esc(a.school)}` : '';
-    // Conference and all-state teams exist in every sport, so say which one unless it's basketball.
-    const sp = a.sport_id && a.sport_id !== BASKETBALL_ID && !/Fitzpatrick/.test(a.award || '') ? SPORT_LABEL[SPORT_BY_ID[a.sport_id]] || '' : '';
+    // Conference and all-state teams exist in every sport, so say which one unless it's basketball or the award already implies it.
+    const sp = a.sport_id && a.sport_id !== BASKETBALL_ID && !/Fitzpatrick|Winkin|Miss Softball/.test(a.award || '') ? SPORT_LABEL[SPORT_BY_ID[a.sport_id]] || '' : '';
     return `<span class="award ${awardClass(a)}">${esc(name)}${sp ? ` ${esc(sp)}` : ''}${det ? ` <span class="det">${esc(det)}</span>` : ''} <span class="yr">${yr}${sch}</span></span>`;
   }).join('')}</div>`;
 }

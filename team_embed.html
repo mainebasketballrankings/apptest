@@ -164,6 +164,8 @@
     .rpill { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 10px; background: #ffffff; border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; color: var(--gray); }
     .atsym { color: var(--lgray); font-size: 11px; flex-shrink: 0; }
 
+    .score-link { color: inherit; text-decoration: none; }
+    .score-link:hover { text-decoration: underline; }
     .sc { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 17px; text-align: right; white-space: nowrap; }
     .sc.w { color: var(--black); } .sc.l { color: var(--gray); }
     .dc { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 16px; text-align: right; }
@@ -279,14 +281,28 @@ const SB_KEY  = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsIn
 // by is_tournament=false, so a missing cutoff row includes the full regular
 // season rather than silently zeroing a team's Heal Points.
 // Rewrites only the season param so team_id (and anything else) survives the
-// switch. Inside the embed this reloads the iframe, which is what we want ---
-// the host Ghost page keeps its own URL.
+// switch. Inside the embed this reloads the iframe; the reloaded page then tells
+// the host Ghost page its season (mbrTellSeason), which puts it in the address
+// bar so a refresh or a shared link stays on that season.
 function mbrGoToSeason(year) {
   const q = new URLSearchParams(window.location.search);
   q.set('season', year);
   q.delete('season_year');            // avoid two params disagreeing
   window.location.search = q.toString();
 }
+
+function mbrTellSeason(year) {
+  if (window.parent === window) return;
+  window.parent.postMessage({ type: 'mbr-team-season', season: year === MBR_SEASON.current() ? null : year }, '*');
+}
+// Team links keep the season being viewed.
+const teamHref = id => {
+  const y = MBR_SEASON.fromUrl();
+  return `https://www.mainebasketballrankings.com/team/?id=${id}` + (y === MBR_SEASON.current() ? '' : `&season=${y}`);
+};
+// A score opens the game page, whether or not there are stats.
+const scoreLink = (g, txt) => ['scheduled', 'postponed', 'cancelled'].includes(g.status) ? txt
+  : `<a class="score-link" href="https://www.mainebasketballrankings.com/game/?id=${g.id}" target="_blank" rel="noopener" title="Game page">${txt}</a>`;
 
 // Minimum Heal Points divisor: max(games scheduled, minDenom). Lives on the
 // season's '*' row in season_cutoffs (soccer dropped it to 8 for 2026-27);
@@ -455,14 +471,17 @@ function statsSource(g, hasApp) {
   if (g.stats_source === 'book') return 'book';
   return '';
 }
+// games.stats_teams lists which team(s) the imported box score covers. When it's
+// only the opponent's, this team's schedule still says "+ Stats".
 function statsPill(g, team, hasApp) {
-  const src = statsSource(g, hasApp);
+  const mine = !Array.isArray(g.stats_teams) || !g.stats_teams.length || g.stats_teams.includes(team.id);
+  const src = mine ? statsSource(g, hasApp) : (hasApp ? 'app' : '');
   const view = 'https://www.mainebasketballrankings.com/game/?id=' + g.id;
   const imp  = `boxscore-import.html?team_id=${team.id}&game_id=${g.id}`;
   if (src === 'pdf') return `<a class="stats-pill uploaded" href="${view}" target="_blank" rel="noopener" title="Full box score from a PDF">📊 PDF</a>`;
   if (src === 'app') return `<a class="stats-pill uploaded" href="${view}" target="_blank" rel="noopener" title="Full stats from the ScoreKeepers app">📊 App</a>`;
   if (src === 'book') return `<a class="stats-pill book" href="${imp}" target="_blank" rel="noopener" title="Points only, from the scorebook. Upload a PDF box score to add rebounds, assists, steals and more.">Book ↑</a>`;
-  return `<a class="stats-pill pending" href="${imp}" target="_blank" rel="noopener" title="Import box score stats">+ Stats</a>`;
+  return `<a class="stats-pill pending" href="${imp}" target="_blank" rel="noopener" title="${mine ? 'Import box score stats' : "Only the other team's stats are in. Add this team's."}">+ Stats</a>`;
 }
 
 // ── Basketball regular-season stats ─────────────────────────────────────────
@@ -576,6 +595,7 @@ async function load() {
     // otherwise the stat cards show the newest snapshot from ANY season while
     // the rest of the page shows the season actually selected.
     const seasonYear = MBR_SEASON.fromUrl();
+    mbrTellSeason(seasonYear);
     // Past seasons use each team's class from THAT season's snapshot, not today's classification.
     const isPastSeason = seasonYear < MBR_SEASON.current();
 
@@ -871,7 +891,7 @@ async function load() {
     const gLbl = team.gender === 'Boys' ? 'Boys' : 'Girls';
     const sLbl = team.gender === 'Boys' ? 'Girls' : 'Boys';
     const genderHtml = sibling
-      ? `<span class="gender-current">${gLbl}</span><a class="gender-link" href="https://www.mainebasketballrankings.com/team/?id=${sibling.id}" target="_blank">${sLbl} ↗</a>`
+      ? `<span class="gender-current">${gLbl}</span><a class="gender-link" href="${teamHref(sibling.id)}" target="_blank">${sLbl} ↗</a>`
       : `<span class="gender-current">${gLbl}</span>`;
 
     const rankHtml = (rState || rClass) ? `
@@ -1045,13 +1065,13 @@ async function load() {
             ${at}
             ${logoEl(ot.logo_url, ot.school_name, false)}
             <div class="opp-info">
-              <a class="opp-name" href="https://www.mainebasketballrankings.com/team/?id=${oid}" target="_blank" rel="noopener">${ot.school_name||'Unknown'}</a>
+              <a class="opp-name" href="${teamHref(oid)}" target="_blank" rel="noopener">${ot.school_name||'Unknown'}</a>
               ${pillsHtml}
             </div>
           </div>
         </td>
         <td class="sc ${won?'w':lost?'l':''}">
-          <span class="rbadge ${res==='W'?'W':res==='L'?'L':''}">${res}</span> ${scoreTxt}
+          <span class="rbadge ${res==='W'?'W':res==='L'?'L':''}">${res}</span> ${scoreLink(g, scoreTxt)}
           ${fin && (isSpring || IMPORT_EXTRA_IDS.includes(team.sport_id)) ? statsPill(g, team, liveStatGames.has(g.id)) : ''}
         </td>
         <td class="dc ${df>0?'p':df<0?'n':''} hsm">${df!==null?(df>0?'+':'')+df:''}</td>
@@ -1115,13 +1135,13 @@ async function load() {
               ${at}
               ${logoEl(ot.logo_url, ot.school_name, false)}
               <div class="opp-info">
-                <a class="opp-name" href="https://www.mainebasketballrankings.com/team/?id=${oid}" target="_blank" rel="noopener">${ot.school_name || 'Unknown'}</a>
+                <a class="opp-name" href="${teamHref(oid)}" target="_blank" rel="noopener">${ot.school_name || 'Unknown'}</a>
                 ${evtLabel}
               </div>
             </div>
           </td>
           <td class="sc ${won?'w':lost?'l':''}">
-            <span class="rbadge ${res==='W'?'W':res==='L'?'L':''}">${res}</span> ${scoreTxt}
+            <span class="rbadge ${res==='W'?'W':res==='L'?'L':''}">${res}</span> ${scoreLink(g, scoreTxt)}
           </td>
           <td class="dc ${df>0?'p':df<0?'n':''} hsm">${df !== null ? (df > 0 ? '+' : '') + df : ''}</td>
           <td class="hsm"></td>

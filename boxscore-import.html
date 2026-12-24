@@ -641,7 +641,7 @@ async function loadSchedule(team) {
 
   const { data: games, error } = await sb
     .from('games')
-    .select(`id, game_date, status, home_score, away_score, stats_uploaded, stats_source, top_performer,
+    .select(`id, game_date, status, home_score, away_score, stats_uploaded, stats_source, stats_teams, top_performer,
       home_team_id,away_team_id,
       home_team:home_team_id(id, school_name),
       away_team:away_team_id(id, school_name)`)
@@ -672,8 +672,11 @@ async function loadSchedule(team) {
     const myScore  = isHome ? g.home_score : g.away_score;
     const oppScore = isHome ? g.away_score : g.home_score;
     const isFinal  = g.status === 'final';
-    const uploaded = !!g.stats_uploaded;
-    const isBook   = g.stats_source === 'book';
+    // stats_teams = whose stats the saved box score has. If it's only the other
+    // team's, this team still needs an upload.
+    const mine     = !g.stats_teams?.length || g.stats_teams.includes(team.id);
+    const uploaded = !!g.stats_uploaded && mine;
+    const isBook   = g.stats_source === 'book' && mine;
     if (uploaded && !isBook) uploadedCount++;
 
     const dateStr = g.game_date
@@ -692,7 +695,7 @@ async function loadSchedule(team) {
       ? '<span class="tag-pending" title="Points only, from the scorebook">Book</span>'
       : uploaded
       ? '<span class="tag-uploaded">✓ Uploaded</span>'
-      : isFinal ? '<span class="tag-pending">Pending</span>' : '<span class="score-n">—</span>';
+      : isFinal ? `<span class="tag-pending"${g.stats_uploaded ? ' title="Only the other team\'s stats are in"' : ''}>Pending</span>` : '<span class="score-n">—</span>';
 
     // Serialize safely for inline handler
     const gSafe = encodeGame(g);
@@ -780,6 +783,10 @@ function openModal(game) {
   if (game.stats_source === 'book') {
     const wb = document.getElementById('warnBox');
     wb.textContent = 'This game has scorebook stats (points only). Importing a PDF box score replaces them with the full stats.';
+    wb.classList.add('active');
+  } else if (game.stats_uploaded && game.stats_teams?.length === 1 && selectedTeam && !game.stats_teams.includes(selectedTeam.id)) {
+    const wb = document.getElementById('warnBox');
+    wb.textContent = `Stats for ${opp} are already in for this game. Uploading ${selectedTeam.school_name} keeps them and adds yours.`;
     wb.classList.add('active');
   } else if (game.stats_uploaded) {
     const wb = document.getElementById('warnBox');
@@ -1438,6 +1445,8 @@ async function checkConflictThenPush() {
   try {
     // Scorebook stats are only a stand-in: a PDF always replaces them.
     if (currentGame?.stats_source === 'book' && currentGame?.id) return pushToSupabase(true);
+    // Filling in the missing team: the saved team is already part of this push.
+    if (currentGame?.stats_teams?.length === 1 && pdfParts.some(p => p.saved)) return pushToSupabase(true);
     if (currentGame?.stats_uploaded && currentGame?.id) {
       const { data: existing } = await sb.from('game_stat_imports')
         .select('player_id, stat_type, stats')
@@ -1988,7 +1997,10 @@ async function buildFromParts() {
   const teamsIn = p => new Set(rowsOf(p.parsed).map(x => (x.team || '').trim().toLowerCase()).filter(Boolean)).size;
 
   // A PDF with both teams in it is already the whole game.
-  const full = pdfParts.find(p => !p.oneTeam && (teamsIn(p) > 1 || pdfParts.length === 1));
+  // (A lone file naming one team, for a game that so far has just one team's stats,
+  // goes down the one-team path below so the saved team is kept.)
+  const half = currentGame.stats_uploaded && currentGame.stats_teams?.length === 1;
+  const full = pdfParts.find(p => !p.oneTeam && (teamsIn(p) > 1 || (pdfParts.length === 1 && !half)));
   if (full) {
     const extra = pdfParts.length > 1;
     pdfParts = [full];

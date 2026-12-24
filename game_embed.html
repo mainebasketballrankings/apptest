@@ -16,6 +16,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800;900&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="mbr-embed.js"></script>
+<script src="mbr-season.js"></script>
 <script src="mbr-colors.js?v=2"></script>
   <style>
     :root {
@@ -814,7 +815,7 @@ async function init() {
         <!-- Away -->
         <div class="team-side away">
           ${logoEl(at.logo_url, at.school_name, 56)}
-          <div class="team-name-md"><a href="team.html?team_id=${g.away_team_id}">${at.school_name || 'Away'}</a></div>
+          <div class="team-name-md"><a href="${teamHref(g.away_team_id, g.season_year)}" target="_top">${at.school_name || 'Away'}</a></div>
           ${aRankLabel ? `<span class="team-rank">${aRankLabel}</span>` : ''}
           <span class="team-record" id="away-record"></span>
         </div>
@@ -838,7 +839,7 @@ async function init() {
         <!-- Home -->
         <div class="team-side home">
           ${logoEl(ht.logo_url, ht.school_name, 56)}
-          <div class="team-name-md"><a href="team.html?team_id=${g.home_team_id}">${ht.school_name || 'Home'}</a></div>
+          <div class="team-name-md"><a href="${teamHref(g.home_team_id, g.season_year)}" target="_top">${ht.school_name || 'Home'}</a></div>
           ${hRankLabel ? `<span class="team-rank">${hRankLabel}</span>` : ''}
           <span class="team-record" id="home-record"></span>
         </div>
@@ -1008,6 +1009,14 @@ async function init() {
       if (up && (!box || (g.stats_uploaded && !isBook))) box = pdfOverApp(up, box);
       const el = document.getElementById('boxContent');
       if (!el) return;
+      // One team's box score only: say whose is missing.
+      const inA = !!(box && box[g.away_team_id]?.length), inH = !!(box && box[g.home_team_id]?.length);
+      const haveNm = inA ? at.school_name : ht.school_name, missNm = inA ? ht.school_name : at.school_name;
+      const oneTeam = box && inA !== inH
+        ? `<div style="padding:10px 14px;font-size:12px;color:var(--gray);border-bottom:1px solid var(--border);background:#fffaf0">
+              Stats for ${haveNm} only.
+              <a href="boxscore-import.html?team_id=${inA ? g.home_team_id : g.away_team_id}&game_id=${g.id}" target="_blank" rel="noopener" style="color:var(--orange);font-weight:600;text-decoration:none">Add ${missNm} →</a>
+            </div>` : '';
       el.innerHTML = !box
         ? `<div class="no-boxscore">
             <strong>No box score yet</strong>
@@ -1017,6 +1026,7 @@ async function init() {
               From the scorebook: points, made shots and free throws only.
               <a href="${importUrl}" target="_blank" rel="noopener" style="color:var(--orange);font-weight:600;text-decoration:none">Upload a PDF box score to add rebounds, assists and more →</a>
             </div>` : '')
+          + oneTeam
           + renderBasketballBox(box, g.home_team_id, g.away_team_id, ht.school_name, at.school_name);
     });
   }
@@ -1239,6 +1249,12 @@ function basketballBoxFromBsj(bsj, homeId, homeName, awayId, awayName) {
     (byTeam[hit[0]] = byTeam[hit[0]] || []).push(r);
   });
   return Object.keys(byTeam).length ? byTeam : null;
+}
+
+// The real team page (not the bare team.html), on the season this game was in.
+function teamHref(id, season) {
+  const cur = window.MBR_SEASON ? MBR_SEASON.current() : null;
+  return `https://www.mainebasketballrankings.com/team/?id=${id}` + (cur && season && season !== cur ? `&season=${season}` : '');
 }
 
 function renderBasketballBox(box, homeId, awayId, homeName, awayName) {

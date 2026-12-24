@@ -327,14 +327,16 @@ async function load() {
     return;
   }
 
-  const [ath, rows, awards, vids, titles] = await Promise.all([
+  const [ath, rows, awards, vids, titles, coaching] = await Promise.all([
     sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year,placeholder,slug`),
     sb(`players?athlete_id=eq.${aid}&select=${PLAYER_COLS},teams(id,school_name,gender,logo_url,team_class,team_region)&order=season_year.desc`),
     sb(`athlete_awards?athlete_id=eq.${aid}&select=season_year,award,detail,school,sport_id&order=season_year.desc,award.asc`).catch(() => []),
     sb(`athlete_videos?athlete_id=eq.${aid}&select=videos(youtube_id,title,published_at,channel_name)`).catch(() => []),
     sb(`athlete_titles?athlete_id=eq.${aid}&select=sport_id,season_year,class,school_name&order=season_year.asc`).catch(() => []),
+    sb(`athlete_coaching?athlete_id=eq.${aid}&select=season_year,team_id,school_name,gender,sport_id&order=season_year.desc`).catch(() => []),
   ]);
   TITLES = titles;
+  COACHING = coaching;
   // Our own videos first, then other channels; newest first in each.
   const ours = v => (v.channel_name === OUR_CHANNEL ? 0 : 1);
   VIDEOS = vids.map(v => v.videos).filter(Boolean).sort((x, y) => ours(x) - ours(y) || String(y.published_at || '').localeCompare(String(x.published_at || '')));
@@ -423,6 +425,7 @@ async function load() {
 let STATE = null;
 let VIDEOS = [];
 let TITLES = [];
+let COACHING = [];
 const OUR_CHANNEL = 'Maine Basketball Rankings';
 function render(ath, rows, log, oppName, awards) {
   STATE = { ath, rows, log, oppName, awards: awards || [] };
@@ -481,6 +484,7 @@ function headHtml(sport) {
       <div><span class="p-name">${esc(ath.name || latest.name)}</span>${has(jersey) ? `<span class="p-num">#${esc(jersey)}</span>` : ''}${ptsTag(STATE.awards)}${goldsHtml()}</div>
       ${say ? `<div class="p-say">Pronounced: ${esc(say)}</div>` : ''}
       <div class="p-school">${teamLink(curSchool)}<span class="muted">·</span><span>${sports.map(s => SPORT_LABEL[s]).join(', ')}</span></div>
+      ${coachHtml()}
       ${others.length ? `<div class="p-prev">Also played for ${others.map(o => `${teamLink(o)} (${[...new Set(o.seasons)].sort().map(seasonLabel).join(', ')})`).join(', ')}</div>` : ''}
       ${allStars.length ? `<div class="p-prev">${[...new Set(allStars.map(r => r.team.school_name))].map(esc).join(', ')} (Lobster Bowl ${[...new Set(allStars.map(r => r.season_year))].map(seasonLabel).join(', ')})</div>` : ''}
       <div class="bio-row">${bio.map(([l, v]) => `<div class="bio"><span class="lbl">${l}</span><span class="val">${esc(v)}</span></div>`).join('')}</div>
@@ -552,6 +556,14 @@ const GOLD_ART = {
   lacrosse: ball(line('M8 11C10 7.5 13 6 16.5 6', 2)),
   volleyball: ball(line('M16 16C16 9 12 4.5 7.5 5M16 16C22 12.5 28 14.5 29.6 18.5M16 16C10 19.5 9 25.5 11.8 29M16 10.2C21 7.6 26 9 28 11.5M21 18.3C20.7 24 17 28 14.5 29.6M11 18.8C6.5 16.5 3.5 12 3.8 9.5', 1.5)),
 };
+// Former player who's a head coach now (or was, if this season has no entry).
+function coachHtml() {
+  if (!COACHING.length) return '';
+  const last = Math.max(...COACHING.map(c => c.season_year));
+  const list = COACHING.filter(c => c.season_year === last);
+  return `<div class="p-prev p-coach">${last >= CUR ? 'Now coaching' : `Coached in ${seasonLabel(last)}:`} ${list.map(c =>
+    `<a href="${SITE}/team/?id=${c.team_id}" target="_blank" rel="noopener">${esc(c.school_name)}</a> ${esc(c.gender)} ${esc(SPORT_LABEL[SPORT_BY_ID[c.sport_id]] || '')}`.trim()).join(', ')}</div>`;
+}
 function goldsHtml() {
   if (!TITLES.length) return '';
   const seen = new Set();
@@ -613,6 +625,7 @@ function renderHistorical(ath, awards) {
     <div class="p-info">
       <div><span class="p-name">${esc(ath.name)}</span>${ptsTag(awards)}${goldsHtml()}</div>
       ${schools.length || span ? `<div class="p-school">${schools.map(esc).join(', ')}${schools.length && span ? '<span class="muted">·</span>' : ''}${span ? `<span>${span}</span>` : ''}</div>` : ''}
+      ${coachHtml()}
       ${awardsHtml(awards, schools.length > 1)}
     </div>
   </div>

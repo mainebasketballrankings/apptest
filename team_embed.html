@@ -46,6 +46,7 @@
     #postBadge:empty { display: none; }
     .post-pill { font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 13px; letter-spacing: .3px; text-transform: uppercase; padding: 4px 10px; border-radius: 20px; background: var(--bg); color: var(--gray); border: 1px solid var(--border); white-space: nowrap; }
     .post-pill.gold { background: #fff6d6; color: #7a5600; border-color: #e6bd3f; }
+    .post-pill.vacated { background: #fff; color: var(--gray); border: 1px dashed #b9b9b9; }
     .post-pill.region { background: #f0faf5; color: #1a7a4a; border-color: #b6dfcc; }
     .rank-trio { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; vertical-align: middle; }
     .rank-trio span { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 14px; padding: 3px 10px; background: var(--white); color: var(--black); border-right: 1px solid var(--border); white-space: nowrap; display: flex; align-items: center; gap: 5px; }
@@ -308,6 +309,8 @@ async function showPostseason(tid, season, sport) {
       const ball = window.MBREmbed && MBREmbed.goldBall
         ? MBREmbed.goldBall(sport === 'field-hockey' ? 'field_hockey' : sport, `${MBR_SEASON.label(season)} ${p.class ? `Class ${p.class} ` : ''}${SPORT_NAME[sport] || ''} State Champions`, 32) : '';
       el.innerHTML = `${ball}<span class="post-pill gold">State Champions</span>`;
+    } else if (p.level === 'vacated') {
+      el.innerHTML = '<span class="post-pill vacated" title="The MPA took this title away">Gold Ball Vacated</span>';
     } else if (p.level === 'region') {
       el.innerHTML = `<span class="post-pill region">${p.region ? `${p.class} ${p.region}` : p.class ? `Class ${p.class} Regional` : 'Regional'} Champions</span>`;
     } else {

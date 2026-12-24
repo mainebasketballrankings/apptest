@@ -966,8 +966,10 @@ async function init() {
     loadFootballBox(g.id).then(box => {
       // No live-scorer events doesn't mean no stats — a PDF import puts them in
       // box_score_json instead. Try that before giving up.
-      if (!box) box = footballBoxFromBsj(bsj, g.home_team_id, ht.school_name,
-                                              g.away_team_id, at.school_name);
+      // An uploaded PDF also replaces the app's lines for the teams it covers.
+      const up = footballBoxFromBsj(bsj, g.home_team_id, ht.school_name,
+                                         g.away_team_id, at.school_name);
+      if (up && (!box || g.stats_uploaded)) box = { ...(box || {}), ...up };
       window._fbBox = box;
       const el = document.getElementById('boxContent');
       if (!el) return;
@@ -993,18 +995,17 @@ async function init() {
     });
   }
 
-  // Basketball: live scorer first, imported PDF or scorebook second, then an
-  // import link. A scorebook has points, made shots and free throws only; its
+  // Basketball: an uploaded PDF first (somebody uploaded it to correct the app),
+  // then the live scorer, then a scorebook, then an import link. A scorebook has points, made shots and free throws only; its
   // other columns show dashes, with a link to upgrade it with a PDF.
   if (isBasketball) {
     const importUrl = `boxscore-import.html?team_id=${g.home_team_id}&game_id=${g.id}`;
     loadFootballBox(g.id).then(box => {
-      let book = false;
-      if (!box) {
-        box = basketballBoxFromBsj(bsj, g.home_team_id, ht.school_name,
-                                        g.away_team_id, at.school_name);
-        book = !!box && (g.stats_source === 'book' || !!(bsj && bsj._book));
-      }
+      const up = basketballBoxFromBsj(bsj, g.home_team_id, ht.school_name,
+                                           g.away_team_id, at.school_name);
+      const isBook = g.stats_source === 'book' || !!(bsj && bsj._book);
+      const book = !!up && !box && isBook;
+      if (up && (!box || (g.stats_uploaded && !isBook))) box = pdfOverApp(up, box);
       const el = document.getElementById('boxContent');
       if (!el) return;
       el.innerHTML = !box
@@ -1207,6 +1208,19 @@ function showFbTab(cat, btn) {
 // their team by school and use `number`. Both carry pts/fgm/fga/tpm/tpa/
 // ftm/fta/oreb/dreb/reb/ast/stl/blk/to/fls.
 // ══════════════════════════════════════════════════════
+// The PDF's numbers win, team by team. A team the PDF doesn't cover keeps its app
+// lines, and the app still says who started.
+function pdfOverApp(up, app) {
+  if (!app) return up;
+  const out = { ...app };
+  Object.keys(up).forEach(tid => {
+    const num = p => String(p.number ?? p.num ?? '').trim();
+    const started = new Set((app[tid] || []).filter(p => p.starter).map(num));
+    out[tid] = up[tid].map(p => ({ ...p, starter: started.has(num(p)) }));
+  });
+  return out;
+}
+
 function basketballBoxFromBsj(bsj, homeId, homeName, awayId, awayName) {
   const rows = bsj && Array.isArray(bsj.basketball) ? bsj.basketball : [];
   if (!rows.length) return null;

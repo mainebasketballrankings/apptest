@@ -337,7 +337,8 @@ async function load() {
   TITLES = titles;
   COACHING = coaching;
   // Our own videos first, then other channels; newest first in each.
-  const ours = v => (v.channel_name === OUR_CHANNEL ? 0 : 1);
+  // Our own videos first, then Maine Public, then everyone else (Eastern Maine Sports Media); newest first within each.
+  const ours = v => (v.channel_name === OUR_CHANNEL ? 0 : v.channel_name === 'Maine Public' ? 1 : 2);
   VIDEOS = vids.map(v => v.videos).filter(Boolean).sort((x, y) => ours(x) - ours(y) || String(y.published_at || '').localeCompare(String(x.published_at || '')));
   if (!rows.length) {
     // Historical award winner with no roster on file yet.
@@ -493,13 +494,16 @@ function headHtml(sport) {
 }
 
 // Awards, most prestigious first: Mr./Miss Basketball (and the Fitzpatrick),
-// then Gatorade POTY, then all-state teams by tier, then the Hall of Fame.
+// then Gatorade POTY, All-America, state player of the year, All-New England, then all-state teams by tier, then the Hall of Fame.
 function awardRank(a) {
   const n = a.award || '', d = a.detail || '';
   if (/Semi-?finalist/i.test(d)) return 2.7;                 // e.g. Fitzpatrick semifinalist
   if (/Finalist/i.test(d)) return 2.5;                       // e.g. Fitzpatrick finalist
-  if (/^(Mr\.|Miss) Basketball$|Fitzpatrick/.test(n)) return 1;
+  if (/^(Mr\.|Miss) (Basketball|Baseball|Softball)$|Fitzpatrick/.test(n)) return 1;
   if (/Gatorade/.test(n)) return 2;
+  if (/^All-America$/.test(n)) return 2.1;
+  if (/(MSCA|USC State) Player of the Year/.test(n)) return 2.2;
+  if (/^All-New England$/.test(n)) return 2.9;
   if (/All-(State|Maine)/.test(n)) return 3 + (/Second/.test(d) ? 0.2 : /Third/.test(d) ? 0.4 : 0);
   if (/HOF|Hall of Fame/.test(n)) return 5;
   if (/^Honorable Mention/i.test(d)) return 4.5;            // all-conference honorable mention, after the teams

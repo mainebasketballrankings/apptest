@@ -489,13 +489,15 @@ function awardClass(a) {
   if (/Third/.test(a.detail || '')) return 'bronze';
   return '';
 }
-// "1K" / "2K" career-points tag shown next to the name (not in the awards row).
+// Career-points tag shown next to the name (not in the awards row): the exact total, or "1K" / "2K".
 const isPts = a => /^[12],000 Points$/.test(a.award || '');
 function ptsTag(list) {
   const p = (list || []).filter(isPts);
   if (!p.length) return '';
   const two = p.some(a => /^2/.test(a.award));
-  return `<span class="pts-tag${two ? ' k2' : ''}" title="${two ? '2,000' : '1,000'} career points">${two ? '2K' : '1K'}</span>`;
+  // The exact career total, when we have it, is in the award's detail ("2,596").
+  const exact = p.map(a => +String(a.detail || '').replace(/,/g, '')).filter(n => n >= 1000).sort((x, y) => y - x)[0];
+  return `<span class="pts-tag${two ? ' k2' : ''}" title="${exact ? exact.toLocaleString('en-US') : two ? '2,000' : '1,000'} career points">${exact ? exact.toLocaleString('en-US') + ' pts' : two ? '2K' : '1K'}</span>`;
 }
 function awardsHtml(list, showSchool) {
   list = (list || []).filter(a => !isPts(a));

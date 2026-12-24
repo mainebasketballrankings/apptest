@@ -236,7 +236,54 @@
       .observe(root, { childList: true, subtree: true });
   }
 
+  // ── Gold Balls ────────────────────────────────────────────────────────────
+  // A gold ball drawn as that sport's ball, with a label on hover, tap or focus.
+  // Used by the player and team pages: MBREmbed.goldBall('softball', '25-26 ...').
+  var G1 = '#d9a514', G2 = '#7a5600';
+  var ball = inner => `<circle cx="16" cy="16" r="14" fill="url(#mbrGold)" stroke="${G2}" stroke-width="1.6"/>${inner}`;
+  var line = (d, w) => `<path d="${d}" fill="none" stroke="${G2}" stroke-width="${w || 1.6}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  var GOLD_ART = {
+    basketball: ball(line('M2 16H30M16 2V30M6 6.2C11 11 11 21 6 25.8M26 6.2C21 11 21 21 26 25.8')),
+    football: `<g transform="rotate(-35 16 16)"><path d="M1.5 16C6 7 26 7 30.5 16C26 25 6 25 1.5 16Z" fill="url(#mbrGold)" stroke="${G2}" stroke-width="1.6"/>${line('M10.5 16H21.5M13 13.8V18.2M16 13.8V18.2M19 13.8V18.2M6 11.6V20.4M26 11.6V20.4')}</g>`,
+    baseball: ball(line('M7 5.5C12 11 12 21 7 26.5M25 5.5C20 11 20 21 25 26.5') + line('M8.2 10.5L11.8 9.4M9.4 14.6L13 14.4M9.4 18.2L13 18.6M8.2 22L11.6 23.2M23.8 10.5L20.2 9.4M22.6 14.6L19 14.4M22.6 18.2L19 18.6M23.8 22L20.4 23.2', 1.2)),
+    softball: ball(line('M5.5 7C11 9.5 21 9.5 26.5 7M5.5 25C11 22.5 21 22.5 26.5 25') + line('M10 7.2L9.4 10.4M14 7.6V11M18 7.6V11M22 7.2L22.6 10.4M10 24.8L9.4 21.6M14 24.4V21M18 24.4V21M22 24.8L22.6 21.6', 1.2)),
+    soccer: ball(`<path d="M16 10.5L21.2 14.3L19.2 20.4H12.8L10.8 14.3Z" fill="${G2}"/>` + line('M16 10.5V2.4M21.2 14.3L29 11.8M19.2 20.4L24 27M12.8 20.4L8 27M10.8 14.3L3 11.8', 1.5)),
+    field_hockey: ball([[11, 9], [16, 8], [21, 9], [8.5, 14], [13.5, 13.5], [18.5, 13.5], [23.5, 14], [8.5, 19], [13.5, 19], [18.5, 19], [23.5, 19], [11, 24], [16, 24.5], [21, 24]].map(c => `<circle cx="${c[0]}" cy="${c[1]}" r="1.2" fill="${G2}"/>`).join('')),
+    lacrosse: ball(line('M8 11C10 7.5 13 6 16.5 6', 2)),
+    volleyball: ball(line('M16 16C16 9 12 4.5 7.5 5M16 16C22 12.5 28 14.5 29.6 18.5M16 16C10 19.5 9 25.5 11.8 29M16 10.2C21 7.6 26 9 28 11.5M21 18.3C20.7 24 17 28 14.5 29.6M11 18.8C6.5 16.5 3.5 12 3.8 9.5', 1.5)),
+  };
+  var goldReady = false;
+  function goldBall(sport, tip, size) {
+    if (!GOLD_ART[sport]) return '';
+    if (!goldReady) {
+      goldReady = true;
+      var st = document.createElement('style');
+      st.textContent = '.gold-ball{position:relative;display:inline-block;line-height:0;cursor:help;outline:none}' +
+        '.gold-ball::after{content:attr(data-tip);position:absolute;top:calc(100% + 7px);left:50%;transform:translateX(calc(-50% + var(--dx,0px)));z-index:50;' +
+        "padding:5px 9px;border-radius:5px;background:#111;color:#fff;font:600 12px/1.3 'Barlow',sans-serif;white-space:nowrap;letter-spacing:0;text-transform:none;" +
+        'opacity:0;visibility:hidden;transition:opacity .12s;pointer-events:none}' +
+        '.gold-ball:hover::after,.gold-ball:focus::after{opacity:1;visibility:visible}';
+      document.head.appendChild(st);
+      // Keep the label on screen when the ball sits near an edge (phones).
+      var fit = function (e) {
+        var b = e.target.closest && e.target.closest('.gold-ball');
+        if (!b) return;
+        var r = b.getBoundingClientRect(), mid = r.left + r.width / 2, half = parseFloat(getComputedStyle(b, '::after').width) / 2 + 12;
+        var vw = document.documentElement.clientWidth, dx = Math.max(0, half - mid) - Math.max(0, mid + half - vw);
+        b.style.setProperty('--dx', dx + 'px');
+      };
+      document.addEventListener('mouseover', fit);
+      document.addEventListener('focusin', fit);
+      var d = document.createElement('div');
+      d.innerHTML = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><radialGradient id="mbrGold" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffe9a3"/><stop offset=".45" stop-color="#f0c33c"/><stop offset="1" stop-color="' + G1 + '"/></radialGradient></defs></svg>';
+      document.body.appendChild(d.firstChild);
+    }
+    var t = String(tip || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'), px = size || 26;
+    return '<span class="gold-ball" tabindex="0" role="img" aria-label="' + t + '" data-tip="' + t + '"><svg viewBox="0 0 32 32" width="' + px + '" height="' + px + '" aria-hidden="true">' + GOLD_ART[sport] + '</svg></span>';
+  }
+
   global.MBREmbed = {
+    goldBall: goldBall,
     tagMilestones: tagMilestones,
     watchMilestones: watchMilestones,
     tagHOF: tagHOF,

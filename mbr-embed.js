@@ -156,11 +156,13 @@
 
   // 1,000 / 2,000 career point tags. Finds player links (a.plink with ?id=<players.id>)
   // under root and adds a small "1K" or "2K" pill after the name.
-  function milestonePill(k) {
+  // Career marks outside basketball, shown only on that sport's pages.
+  var MARKS = { '100 Goals': '100G', '100 Hits': '100H', '500 Strikeouts': '500K', '1,000 Kills': '1K kills', '1,000 Assists': '1K ast', '1,000 Digs': '1K digs' };
+  function milestonePill(k, title) {
     var b = document.createElement('span');
     b.className = 'mbr-pts-tag';
     b.textContent = k;
-    b.title = k === '2K' ? '2,000 career points' : '1,000 career points';
+    b.title = title || (k === '2K' ? '2,000 career points' : '1,000 career points');
     b.style.cssText = 'display:inline-block;margin-left:5px;padding:0 4px;border-radius:3px;font-size:10px;font-weight:700;' +
       'line-height:1.5;vertical-align:1px;letter-spacing:.3px;' +
       (k === '2K' ? 'background:#d4a017;color:#2b1d00;' : 'background:#e8f1ea;color:#1f6b3a;border:1px solid #b9d6c1;');
@@ -199,12 +201,13 @@
         var aids = Object.keys(ath).map(function (k) { return ath[k].athlete_id; }).filter(function (v, i, a) { return a.indexOf(v) === i; });
         if (!aids.length) return;
         var ac = []; for (var j = 0; j < aids.length; j += 80) ac.push(aids.slice(j, j + 80));
-        var which = wantAwards ? '&award=neq.Maine%20Basketball%20HOF' : '&award=in.(%221,000%20Points%22,%222,000%20Points%22)';
+        var which = wantAwards ? '&award=neq.Maine%20Basketball%20HOF' : '&award=in.(' + ['1,000 Points', '2,000 Points'].concat(Object.keys(MARKS)).map(function (m) { return encodeURIComponent('"' + m + '"'); }).join(',') + ')';
         return Promise.all(ac.map(function (c) { return restGet('athlete_awards?athlete_id=in.(' + c.join(',') + ')' + which + '&select=athlete_id,award,detail,season_year,sport_id&order=award'); }))
           .then(function (r2) {
-            var best = {}, won = {};
+            var best = {}, won = {}, marks = {};
             [].concat.apply([], r2).forEach(function (w) {
               if (/^[12],000 Points$/.test(w.award)) best[w.athlete_id] = (best[w.athlete_id] === '2K' || /^2/.test(w.award)) ? '2K' : '1K';
+              else if (MARKS[w.award]) (marks[w.athlete_id] = marks[w.athlete_id] || []).push(w);
               else (won[w.athlete_id] = won[w.athlete_id] || []).push(w);
             });
             links.forEach(function (a) {
@@ -216,6 +219,11 @@
                 if (!(a.nextSibling && a.nextSibling.className === 'mbr-pts-tag')) a.parentNode.insertBefore(milestonePill(k), a.nextSibling);
                 after = a.nextSibling;
               }
+              (marks[r.athlete_id] || []).forEach(function (w) {
+                if (w.sport_id && r.sport_id && w.sport_id !== r.sport_id) return;
+                var p = milestonePill(MARKS[w.award], (w.detail || w.award.split(' ')[0]) + ' career ' + w.award.split(' ')[1].toLowerCase());
+                after.parentNode.insertBefore(p, after.nextSibling); after = p;
+              });
               if (!wantAwards) return;
               var list = (won[r.athlete_id] || []).filter(function (w) {
                 return w.season_year === r.season_year && (!w.sport_id || !r.sport_id || w.sport_id === r.sport_id);

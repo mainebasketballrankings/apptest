@@ -23,7 +23,7 @@
   <title>Player — Maine Basketball Rankings</title>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet" />
 <script src="mbr-season.js"></script>
-<script src="mbr-embed.js?v=4"></script>
+<script src="mbr-embed.js?v=5"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
@@ -519,16 +519,29 @@ function awardClass(a) {
 }
 // Career-points tag shown next to the name (not in the awards row): the exact total, or "1K" / "2K".
 const isPts = a => /^[12],000 Points$/.test(a.award || '');
+// Career marks in the other sports, tagged the same way ("178 goals", or "100 goals" with no exact total).
+// Football's 1,000 yards is a season mark, so it stays in the awards row.
+const CAREER_MARK = /^(100 Goals|100 Hits|500 Strikeouts|1,000 (?:Kills|Assists|Digs))$/;
+const isMark = a => CAREER_MARK.test(a.award || '');
+function markTags(list) {
+  return (list || []).filter(isMark).map(a => {
+    const [, at, unit] = a.award.match(/^([\d,]+) (.+)$/);
+    const n = +String(a.detail || '').replace(/,/g, ''), u = unit.toLowerCase();
+    const sport = (SPORT_LABEL[SPORT_BY_ID[a.sport_id]] || '').toLowerCase();
+    const txt = n >= +at.replace(/,/g, '') ? n.toLocaleString('en-US') : at;
+    return `<span class="pts-tag" title="${txt}${txt === at && !n ? '+' : ''} career ${sport ? sport + ' ' : ''}${u}">${txt} ${u}</span>`;
+  }).join('');
+}
 function ptsTag(list) {
   const p = (list || []).filter(isPts);
-  if (!p.length) return '';
+  if (!p.length) return markTags(list);
   const two = p.some(a => /^2/.test(a.award));
   // The exact career total, when we have it, is in the award's detail ("2,596").
   const exact = p.map(a => +String(a.detail || '').replace(/,/g, '')).filter(n => n >= 1000).sort((x, y) => y - x)[0];
-  return `<span class="pts-tag${two ? ' k2' : ''}" title="${exact ? exact.toLocaleString('en-US') : two ? '2,000' : '1,000'} career points">${exact ? exact.toLocaleString('en-US') + ' pts' : two ? '2K' : '1K'}</span>`;
+  return `<span class="pts-tag${two ? ' k2' : ''}" title="${exact ? exact.toLocaleString('en-US') : two ? '2,000' : '1,000'} career points">${exact ? exact.toLocaleString('en-US') + ' pts' : two ? '2K' : '1K'}</span>` + markTags(list);
 }
 function awardsHtml(list, showSchool) {
-  list = (list || []).filter(a => !isPts(a));
+  list = (list || []).filter(a => !isPts(a) && !isMark(a));
   if (!list.length) return '';
   const sorted = [...list].sort((x, y) => awardRank(x) - awardRank(y) || y.season_year - x.season_year);
   return `<div class="awards"><span class="lbl">Awards</span>${sorted.map(a => {

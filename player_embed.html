@@ -347,7 +347,7 @@ async function load() {
     return;
   }
 
-  const [ath, rows, awards, vids, titles, coaching, wins] = await Promise.all([
+  const [ath, rows, awards, vids, titles, coaching, wins, adAt] = await Promise.all([
     sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year,placeholder,slug`),
     sb(`players?athlete_id=eq.${aid}&select=${PLAYER_COLS},teams(id,school_name,gender,logo_url,team_class,team_region)&order=season_year.desc`),
     sb(`athlete_awards?athlete_id=eq.${aid}&select=season_year,award,detail,school,sport_id&order=season_year.desc,award.asc`).catch(() => []),
@@ -355,10 +355,12 @@ async function load() {
     sb(`athlete_titles?athlete_id=eq.${aid}&select=sport_id,season_year,class,school_name&order=season_year.asc`).catch(() => []),
     coachSeasons(aid),
     sb(`rpc/mbr_coach_wins?p_athlete=${aid}`).catch(() => null),
+    sb(`schools?ad_athlete_id=eq.${aid}&select=school_name`).catch(() => []),
   ]);
   TITLES = titles;
   COACHING = coaching || [];
   WINS = +wins || 0;
+  AD_AT = (adAt || []).map(s => s.school_name);
   // Our own videos first, then other channels; newest first in each.
   // Our own videos first, then Maine Public, then everyone else (Eastern Maine Sports Media); newest first within each.
   const ours = v => (v.channel_name === OUR_CHANNEL ? 0 : v.channel_name === 'Maine Public' ? 1 : 2);
@@ -449,6 +451,7 @@ let STATE = null;
 let VIDEOS = [];
 let TITLES = [];
 let COACHING = [];
+let AD_AT = [];               // schools where this person is the athletic director now
 let WINS = 0;                 // career basketball wins as a head coach
 const OUR_CHANNEL = 'Maine Basketball Rankings';
 function render(ath, rows, log, oppName, awards) {
@@ -588,10 +591,12 @@ function awardsHtml(list, showSchool) {
 
 // Former player who's a head coach now (or was, if this season has no entry).
 function coachHtml() {
-  if (!COACHING.length) return '';
+  const ad = AD_AT.length ? `<div class="p-prev p-coach">Now athletic director at ${AD_AT.map(n =>
+    `<a href="${SITE}/school/?school=${encodeURIComponent(n.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, ''))}" target="_blank" rel="noopener">${esc(n)}</a>`).join(', ')}</div>` : '';
+  if (!COACHING.length) return ad;
   const last = Math.max(...COACHING.map(c => c.season_year));
   const list = COACHING.filter(c => c.season_year === last);
-  return `<div class="p-prev p-coach">${last >= CUR ? 'Now coaching' : `Coached in ${seasonLabel(last)}:`} ${list.map(c =>
+  return `${ad}<div class="p-prev p-coach">${last >= CUR ? 'Now coaching' : `Coached in ${seasonLabel(last)}:`} ${list.map(c =>
     `<a href="${SITE}/team/?id=${c.team_id}" target="_blank" rel="noopener">${esc(c.school_name)}</a> ${esc(c.gender)} ${esc(SPORT_LABEL[SPORT_BY_ID[c.sport_id]] || '')}`.trim()).join(', ')}</div>`;
 }
 // Every season this person was a head coach, newest first, worked out in the

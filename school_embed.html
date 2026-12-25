@@ -170,7 +170,7 @@ function headHtml(name, logo, s, merged) {
       const full = [s.address, s.town, 'ME'].filter(Boolean).join(', ');
       add('Address', `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(full)}" target="_blank" rel="noopener">${esc([s.address, s.town].filter(Boolean).join(', '))}</a>`);
     }
-    add('Athletic director', esc(s.athletic_director));
+    add('Athletic director', s.athletic_director && s.ad_athlete_id ? personLink(s.ad_athlete_id, s.athletic_director) : esc(s.athletic_director));
     add('Conference', esc(s.conference));
     const cols = [...new Set([s.display_color, s.alt_color, s.third_color].filter(c => /^#[0-9a-f]{6}$/i.test(c || '')).map(c => c.toUpperCase()))];
     add('School colors', cols.map(c => `<span class="sw" style="background:${c}"></span>`).join(''));
@@ -275,7 +275,7 @@ async function load() {
   const name = all[0].school_name, teams = all.filter(t => SPORTS[t.sport_id]), ids = teams.map(t => t.id), idl = `(${ids.join(',')})`;
   const q = encodeURIComponent(`"${name}"`);
   const [info, into, games, snaps, coaches] = await Promise.all([
-    soft(sb(`schools?school_name=eq.${encodeURIComponent(name)}&select=school_name,mascot,town,address,athletic_director,conference,display_color,alt_color,third_color,enrollment,enrollment_previous,opened_year,closed_year,history,predecessors`)),
+    soft(sb(`schools?school_name=eq.${encodeURIComponent(name)}&select=school_name,mascot,town,address,athletic_director,ad_athlete_id,conference,display_color,alt_color,third_color,enrollment,enrollment_previous,opened_year,closed_year,history,predecessors`)),
     soft(sb(`schools?predecessors=cs.{${q}}&select=school_name,opened_year`)),
     sb(`games?or=(home_team_id.in.${idl},away_team_id.in.${idl})&season_year=in.(${LAST},${CUR})&is_summer=not.is.true&is_preseason=not.is.true&status=in.(final,scheduled)&order=game_date.asc,id.asc&limit=1000&select=id,season_year,game_date,game_time,status,is_neutral_site,home_team_id,away_team_id,home_score,away_score,home:home_team_id(id,school_name),away:away_team_id(id,school_name)`),
     soft(sb(`rankings_latest?team_id=in.${idl}&season_year=in.(${LAST},${CUR})&select=team_id,season_year,rank_overall,rank_class,dirigo,heal_points,team_class,team_region`)),

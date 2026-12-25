@@ -322,6 +322,15 @@ async function showPostseason(tid, season, sport) {
   } catch (e) { console.warn('postseason badge', e); }
 }
 
+// A head coach with their own page (one page per person, playing and coaching).
+async function linkCoach(tid, season) {
+  const el = document.getElementById('coachName');
+  if (!el) return;
+  try {
+    const r = await sb(`athlete_coaching?team_id=eq.${tid}&season_year=eq.${season}&select=athlete_id&limit=1`);
+    if (r && r[0]) el.innerHTML = `<a href="https://www.mainebasketballrankings.com/player/?athlete=${r[0].athlete_id}" target="_blank" rel="noopener">${el.innerHTML}</a>`;
+  } catch (e) { console.warn('coach link', e); }
+}
 // Teams the Maine Basketball Hall of Fame inducted, on that season only.
 async function showHallOfFame(team, season) {
   const el = document.getElementById('hofBadge');
@@ -752,7 +761,7 @@ async function load() {
 
     const headCoach = coachRows?.[0]?.head_coach || '';
     const coachHtml = headCoach
-      ? `<span class="meta-sep">|</span><span data-hof-name="${headCoach.replace(/[<>&"]/g, '')}">Head Coach: <strong>${headCoach.replace(/[<>&"]/g, '')}</strong></span>`
+      ? `<span class="meta-sep">|</span><span data-hof-name="${headCoach.replace(/[<>&"]/g, '')}">Head Coach: <strong id="coachName">${headCoach.replace(/[<>&"]/g, '')}</strong></span>`
       : '';
 
     // Rank computation — deferred until after genderTeamIds is loaded
@@ -1508,6 +1517,7 @@ async function load() {
 
     showPostseason(tid, seasonYear, sport);
     showHallOfFame(team, seasonYear);
+    linkCoach(tid, seasonYear);
 
     document.title = `${team.school_name} ${SPORT_NAME[sport] || ''} — Maine Basketball Rankings`;
 

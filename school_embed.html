@@ -130,6 +130,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.ch
 const slugOf = n => String(n).toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
 const schoolLink = n => `<a href="${SITE}/school/?school=${slugOf(n)}" target="_top">${esc(n)}</a>`;
 const teamUrl = (id, y) => `${SITE}/team/?id=${id}${y && y !== CUR ? `&season=${y}` : ''}`;
+const personLink = (id, n) => `<a href="${SITE}/player/?athlete=${id}" target="_top">${esc(n)}</a>`;
 const inList = a => encodeURIComponent('(' + a.map(x => `"${String(x).replace(/"/g, '')}"`).join(',') + ')');
 const sportName = (s, g) => (TWO.includes(s[0]) ? g + ' ' : '') + s[1];
 const className = c => !c ? '' : c === '8Large' ? '8-Man Large' : c === '8Small' ? '8-Man Small' : c === '8' ? '8-Player' : `Class ${c}`;
@@ -226,7 +227,7 @@ function hofHtml(names, people, hofTeams, teams) {
     .sort((a, b) => b.p.class_year - a.p.class_year || a.p.name.split(' ').pop().localeCompare(b.p.name.split(' ').pop()))
     .forEach(({ p, at }) => {
       const how = at.map(n => p.roles[n].toLowerCase().replace(', ', ' and ').replace(/^./, c => c.toUpperCase()) + (n === names[0] ? '' : ` at ${esc(n)}`)).join(', ');
-      rows.push(`<div class="hof-row"><b>${esc(p.name)}</b><span class="how">${how}${p.category === 'Legend' ? ' · Legend of the Game' : ''}</span><span class="yr">Class of ${p.class_year}</span></div>`);
+      rows.push(`<div class="hof-row"><b>${p.athlete_id ? personLink(p.athlete_id, p.name) : esc(p.name)}</b><span class="how">${how}${p.category === 'Legend' ? ' · Legend of the Game' : ''}</span><span class="yr">Class of ${p.class_year}</span></div>`);
     });
   return rows.length ? `<section><h2>Maine Basketball Hall of Fame</h2><div class="hof">${rows.join('')}</div></section>` : '';
 }
@@ -251,7 +252,7 @@ function teamHtml(t) {
     : post.level === 'region' ? '<span class="pill region">Regional Champions</span>'
     : post.level === 'vacated' ? '' : '<span class="pill">Made the playoffs</span>';
   return `<div class="team"><h3><a href="${teamUrl(team.id, y)}" target="_top">${sportName(s, team.gender)}</a></h3>
-    <div class="t-meta">${[y !== CUR ? `${label(y)} season` : '', [c, t.reg].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}${coach ? `<br>Head coach: ${esc(coach)}` : ''}</div>${pill}
+    <div class="t-meta">${[y !== CUR ? `${label(y)} season` : '', [c, t.reg].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}${coach ? `<br>Head coach: ${t.coachId ? personLink(t.coachId, coach) : esc(coach)}` : ''}</div>${pill}
     <div class="nums">${num('Record', done.length ? `${w}-${l}${d ? `-${d}` : ''}` : '0-0')}${num('Overall', snap && snap.rank_overall ? '#' + snap.rank_overall : '')}${num(c || 'Class', snap && snap.rank_class ? '#' + snap.rank_class : '')}${num('DIRIGO', snap && (snap.dirigo ?? snap.heal_points) != null ? (+(snap.dirigo ?? snap.heal_points)).toFixed(2) : '')}</div>
     ${last ? row(last, res(last)) : ''}${next ? row(next, next.game_time ? esc(clock(next.game_time)) : 'Next') : ''}
     <div class="more"><a href="${teamUrl(team.id, y)}" target="_top">Schedule, roster and stats</a></div></div>`;
@@ -277,11 +278,12 @@ async function load() {
     soft(sb(`team_coaches?team_id=in.${idl}&season_year=in.(${LAST},${CUR})&select=team_id,season_year,head_coach`)),
   ]);
   const s = info[0] || null, prev = (s && s.predecessors) || [];
-  const [gold, prevTeams, hof, hofTeams] = await Promise.all([
+  const [gold, prevTeams, hof, hofTeams, people] = await Promise.all([
     soft(sb(`state_champions?school_name=in.${inList([name, ...prev])}&select=school_name,sport_id,gender,season_year&limit=1000`)),
     prev.length ? soft(sb(`teams?school_name=in.${inList(prev)}&owner_id=is.null&is_hidden=is.false&select=school_name`)) : [],
-    soft(sb(`hall_of_fame?schools=ov.${encodeURIComponent('{' + [name, ...prev].map(n => `"${n}"`).join(',') + '}')}&select=name,class_year,category,roles`)),
+    soft(sb(`hall_of_fame?schools=ov.${encodeURIComponent('{' + [name, ...prev].map(n => `"${n}"`).join(',') + '}')}&select=name,class_year,category,roles,athlete_id`)),
     soft(sb(`hall_of_fame_teams?school_name=in.${inList([name, ...prev])}&select=school_name,sport_id,gender,season_year,class_year`)),
+    soft(sb(`athlete_coaching?team_id=in.${idl}&season_year=in.(${LAST},${CUR})&select=athlete_id,team_id,season_year`)),
   ]);
   PAST_TEAMS = new Set(prevTeams.map(t => t.school_name));
   if (s && /^#[0-9a-f]{6}$/i.test(s.display_color || '')) document.documentElement.style.setProperty('--school', s.display_color);
@@ -295,7 +297,7 @@ async function load() {
     const tcs = team.team_classifications || [];
     const tc = tcs.find(c => c.classification_cycles && c.classification_cycles.start_year < y && y <= c.classification_cycles.end_year) || tcs[0];
     const co = coaches.find(c => c.team_id === team.id && c.season_year === y);
-    cards.push({ team, s: SPORTS[team.sport_id], y, snap, games: mine.filter(g => g.season_year === y), coach: co && co.head_coach,
+    cards.push({ team, s: SPORTS[team.sport_id], y, snap, games: mine.filter(g => g.season_year === y), coach: co && co.head_coach, coachId: (people.find(p => p.team_id === team.id && p.season_year === y) || {}).athlete_id,
       cls: (snap && snap.team_class) || (tc && tc.classes && tc.classes.name) || team.team_class || '',
       reg: (snap && snap.team_region) || (tc && tc.regions && tc.regions.name) || team.team_region || '' });
   });

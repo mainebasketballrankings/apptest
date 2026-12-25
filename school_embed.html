@@ -40,7 +40,7 @@
     .logo-fb { width: 96px; height: 96px; border-radius: 50%; background: var(--school); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 34px; flex-shrink: 0; }
     h1 { font-weight: 600; font-size: 34px; line-height: 1.05; }
     .sub { font-size: 16px; color: var(--gray); margin-top: 6px; }
-    .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); gap: 16px 24px; margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--border); }
+    .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 16px 20px; margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--border); }
     .facts dt { font-size: 13px; color: var(--lgray); margin-bottom: 2px; }
     .facts dd { font-size: 15px; font-weight: 500; line-height: 1.35; }
     .facts .wide { grid-column: 1 / -1; }
@@ -162,6 +162,7 @@ function headHtml(name, logo, s, merged) {
     add('Conference', esc(s.conference));
     const cols = [...new Set([s.display_color, s.alt_color, s.third_color].filter(c => /^#[0-9a-f]{6}$/i.test(c || '')).map(c => c.toUpperCase()))];
     add('School colors', cols.map(c => `<span class="sw" style="background:${c}"></span>`).join(''));
+    add('Enrollment', s.enrollment ? s.enrollment.toLocaleString('en-US') : '');
     add('Opened', s.opened_year);
   }
   const prev = (s && s.predecessors) || [];
@@ -241,7 +242,7 @@ async function load() {
   const name = all[0].school_name, teams = all.filter(t => SPORTS[t.sport_id]), ids = teams.map(t => t.id), idl = `(${ids.join(',')})`;
   const q = encodeURIComponent(`"${name}"`);
   const [info, into, games, snaps, coaches] = await Promise.all([
-    soft(sb(`schools?school_name=eq.${encodeURIComponent(name)}&select=school_name,mascot,town,address,athletic_director,conference,display_color,alt_color,third_color,opened_year,closed_year,history,predecessors`)),
+    soft(sb(`schools?school_name=eq.${encodeURIComponent(name)}&select=school_name,mascot,town,address,athletic_director,conference,display_color,alt_color,third_color,enrollment,opened_year,closed_year,history,predecessors`)),
     soft(sb(`schools?predecessors=cs.{${q}}&select=school_name,opened_year`)),
     sb(`games?or=(home_team_id.in.${idl},away_team_id.in.${idl})&season_year=in.(${LAST},${CUR})&is_summer=not.is.true&is_preseason=not.is.true&status=in.(final,scheduled)&order=game_date.asc,id.asc&limit=1000&select=id,season_year,game_date,game_time,status,is_neutral_site,home_team_id,away_team_id,home_score,away_score,home:home_team_id(id,school_name),away:away_team_id(id,school_name)`),
     soft(sb(`rankings_latest?team_id=in.${idl}&season_year=in.(${LAST},${CUR})&select=team_id,season_year,rank_overall,rank_class,dirigo,heal_points,team_class,team_region`)),

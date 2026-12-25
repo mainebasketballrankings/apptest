@@ -1,0 +1,302 @@
+<!--
+  GHOST EMBED — the /school/ page on mainebasketballrankings.com loads this in an
+  iframe (see ghost_school_page.html). One page per school: school information,
+  Gold Balls by sport, and every team's current season.
+
+  ?school=medomak-valley   the school's name in lower case with dashes
+  (nothing)                a list of every school
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex,follow" />
+  <title>School — Maine Basketball Rankings</title>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-LMHHJT0QX2"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+    gtag('config', 'G-LMHHJT0QX2');
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="mbr-season.js"></script>
+  <script src="mbr-embed.js?v=5"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root { --green: #1a7a4a; --red: #c0392b; --gray: #555; --lgray: #767676; --border: #e2e2e2; --soft: #f7f7f7; --black: #111; --school: #1a7a4a; }
+    body { font-family: 'Barlow', sans-serif; background: #fff; color: var(--black); }
+    a { color: var(--green); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    a:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+    .wrap { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+    .state { padding: 48px 16px; text-align: center; color: var(--lgray); font-size: 15px; }
+
+    /* School information */
+    .head { border: 1px solid var(--border); border-top: 6px solid var(--school); border-radius: 10px; padding: 22px 24px; margin-bottom: 28px; }
+    .head-top { display: flex; align-items: center; gap: 20px; }
+    .logo { width: 96px; height: 96px; object-fit: contain; flex-shrink: 0; }
+    .logo-fb { width: 96px; height: 96px; border-radius: 50%; background: var(--school); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 34px; flex-shrink: 0; }
+    h1 { font-weight: 600; font-size: 34px; line-height: 1.05; }
+    .sub { font-size: 16px; color: var(--gray); margin-top: 6px; }
+    .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); gap: 16px 24px; margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--border); }
+    .facts dt { font-size: 13px; color: var(--lgray); margin-bottom: 2px; }
+    .facts dd { font-size: 15px; font-weight: 500; line-height: 1.35; }
+    .facts .wide { grid-column: 1 / -1; }
+    .facts .note { display: block; font-weight: 400; color: var(--gray); }
+    .sw { display: inline-block; width: 22px; height: 22px; border-radius: 50%; border: 1px solid #c9c9c9; margin-right: 6px; vertical-align: middle; }
+
+    h2 { font-weight: 600; font-size: 21px; margin: 0 0 12px; }
+    section { margin-bottom: 30px; }
+
+    /* Gold Balls */
+    .gb { border: 1px solid var(--border); border-radius: 10px; }
+    .gb-row { display: grid; grid-template-columns: 34px 170px 44px 1fr; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid #f0f0f0; }
+    .gb-row:last-child { border-bottom: none; }
+    .gb-sport { font-weight: 600; font-size: 15px; }
+    .gb-n { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 24px; text-align: right; }
+    .gb-yrs { font-size: 14px; color: var(--gray); line-height: 1.5; }
+    .gb-none { color: var(--gray); font-size: 15px; }
+    .gb-prev { font-size: 14px; color: var(--gray); margin-top: 10px; line-height: 1.5; }
+
+    /* Teams */
+    .teams { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+    .team { border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; }
+    .team h3 { font-weight: 600; font-size: 18px; }
+    .team h3 a { color: var(--black); }
+    .t-meta { font-size: 14px; color: var(--gray); margin-top: 2px; line-height: 1.4; }
+    .pill { display: inline-block; margin-top: 8px; font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 20px; background: var(--soft); color: var(--gray); border: 1px solid var(--border); align-self: flex-start; }
+    .pill.gold { background: #fff6d6; color: #7a5600; border-color: #e6bd3f; }
+    .pill.region { background: #f0faf5; color: #1a7a4a; border-color: #b6dfcc; }
+    .nums { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 12px 0; }
+    .nums b { display: block; font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 25px; line-height: 1.1; }
+    .nums span { font-size: 13px; color: var(--lgray); }
+    .gm { display: grid; grid-template-columns: 44px 1fr auto; gap: 8px; font-size: 14px; padding: 7px 0; border-top: 1px solid #f0f0f0; align-items: baseline; }
+    .gm .d { color: var(--lgray); font-size: 13px; }
+    .gm .r { font-weight: 600; white-space: nowrap; }
+    .w { color: var(--green); } .l { color: var(--red); }
+    .more { margin-top: auto; padding-top: 12px; border-top: 1px solid #f0f0f0; font-size: 14px; font-weight: 600; }
+    .past a { margin-right: 16px; line-height: 2; font-weight: 500; }
+
+    /* Every school */
+    .all { columns: 3; column-gap: 24px; list-style: none; }
+    .all li { padding: 5px 0; break-inside: avoid; }
+
+    @media (max-width: 600px) {
+      .head { padding: 18px 16px; }
+      .head-top { gap: 14px; }
+      .logo, .logo-fb { width: 68px; height: 68px; font-size: 24px; }
+      h1 { font-size: 26px; }
+      .facts { grid-template-columns: 1fr 1fr; gap: 14px 16px; }
+      .gb-row { grid-template-columns: 30px 1fr auto; padding: 10px 12px; }
+      .gb-yrs { grid-column: 2 / -1; }
+      .teams { grid-template-columns: 1fr; }
+      .all { columns: 2; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap"><div id="app"><div class="state">Loading school…</div></div></div>
+
+<script>
+const SB_URL = (window.MBREmbed ? MBREmbed.config.SUPABASE_URL : 'https://vtwupenqieesoktonbzg.supabase.co');
+const SB_KEY = (window.MBREmbed ? MBREmbed.config.SUPABASE_KEY : 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ0d3VwZW5xaWVlc29rdG9uYnpnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI0MTA0MzgsImV4cCI6MjA4Nzk4NjQzOH0.OqkqF7NXr5LBQsQ0sl6S2o-kzQqbtBlRCLFszRnUoHA');
+const SITE = 'https://www.mainebasketballrankings.com';
+const app = document.getElementById('app');
+const CUR = MBR_SEASON.current(), LAST = CUR - 1, label = MBR_SEASON.label;
+const SPORTS = {
+  'b31ab283-b28e-4ba8-9684-b1cf30cea219': ['basketball', 'Basketball', 'winter'],
+  'fa905ca5-f416-409b-81ac-777179ee5576': ['football', 'Football', 'fall'],
+  'ff80a695-0e78-4432-98f2-141b2b571e0e': ['soccer', 'Soccer', 'fall'],
+  '1054869a-20d4-465f-8ca9-4bc4d2bafe1b': ['field_hockey', 'Field Hockey', 'fall'],
+  'e26b0fcc-e661-4945-8b2d-063c37ace44f': ['volleyball', 'Volleyball', 'fall'],
+  'c87a4d6c-a471-47e1-b6a0-d1643d942bf0': ['baseball', 'Baseball', 'spring'],
+  '095c9841-7261-4cb1-824e-6304792b53d0': ['softball', 'Softball', 'spring'],
+  '9c34ec5c-81b4-4e2e-9f60-740bb30fee4d': ['lacrosse', 'Lacrosse', 'spring'],
+};
+const ORDER = Object.values(SPORTS).map(s => s[0]);
+const TWO = ['basketball', 'soccer', 'lacrosse'];           // played by both boys and girls
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const slugOf = n => String(n).toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
+const schoolLink = n => `<a href="${SITE}/school/?school=${slugOf(n)}" target="_top">${esc(n)}</a>`;
+const teamUrl = (id, y) => `${SITE}/team/?id=${id}${y && y !== CUR ? `&season=${y}` : ''}`;
+const inList = a => encodeURIComponent('(' + a.map(x => `"${String(x).replace(/"/g, '')}"`).join(',') + ')');
+const sportName = (s, g) => (TWO.includes(s[0]) ? g + ' ' : '') + s[1];
+const className = c => !c ? '' : c === '8Large' ? '8-Man Large' : c === '8Small' ? '8-Man Small' : c === '8' ? '8-Player' : `Class ${c}`;
+const day = d => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const today = (d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`)(new Date());
+
+async function sb(path, opts) {
+  const r = await fetch(`${SB_URL}/rest/v1/${path}`, Object.assign({ headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json' } }, opts));
+  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+  return r.json();
+}
+const soft = p => p.catch(e => { console.warn(e); return []; });   // extras never blank the page
+
+// The address only has the slug, so match loosely and keep the exact one.
+async function findTeams(slug) {
+  const loose = [slug.replace(/-/g, '*'), slug.split('-').map(w => w.length <= 3 ? w.split('').join('*') : w).join('*')];
+  for (const pat of loose) {
+    const t = await sb(`teams?school_name=ilike.${encodeURIComponent(pat)}*&owner_id=is.null&select=id,school_name,logo_url,gender,sport_id,team_class,team_region,is_hidden,team_classifications(classes(name),regions(name),classification_cycles(start_year,end_year))`);
+    const hit = t.filter(x => slugOf(x.school_name) === slug);
+    if (hit.length) return hit;
+  }
+  return [];
+}
+
+async function everySchool() {
+  const rows = await sb('schools?select=school_name&order=school_name.asc');
+  app.innerHTML = `<h2>Schools</h2><ul class="all">${rows.map(r => `<li>${schoolLink(r.school_name)}</li>`).join('')}</ul>`;
+}
+
+// ── School information ──────────────────────────────────────────────────────
+function headHtml(name, logo, s, merged) {
+  const f = [], add = (k, v, wide) => v && f.push(`<div${wide ? ' class="wide"' : ''}><dt>${k}</dt><dd>${v}</dd></div>`);
+  if (s) {
+    if (s.address || s.town) {
+      const full = [s.address, s.town, 'ME'].filter(Boolean).join(', ');
+      add('Address', `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(full)}" target="_blank" rel="noopener">${esc([s.address, s.town].filter(Boolean).join(', '))}</a>`);
+    }
+    add('Athletic director', esc(s.athletic_director));
+    add('Conference', esc(s.conference));
+    const cols = [...new Set([s.display_color, s.alt_color, s.third_color].filter(c => /^#[0-9a-f]{6}$/i.test(c || '')).map(c => c.toUpperCase()))];
+    add('School colors', cols.map(c => `<span class="sw" style="background:${c}"></span>`).join(''));
+    add('Opened', s.opened_year);
+  }
+  const prev = (s && s.predecessors) || [];
+  const hist = [s && s.history ? esc(s.history) : '', prev.length ? `<span class="note">Earlier school${prev.length > 1 ? 's' : ''}: ${prev.map(p => PAST_TEAMS.has(p) ? schoolLink(p) : esc(p)).join(', ')}</span>` : ''].filter(Boolean).join('');
+  add('History', hist, true);
+  if (merged) add('History', `${merged.opened_year ? `Closed in ${merged.opened_year}. ` : ''}Now part of ${schoolLink(merged.school_name)}.`, true);
+  const sub = s ? [s.mascot, s.town ? `${s.town}, Maine` : ''].filter(Boolean).join(' · ') : '';
+  return `<div class="head"><div class="head-top">
+    ${logo ? `<img class="logo" src="${esc(logo)}" alt="" onerror="this.outerHTML='<div class=&quot;logo-fb&quot;>${esc(name[0])}</div>'">` : `<div class="logo-fb">${esc(name[0])}</div>`}
+    <div><h1>${esc(name)}</h1>${sub ? `<div class="sub">${esc(sub)}</div>` : ''}</div></div>
+    ${f.length ? `<dl class="facts">${f.join('')}</dl>` : ''}</div>`;
+}
+let PAST_TEAMS = new Set();
+
+// ── Gold Balls ──────────────────────────────────────────────────────────────
+function goldHtml(name, prev, rows) {
+  const by = {};
+  rows.filter(r => r.school_name === name).forEach(r => {
+    const s = SPORTS[r.sport_id]; if (!s) return;
+    const k = s[0] + '|' + r.gender;
+    (by[k] = by[k] || { s, g: r.gender, y: new Set() }).y.add(r.season_year);
+  });
+  const list = Object.values(by).sort((a, b) => b.y.size - a.y.size || ORDER.indexOf(a.s[0]) - ORDER.indexOf(b.s[0]));
+  const total = list.reduce((n, x) => n + x.y.size, 0);
+  const past = prev.map(p => {
+    const c = {};
+    rows.filter(r => r.school_name === p && SPORTS[r.sport_id]).forEach(r => { const n = sportName(SPORTS[r.sport_id], r.gender); (c[n] = c[n] || new Set()).add(r.season_year); });
+    const e = Object.entries(c); if (!e.length) return '';
+    return `<div>${PAST_TEAMS.has(p) ? schoolLink(p) : esc(p)} won ${e.reduce((n, x) => n + x[1].size, 0)}: ${e.sort((a, b) => b[1].size - a[1].size).map(x => `${esc(x[0])} ${x[1].size}`).join(', ')}</div>`;
+  }).filter(Boolean).join('');
+  if (!total && !past) return '';
+  const icon = k => window.MBREmbed && MBREmbed.goldBall ? MBREmbed.goldBall(k[0], `${k[1]} Gold Balls`, 28) : '';
+  return `<section><h2>${total ? `${total} Gold Ball${total > 1 ? 's' : ''}` : 'Gold Balls'}</h2>
+    ${total ? `<div class="gb">${list.map(x => `<div class="gb-row">${icon(x.s) || '<span></span>'}<div class="gb-sport">${sportName(x.s, x.g)}</div><div class="gb-n">${x.y.size}</div>
+      <div class="gb-yrs">${[...x.y].sort((a, b) => b - a).map(label2).join(', ')}</div></div>`).join('')}</div>` : `<p class="gb-none">None yet.</p>`}
+    ${past ? `<div class="gb-prev">Won by the earlier school${prev.length > 1 ? 's' : ''}, not counted here:${past}</div>` : ''}</section>`;
+}
+// 25-26, but 1929-30 so an old title can't read as a recent one.
+const label2 = y => y >= 2001 ? label(y) : `${y - 1}-${String(y % 100).padStart(2, '0')}`;
+
+// ── Teams ───────────────────────────────────────────────────────────────────
+function teamHtml(t) {
+  const { team, s, y, games, snap, coach, post } = t;
+  let w = 0, l = 0, d = 0;
+  const done = games.filter(g => g.status === 'final' && g.home_score != null && g.away_score != null);
+  const mine = g => g.home_team_id === team.id;
+  done.forEach(g => { const a = mine(g) ? g.home_score : g.away_score, b = mine(g) ? g.away_score : g.home_score; a > b ? w++ : a < b ? l++ : d++; });
+  const last = done[done.length - 1], next = y === CUR ? games.find(g => g.status === 'scheduled' && g.game_date >= today) : null;
+  const row = (g, res) => {
+    const o = mine(g) ? g.away : g.home;
+    return `<div class="gm"><span class="d">${day(g.game_date)}</span><span>${g.is_neutral_site ? 'vs' : mine(g) ? 'vs' : 'at'} ${o ? `<a href="${teamUrl(o.id, y)}" target="_top">${esc(o.school_name)}</a>` : 'TBD'}</span><span class="r">${res}</span></div>`;
+  };
+  const res = g => { const a = mine(g) ? g.home_score : g.away_score, b = mine(g) ? g.away_score : g.home_score, k = a > b ? 'W' : a < b ? 'L' : 'T';
+    return `<a href="${SITE}/game/?id=${g.id}" target="_top" class="${k === 'W' ? 'w' : k === 'L' ? 'l' : ''}">${k} ${Math.max(a, b)}-${Math.min(a, b)}</a>`; };
+  const num = (k, v) => v ? `<div><b>${v}</b><span>${k}</span></div>` : '';
+  const c = className(t.cls);
+  const pill = !post || !post.level ? '' : post.level === 'gold' ? '<span class="pill gold">State Champions</span>'
+    : post.level === 'region' ? '<span class="pill region">Regional Champions</span>'
+    : post.level === 'vacated' ? '' : '<span class="pill">Made the playoffs</span>';
+  return `<div class="team"><h3><a href="${teamUrl(team.id, y)}" target="_top">${sportName(s, team.gender)}</a></h3>
+    <div class="t-meta">${[y !== CUR ? `${label(y)} season` : '', [c, t.reg].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}${coach ? `<br>Head coach: ${esc(coach)}` : ''}</div>${pill}
+    <div class="nums">${num('Record', done.length ? `${w}-${l}${d ? `-${d}` : ''}` : '0-0')}${num('Overall', snap && snap.rank_overall ? '#' + snap.rank_overall : '')}${num(c || 'Class', snap && snap.rank_class ? '#' + snap.rank_class : '')}${num('DIRIGO', snap && (snap.dirigo ?? snap.heal_points) != null ? (+(snap.dirigo ?? snap.heal_points)).toFixed(2) : '')}</div>
+    ${last ? row(last, res(last)) : ''}${next ? row(next, next.game_time ? esc(clock(next.game_time)) : 'Next') : ''}
+    <div class="more"><a href="${teamUrl(team.id, y)}" target="_top">Schedule, roster and stats</a></div></div>`;
+}
+function clock(t) { const m = String(t).match(/^(\d{1,2}):(\d{2})/); if (!m) return t; const h = +m[1]; return /[ap]m/i.test(t) ? t : `${h % 12 || 12}:${m[2]} ${h < 12 ? 'AM' : 'PM'}`; }
+
+async function load() {
+  const slug = slugOf(new URLSearchParams(location.search).get('school') || '');
+  if (!slug) return everySchool();
+  const all = await findTeams(slug);
+  if (!all.length) {
+    await everySchool();
+    app.insertAdjacentHTML('afterbegin', `<div class="state">We couldn't find that school. Pick one below.</div>`);
+    return;
+  }
+  const name = all[0].school_name, teams = all.filter(t => SPORTS[t.sport_id]), ids = teams.map(t => t.id), idl = `(${ids.join(',')})`;
+  const q = encodeURIComponent(`"${name}"`);
+  const [info, into, games, snaps, coaches] = await Promise.all([
+    soft(sb(`schools?school_name=eq.${encodeURIComponent(name)}&select=school_name,mascot,town,address,athletic_director,conference,display_color,alt_color,third_color,opened_year,closed_year,history,predecessors`)),
+    soft(sb(`schools?predecessors=cs.{${q}}&select=school_name,opened_year`)),
+    sb(`games?or=(home_team_id.in.${idl},away_team_id.in.${idl})&season_year=in.(${LAST},${CUR})&is_summer=not.is.true&is_preseason=not.is.true&status=in.(final,scheduled)&order=game_date.asc,id.asc&limit=1000&select=id,season_year,game_date,game_time,status,is_neutral_site,home_team_id,away_team_id,home_score,away_score,home:home_team_id(id,school_name),away:away_team_id(id,school_name)`),
+    soft(sb(`rankings_latest?team_id=in.${idl}&season_year=in.(${LAST},${CUR})&select=team_id,season_year,rank_overall,rank_class,dirigo,heal_points,team_class,team_region`)),
+    soft(sb(`team_coaches?team_id=in.${idl}&season_year=in.(${LAST},${CUR})&select=team_id,season_year,head_coach`)),
+  ]);
+  const s = info[0] || null, prev = (s && s.predecessors) || [];
+  const [gold, prevTeams] = await Promise.all([
+    soft(sb(`state_champions?school_name=in.${inList([name, ...prev])}&select=school_name,sport_id,gender,season_year&limit=1000`)),
+    prev.length ? soft(sb(`teams?school_name=in.${inList(prev)}&owner_id=is.null&is_hidden=is.false&select=school_name`)) : [],
+  ]);
+  PAST_TEAMS = new Set(prevTeams.map(t => t.school_name));
+  if (s && /^#[0-9a-f]{6}$/i.test(s.display_color || '')) document.documentElement.style.setProperty('--school', s.display_color);
+
+  const cards = [], past = [];
+  teams.forEach(team => {
+    const mine = games.filter(g => g.home_team_id === team.id || g.away_team_id === team.id);
+    const y = mine.some(g => g.season_year === CUR) ? CUR : mine.some(g => g.season_year === LAST) ? LAST : 0;
+    if (!y) { past.push(team); return; }
+    const snap = snaps.find(r => r.team_id === team.id && r.season_year === y);
+    const tcs = team.team_classifications || [];
+    const tc = tcs.find(c => c.classification_cycles && c.classification_cycles.start_year < y && y <= c.classification_cycles.end_year) || tcs[0];
+    const co = coaches.find(c => c.team_id === team.id && c.season_year === y);
+    cards.push({ team, s: SPORTS[team.sport_id], y, snap, games: mine.filter(g => g.season_year === y), coach: co && co.head_coach,
+      cls: (snap && snap.team_class) || (tc && tc.classes && tc.classes.name) || team.team_class || '',
+      reg: (snap && snap.team_region) || (tc && tc.regions && tc.regions.name) || team.team_region || '' });
+  });
+  const posts = await Promise.all(cards.map(c => sb('rpc/mbr_team_postseason', { method: 'POST', body: JSON.stringify({ p_team: c.team.id, p_season: c.y }) }).catch(() => null)));
+  cards.forEach((c, i) => { c.post = posts[i]; });
+  cards.sort((a, b) => ORDER.indexOf(a.s[0]) - ORDER.indexOf(b.s[0]) || a.team.gender.localeCompare(b.team.gender));
+
+  const group = (title, list) => list.length ? `<section><h2>${title}</h2><div class="teams">${list.map(teamHtml).join('')}</div></section>` : '';
+  const live = c => c.games.some(g => g.status === 'scheduled' && g.game_date >= today);
+  const now = cards.filter(c => c.y === CUR && live(c)), over = cards.filter(c => c.y === CUR && !live(c)), wait = cards.filter(c => c.y === LAST);
+  let lastYears = {};
+  if (past.length) await Promise.all(past.map(async t => { const g = await soft(sb(`games?or=(home_team_id.eq.${t.id},away_team_id.eq.${t.id})&order=season_year.desc&limit=1&select=season_year`)); if (g[0]) lastYears[t.id] = g[0].season_year; }));
+  const old = past.filter(t => lastYears[t.id]).sort((a, b) => ORDER.indexOf(SPORTS[a.sport_id][0]) - ORDER.indexOf(SPORTS[b.sport_id][0]));
+
+  app.innerHTML = headHtml(name, (teams.find(t => t.logo_url) || {}).logo_url, s, into[0])
+    + group(`In season, ${label(CUR)}`, now)
+    + goldHtml(name, prev, gold)
+    + group(`Finished, ${label(CUR)}`, over)
+    + group(wait.every(c => c.s[2] === 'spring') ? `Spring sports, last season` : `Last season`, wait)
+    + (old.length ? `<section class="past"><h2>${cards.length ? 'Past teams' : 'Teams'}</h2>${old.map(t => `<a href="${teamUrl(t.id, lastYears[t.id])}" target="_top">${sportName(SPORTS[t.sport_id], t.gender)} (last season ${label2(lastYears[t.id])})</a>`).join('')}</section>` : '');
+  document.title = `${name} — Maine Basketball Rankings`;
+  try { window.parent.postMessage({ type: 'mbr-school', name }, '*'); } catch (e) {}
+}
+load().catch(e => { console.error(e); app.innerHTML = '<div class="state">Something went wrong loading this school. Try refreshing.</div>'; });
+</script>
+<script>
+(function(){
+  if (window.MBREmbed && MBREmbed.initResize) { MBREmbed.initResize(); return; }
+  function sendHeight(){ window.parent.postMessage({ type:"mbr-embed-resize", height: document.documentElement.scrollHeight }, "*"); }
+  window.addEventListener("load", sendHeight);
+  if (typeof ResizeObserver === "function") new ResizeObserver(sendHeight).observe(document.body);
+})();
+</script>
+</body>
+</html>

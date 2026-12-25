@@ -127,7 +127,8 @@
     .cs summary:hover, .cs details[open] summary { background: var(--soft); }
     .cs summary:focus-visible { outline: 3px solid var(--green); outline-offset: -3px; }
     .cs .rec { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 19px; }
-    .cs .fin { display: inline-block; font-size: 13px; color: var(--gray); margin-left: 8px; }
+    .cs .fin { display: inline-block; font-size: 13px; color: var(--gray); }
+    .cs summary > span:nth-child(2) { display: flex; flex-wrap: wrap; gap: 3px 8px; align-items: center; }
     .cs .fin.gold { font-weight: 600; color: #7a5600; background: #fff6d6; border: 1px solid #e6bd3f; border-radius: 20px; padding: 1px 9px; }
     .cs .fin.region { font-weight: 600; color: var(--green); background: #f0faf5; border: 1px solid #b6dfcc; border-radius: 20px; padding: 1px 9px; }
     .cs-body { padding: 4px 14px 14px; }
@@ -135,8 +136,6 @@
     .cs-g .d { color: var(--gray); }
     .cs-g .ev { color: var(--gray); font-size: 13px; }
     .cs-team { display: inline-block; margin-top: 12px; font-size: 14px; font-weight: 600; }
-    .cs.solo .fin { margin-left: 0; }
-    @media (max-width: 600px) { .cs:not(.solo) .fin { display: table; margin: 3px 0 0; } }
     .season-hd { font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 15px; margin: 14px 0 6px; color: var(--black); }
     .season-hd span { color: var(--lgray); font-weight: 600; }
     .muted { color: var(--lgray); }
@@ -600,17 +599,19 @@ async function coachSeasons(aid) {
 }
 // A past season with only a few games loaded (an old playoff run) has no real record to show.
 const wholeSeason = c => c.season_year >= CUR || c.w + c.l + c.t >= (SPORT_BY_ID[c.sport_id] === 'football' ? 7 : 10);
+// Where the season ended, from the playoff game they lost.
+const ROUND = { prelim: 'Lost in the prelims', quarterfinal: 'Quarterfinals', semifinal: 'Semifinals', regional_final: 'Regional runner-up', state_final: 'State runner-up' };
 const classOf = c => !c ? '' : /^8/.test(c) ? '8-Man' : `Class ${c}`;
 function coachSeasonsHtml() {
   if (!COACHING.length) return '';
   const schools = new Set(COACHING.map(c => c.school_name)), kinds = new Set(COACHING.map(c => c.gender + c.sport_id));
-  const fin = p => !p || !p.level ? '' : p.level === 'gold' ? `<span class="fin gold">${classOf(p.class)} State Champions</span>`
-    : p.level === 'region' ? `<span class="fin region">${p.region ? `${esc(p.class)} ${esc(p.region)}` : 'Regional'} Champions</span>`
-    : p.level === 'vacated' ? '<span class="fin">Gold Ball vacated</span>' : '<span class="fin">Made the playoffs</span>';
+  const fin = (p, c) => c.season_year === 2021 && SPORT_BY_ID[c.sport_id] === 'basketball' ? '<span class="fin">COVID season</span>' : !p || !p.level ? '' : p.level === 'gold' ? `<span class="fin gold">${classOf(p.class)} State Champions</span>`
+    : p.level === 'region' ? `<span class="fin region">${p.region ? `${esc(p.class)} ${esc(p.region)}` : 'Regional'} Champions</span>${p.round === 'state_final' ? '<span class="fin">State runner-up</span>' : ''}`
+    : p.level === 'vacated' ? '<span class="fin">Gold Ball vacated</span>' : `<span class="fin">${ROUND[p.round] || 'Made the playoffs'}</span>`;
   const what = c => `${c.gender} ${SPORT_LABEL[SPORT_BY_ID[c.sport_id]] || ''}`;
   const one = COACHING[0], solo = schools.size === 1 && kinds.size === 1;   // one job: the heading already names it
   return `<div class="section"><div class="section-header"><span>Coaching</span><span class="note">${solo ? `${esc(one.school_name)} ${esc(what(one))}, ` : ''}${COACHING.length} season${COACHING.length > 1 ? 's' : ''} on file</span></div>
-    <div class="cs${solo ? ' solo' : ''}">${COACHING.map((c, i) => `<details data-cs="${i}"><summary><span>${seasonLabel(c.season_year)}</span><span>${solo ? '' : esc(c.school_name)}${kinds.size > 1 ? ` ${esc(what(c))}` : ''}${fin(c.post)}</span>
+    <div class="cs${solo ? ' solo' : ''}">${COACHING.map((c, i) => `<details data-cs="${i}"><summary><span>${seasonLabel(c.season_year)}</span><span>${solo ? '' : esc(c.school_name)}${kinds.size > 1 ? ` ${esc(what(c))}` : ''}${fin(c.post, c)}</span>
       <span class="rec">${wholeSeason(c) ? `${c.w}-${c.l}${c.t ? `-${c.t}` : ''}` : ''}</span></summary><div class="cs-body"><div class="muted">Loading games…</div></div></details>`).join('')}</div></div>`;
 }
 document.addEventListener('toggle', async e => {
@@ -850,6 +851,12 @@ function gameLog(sport, slog) {
     if (noRows.length) { try { aw = await sb(`athlete_awards?athlete_id=in.(${noRows.join(',')})&select=athlete_id,season_year,sport_id,award,school`); } catch (e) {} }
     if (my !== seq) return;
     aw.forEach(w => { if (/HOF/.test(w.award)) return; (by[w.athlete_id] = by[w.athlete_id] || []).push({ season_year: w.season_year, sport_id: w.sport_id || BASKETBALL_ID, teams: w.school ? { school_name: w.school } : null }); });
+    // Head coaches with no playing days on file: list them by the teams they coached.
+    const noPlay = noRows.filter(id => !by[id]);
+    let co = [];
+    if (noPlay.length) { try { co = await sb(`athlete_coaching?athlete_id=in.(${noPlay.join(',')})&select=athlete_id,season_year,sport_id,school_name&order=season_year.desc`); } catch (e) {} }
+    if (my !== seq) return;
+    co.forEach(c => (by[c.athlete_id] = by[c.athlete_id] || []).push({ season_year: c.season_year, sport_id: c.sport_id, teams: { school_name: c.school_name }, coach: true }));
     aw.forEach(w => { if (!by[w.athlete_id]) by[w.athlete_id] = [{ season_year: w.season_year, sport_id: w.sport_id || BASKETBALL_ID, teams: null, hofOnly: true }]; });
     const school = list => { const r = (list || []).find(x => x.teams && x.teams.team_region !== 'Lobster Bowl' && x.teams.team_class !== 'ALL') || (list || [])[0]; return r && r.teams ? r.teams.school_name : ''; };
     const sports = list => [...new Set((list || []).map(r => SPORT_LABEL[SPORT_BY_ID[r.sport_id]]).filter(Boolean))].join(', ');
@@ -858,7 +865,7 @@ function gameLog(sport, slog) {
       const list = by[a.id], last = Math.max(...list.map(r => r.season_year)), first = Math.min(...list.map(r => r.season_year));
       const span = list[0].hofOnly ? `Hall of Fame ${last}` : first === last ? seasonLabel(last) : `${seasonLabel(first)} to ${seasonLabel(last)}`;
       return `<a class="psr" href="${SITE}/player/?athlete=${encodeURIComponent(a.slug || a.id)}" target="_top"><span class="nm">${esc(a.name)}</span>
-        <span class="sub">${esc(school(list))} · ${esc(sports(list))}<br>${a.grad_year ? `Class of ${a.grad_year} · ` : ''}${span}</span></a>`;
+        <span class="sub">${esc(school(list))} · ${esc(sports(list))}${list[0].coach ? ' coach' : ''}<br>${a.grad_year ? `Class of ${a.grad_year} · ` : ''}${span}</span></a>`;
     }).join('') || '<div class="psr-empty">No players found.</div>';
     box.classList.add('open'); sel = -1;
   }

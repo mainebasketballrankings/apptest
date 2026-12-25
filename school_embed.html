@@ -232,6 +232,8 @@ function hofHtml(names, people, hofTeams, teams) {
   return rows.length ? `<section><h2>Maine Basketball Hall of Fame</h2><div class="hof">${rows.join('')}</div></section>` : '';
 }
 
+// Where the season ended, from the playoff game they lost.
+const ROUND = { prelim: 'Lost in the prelims', quarterfinal: 'Quarterfinals', semifinal: 'Semifinals', regional_final: 'Regional runner-up', state_final: 'State runner-up' };
 // ── Teams ───────────────────────────────────────────────────────────────────
 function teamHtml(t) {
   const { team, s, y, games, snap, coach, post } = t;
@@ -249,8 +251,8 @@ function teamHtml(t) {
   const num = (k, v) => v ? `<div><b>${v}</b><span>${k}</span></div>` : '';
   const c = className(t.cls);
   const pill = !post || !post.level ? '' : post.level === 'gold' ? '<span class="pill gold">State Champions</span>'
-    : post.level === 'region' ? '<span class="pill region">Regional Champions</span>'
-    : post.level === 'vacated' ? '' : '<span class="pill">Made the playoffs</span>';
+    : post.level === 'region' ? `<span class="pill region">Regional Champions${post.round === 'state_final' ? ', state runner-up' : ''}</span>`
+    : post.level === 'vacated' ? '' : `<span class="pill">${ROUND[post.round] || 'Made the playoffs'}</span>`;
   return `<div class="team"><h3><a href="${teamUrl(team.id, y)}" target="_top">${sportName(s, team.gender)}</a></h3>
     <div class="t-meta">${[y !== CUR ? `${label(y)} season` : '', [c, t.reg].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}${coach ? `<br>Head coach: ${t.coachId ? personLink(t.coachId, coach) : esc(coach)}` : ''}</div>${pill}
     <div class="nums">${num('Record', done.length ? `${w}-${l}${d ? `-${d}` : ''}` : '0-0')}${num('Overall', snap && snap.rank_overall ? '#' + snap.rank_overall : '')}${num(c || 'Class', snap && snap.rank_class ? '#' + snap.rank_class : '')}${num('DIRIGO', snap && (snap.dirigo ?? snap.heal_points) != null ? (+(snap.dirigo ?? snap.heal_points)).toFixed(2) : '')}</div>

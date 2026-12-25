@@ -42,7 +42,7 @@
     .team-header-info { flex: 1; min-width: 0; }
     .team-name-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
     .team-name-lg { font-family: 'Barlow', sans-serif; font-weight: 600; font-size: 30px; line-height: 1; }
-    #postBadge { display: inline-flex; align-items: center; gap: 7px; align-self: center; }
+    #postBadge { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 7px; align-self: center; }
     #postBadge:empty { display: none; }
     .post-pill { font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 13px; letter-spacing: .3px; text-transform: uppercase; padding: 4px 10px; border-radius: 20px; background: var(--bg); color: var(--gray); border: 1px solid var(--border); white-space: nowrap; }
     .post-pill.gold { background: #fff6d6; color: #7a5600; border-color: #e6bd3f; }
@@ -300,6 +300,8 @@ function mbrGoToSeason(year) {
   window.location.search = q.toString();
 }
 
+// Where the season ended, from the playoff game they lost.
+const ROUND = { prelim: 'Lost in the prelims', quarterfinal: 'Quarterfinals', semifinal: 'Semifinals', regional_final: 'Regional runner-up', state_final: 'State runner-up' };
 // How far this team went that season: Gold Ball, regional title, or made the
 // playoffs. Only the best one shows. Worked out in the database.
 async function showPostseason(tid, season, sport) {
@@ -315,9 +317,9 @@ async function showPostseason(tid, season, sport) {
     } else if (p.level === 'vacated') {
       el.innerHTML = '<span class="post-pill vacated" title="The MPA took this title away">Gold Ball Vacated</span>';
     } else if (p.level === 'region') {
-      el.innerHTML = `<span class="post-pill region">${p.region ? `${p.class} ${p.region}` : p.class ? `Class ${p.class} Regional` : 'Regional'} Champions</span>`;
+      el.innerHTML = `<span class="post-pill region">${p.region ? `${p.class} ${p.region}` : p.class ? `Class ${p.class} Regional` : 'Regional'} Champions</span>${p.round === 'state_final' ? '<span class="post-pill">State runner-up</span>' : ''}`;
     } else {
-      el.innerHTML = '<span class="post-pill">Made the playoffs</span>';
+      el.innerHTML = `<span class="post-pill">${ROUND[p.round] || 'Made the playoffs'}</span>`;
     }
   } catch (e) { console.warn('postseason badge', e); }
 }

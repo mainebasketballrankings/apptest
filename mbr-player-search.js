@@ -64,6 +64,12 @@
     if (noRows.length) { try { aw = await sb(`athlete_awards?athlete_id=in.(${noRows.join(',')})&select=athlete_id,season_year,sport_id,award,school`); } catch (e) {} }
     if (my !== seq) return;
     aw.forEach(w => { if (/HOF/.test(w.award)) return; (by[w.athlete_id] = by[w.athlete_id] || []).push({ season_year: w.season_year, sport_id: w.sport_id || BASKETBALL_ID, teams: w.school ? { school_name: w.school } : null }); });
+    // Head coaches with no playing days on file: list them by the teams they coached.
+    const noPlay = noRows.filter(id => !by[id]);
+    let co = [];
+    if (noPlay.length) { try { co = await sb(`athlete_coaching?athlete_id=in.(${noPlay.join(',')})&select=athlete_id,season_year,sport_id,school_name&order=season_year.desc`); } catch (e) {} }
+    if (my !== seq) return;
+    co.forEach(c => (by[c.athlete_id] = by[c.athlete_id] || []).push({ season_year: c.season_year, sport_id: c.sport_id, teams: { school_name: c.school_name }, coach: true }));
     aw.forEach(w => { if (!by[w.athlete_id]) by[w.athlete_id] = [{ season_year: w.season_year, sport_id: w.sport_id || BASKETBALL_ID, teams: null, hofOnly: true }]; });
     const school = list => { const r = (list || []).find(x => x.teams && x.teams.team_region !== 'Lobster Bowl' && x.teams.team_class !== 'ALL') || (list || [])[0]; return r && r.teams ? r.teams.school_name : ''; };
     const sports = list => [...new Set((list || []).map(r => SPORT_NAME[r.sport_id]).filter(Boolean))].join(', ');
@@ -72,7 +78,7 @@
       const list = by[a.id], last = Math.max(...list.map(r => r.season_year)), first = Math.min(...list.map(r => r.season_year));
       const span = list[0].hofOnly ? `Hall of Fame ${last}` : first === last ? seasonLabel(last) : `${seasonLabel(first)} to ${seasonLabel(last)}`;
       return `<a class="psr" href="${SITE}/player/?athlete=${encodeURIComponent(a.slug || a.id)}" target="_blank" rel="noopener"><span class="nm">${esc(a.name)}</span>
-        <span class="sub">${esc(school(list))} · ${esc(sports(list))}<br>${a.grad_year ? `Class of ${a.grad_year} · ` : ''}${span}</span></a>`;
+        <span class="sub">${esc(school(list))} · ${esc(sports(list))}${list[0].coach ? ' coach' : ''}<br>${a.grad_year ? `Class of ${a.grad_year} · ` : ''}${span}</span></a>`;
     }).join('') || '<div class="psr-empty">No players found.</div>';
     box.classList.add('open'); sel = -1;
   }

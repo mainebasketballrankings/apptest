@@ -348,7 +348,7 @@ async function load() {
   }
 
   const [ath, rows, awards, vids, titles, coaching, wins, adAt] = await Promise.all([
-    sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year,placeholder,slug`),
+    sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year,placeholder,slug,played_at`),
     sb(`players?athlete_id=eq.${aid}&select=${PLAYER_COLS},teams(id,school_name,gender,logo_url,team_class,team_region)&order=season_year.desc`),
     sb(`athlete_awards?athlete_id=eq.${aid}&select=season_year,award,detail,school,sport_id&order=season_year.desc,award.asc`).catch(() => []),
     sb(`athlete_videos?athlete_id=eq.${aid}&select=videos(youtube_id,title,published_at,channel_name)`).catch(() => []),
@@ -358,6 +358,9 @@ async function load() {
     sb(`schools?ad_athlete_id=eq.${aid}&select=school_name`).catch(() => []),
   ]);
   TITLES = titles;
+  // Link a school they played for only if it has a page (Milo, Williams and others don't).
+  const played = (ath[0] && ath[0].played_at) || [];
+  if (played.length && !rows.length) HAS_PAGE = new Set((await sb(`teams?school_name=in.(${encodeURIComponent(played.map(n => `"${n}"`).join(','))})&owner_id=is.null&is_hidden=is.false&select=school_name`).catch(() => [])).map(t => t.school_name));
   COACHING = coaching || [];
   WINS = +wins || 0;
   AD_AT = (adAt || []).map(s => s.school_name);
@@ -451,6 +454,7 @@ let STATE = null;
 let VIDEOS = [];
 let TITLES = [];
 let COACHING = [];
+let HAS_PAGE = new Set();
 let AD_AT = [];               // schools where this person is the athletic director now
 let WINS = 0;                 // career basketball wins as a head coach
 const OUR_CHANNEL = 'Maine Basketball Rankings';
@@ -614,15 +618,21 @@ const ROUND = { prelim: 'Lost in the prelims', quarterfinal: 'Quarterfinals', se
 const classOf = c => !c ? '' : /^8/.test(c) ? '8-Man' : `Class ${c}`;
 function coachSeasonsHtml() {
   if (!COACHING.length) return '';
-  const schools = new Set(COACHING.map(c => c.school_name)), kinds = new Set(COACHING.map(c => c.gender + c.sport_id));
   const fin = (p, c) => c.season_year === 2021 && SPORT_BY_ID[c.sport_id] === 'basketball' ? '<span class="fin">COVID season</span>' : !p || !p.level ? '' : p.level === 'gold' ? `<span class="fin gold">${classOf(p.class)} State Champions</span>`
     : p.level === 'region' ? `<span class="fin region">${p.region ? `${esc(p.class)} ${esc(p.region)}` : 'Regional'} Champions</span>${p.round === 'state_final' ? '<span class="fin">State runner-up</span>' : ''}`
     : p.level === 'vacated' ? '<span class="fin">Gold Ball vacated</span>' : `<span class="fin">${ROUND[p.round] || 'Made the playoffs'}</span>`;
-  const what = c => `${c.gender} ${SPORT_LABEL[SPORT_BY_ID[c.sport_id]] || ''}`;
-  const one = COACHING[0], solo = schools.size === 1 && kinds.size === 1;   // one job: the heading already names it
-  return `<div class="section"><div class="section-header"><span>Coaching</span><span class="note">${solo ? `${esc(one.school_name)} ${esc(what(one))}, ` : ''}${COACHING.length} season${COACHING.length > 1 ? 's' : ''} on file</span></div>
-    <div class="cs${solo ? ' solo' : ''}">${COACHING.map((c, i) => `<details data-cs="${i}"><summary><span>${seasonLabel(c.season_year)}</span><span>${solo ? '' : esc(c.school_name)}${kinds.size > 1 ? ` ${esc(what(c))}` : ''}${fin(c.post, c)}</span>
+  // One section per sport, the most recent first; data-cs keeps each season's place in the full list.
+  const groups = [];
+  COACHING.forEach((c, i) => { let g = groups.find(x => x.id === c.sport_id); if (!g) groups.push(g = { id: c.sport_id, list: [] }); g.list.push({ c, i }); });
+  groups.sort((x, y) => y.list[0].c.season_year - x.list[0].c.season_year || y.list.length - x.list.length);
+  return groups.map(g => {
+    const sport = SPORT_LABEL[SPORT_BY_ID[g.id]] || '', one = g.list[0].c, n = new Set(g.list.map(x => x.c.season_year)).size;
+    const mixed = new Set(g.list.map(x => x.c.gender)).size > 1;
+    const solo = !mixed && new Set(g.list.map(x => x.c.school_name)).size === 1;   // one job: the heading already names it
+    return `<div class="section"><div class="section-header"><span>Coaching${groups.length > 1 ? ` ${esc(sport)}` : ''}</span><span class="note">${solo ? `${esc(one.school_name)} ${esc(one.gender)} ${esc(sport)}, ` : ''}${n} season${n > 1 ? 's' : ''} on file</span></div>
+    <div class="cs">${g.list.map(({ c, i }) => `<details data-cs="${i}"><summary><span>${seasonLabel(c.season_year)}</span><span>${solo ? '' : esc(c.school_name)}${mixed ? ` ${esc(c.gender)}` : ''}${fin(c.post, c)}</span>
       <span class="rec">${wholeSeason(c) ? `${c.w}-${c.l}${c.t ? `-${c.t}` : ''}` : ''}</span></summary><div class="cs-body"><div class="muted">Loading games…</div></div></details>`).join('')}</div></div>`;
+  }).join('');
 }
 document.addEventListener('toggle', async e => {
   const d = e.target;
@@ -699,6 +709,7 @@ function renderHistorical(ath, awards) {
     <div class="p-logo-fb">${initials}</div>
     <div class="p-info">
       <div><span class="p-name">${esc(ath.name)}</span>${ptsTag(awards)}${winsTag()}${goldsHtml()}</div>
+      ${!schools.length && ath.played_at && ath.played_at.length ? `<div class="p-prev p-coach">Played at ${ath.played_at.map(n => !HAS_PAGE.has(n) ? esc(n) : `<a href="${SITE}/school/?school=${encodeURIComponent(n.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, ''))}" target="_blank" rel="noopener">${esc(n)}</a>`).join(', ')}</div>` : ''}
       ${schools.length || span ? `<div class="p-school">${schools.map(esc).join(', ')}${schools.length && span ? '<span class="muted">·</span>' : ''}${span ? `<span>${span}</span>` : ''}</div>` : ''}
       ${coachHtml()}
       ${awardsHtml(awards, schools.length > 1)}

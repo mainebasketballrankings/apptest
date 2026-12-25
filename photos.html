@@ -127,9 +127,12 @@ async function render(card, im) {
 const words = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’.]/g, '')
   .replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/).filter(w => w && !/^(jr|sr|ii|iii|iv|img|dsc|copy|jpg|jpeg|png)$/.test(w));
 function matchPerson(text) {
+  return matchIn(text, PEOPLE.filter(p => !p.past)) || matchIn(text, PEOPLE.filter(p => p.past), true);
+}
+function matchIn(text, list, past) {
   const have = words(text), joined = have.join('');
   let best = 0, hits = [];
-  for (const p of PEOPLE) {
+  for (const p of list) {
     if (p.optout) continue;
     const n = words(p.name); if (n.length < 2) continue;
     const first = n[0], last = n.slice(1);
@@ -143,7 +146,7 @@ function matchPerson(text) {
     }
     if (s > best) { best = s; hits = [p]; } else if (s && s === best) hits.push(p);
   }
-  return hits.length === 1 ? { id: hits[0].id, sure: best >= 3 } : null;
+  return hits.length === 1 ? { id: hits[0].id, sure: best >= 3 && !past } : null;
 }
 const baseName = s => s.split(/[\\/]/).pop().toLowerCase().trim();
 const stem = s => baseName(s).replace(/\.[a-z0-9]+$/, '');
@@ -188,7 +191,9 @@ async function addFiles(files, person) {
 
 function drawCards() {
   const box = $('cards'); if (!box) return;
-  const opts = PEOPLE.filter(p => !p.optout);
+  // Past players make these menus very long, so a big batch lists only this year's people.
+  const small = CARDS.length <= 12, chosen = new Set(CARDS.map(c => c.person));
+  const opts = PEOPLE.filter(p => !p.optout && (!p.past || small || chosen.has(p.id)));
   // Anything that needs a look comes first.
   const order = c => c.person ? (c.sure ? 2 : 1) : 0;
   CARDS.sort((a, b) => order(a) - order(b) || a.id - b.id);
@@ -196,7 +201,7 @@ function drawCards() {
     <div class="card${c.person && c.sure ? '' : ' need'}" data-c="${c.id}">
       <div class="tag">${c.person ? (c.sure ? 'Matched' : 'Check this one') : c.dupe ? 'Second photo, pick a name' : 'Who is this?'}</div>
       <img src="${c.url}" alt="">
-      <select aria-label="Person in ${esc(c.name)}"><option value="">Choose a person</option>${opts.map(p => `<option value="${p.id}"${p.id === c.person ? ' selected' : ''}>${esc(p.name)}${p.coach ? ' (staff)' : ''}</option>`).join('')}</select>
+      <select aria-label="Person in ${esc(c.name)}"><option value="">Choose a person</option>${opts.map(p => `<option value="${p.id}"${p.id === c.person ? ' selected' : ''}>${esc(p.name)}${p.past ? ` (${p.coach ? 'coach' : p.yr})` : p.coach ? ' (staff)' : ''}</option>`).join('')}</select>
       <div class="fn" title="${esc(c.name)}">${esc(c.name)}</div>
       <div class="acts"><button class="small" data-act="crop">Crop</button><button class="small bad" data-act="drop">Remove</button></div>
     </div>`).join('');
@@ -399,10 +404,10 @@ async function loadPeople() {
   try { PEOPLE = await must(sb.rpc('photo_people', { p_school: SCHOOL === '*' ? null : SCHOOL })); drawPeople(); } catch (e) { $('people').innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
 }
 function drawPeople() {
-  const q = $('find').value.trim().toLowerCase(), l = PEOPLE.filter(p => !q || p.name.toLowerCase().includes(q));
-  $('count').textContent = `${PEOPLE.filter(p => p.photo).length} of ${PEOPLE.length} have a photo`;
+  const q = $('find').value.trim().toLowerCase(), l = PEOPLE.filter(p => q ? p.name.toLowerCase().includes(q) : !p.past || p.photo), now = PEOPLE.filter(p => !p.past), past = PEOPLE.length - now.length;
+  $('count').textContent = `${now.filter(p => p.photo).length} of ${now.length} have a photo.${past ? ' Search to find past players and coaches.' : ''}`;
   $('people').innerHTML = l.map(p => `<div class="person" data-p="${p.id}">${p.photo ? `<img src="${photoUrl(p.photo)}" alt="" loading="lazy">` : `<div class="ini">${esc(initials(p.name))}</div>`}
-    <div class="who"><b>${esc(p.name)}</b><span>${p.optout ? 'No photos, by request' : esc(p.detail)}</span></div>
+    <div class="who"><b>${esc(p.name)}</b><span>${p.optout ? 'No photos, by request' : esc(p.detail) + (p.past ? (p.coach ? ', past coach' : p.grad ? `, class of ${p.grad}` : `, last on file ${p.yr - 1}-${String(p.yr).slice(2)}`) : '')}</span></div>
     <div class="acts">${p.optout ? `<button class="small" data-do="in">Allow photos</button>` : `<button class="small" data-do="add">${p.photo ? 'Replace' : 'Add'}</button>${p.photo ? `<button class="small bad" data-do="del">Remove</button>` : ''}<button class="small" data-do="out">No photos</button>`}</div></div>`).join('') || '<div class="note" style="padding:12px 0">Nobody found.</div>';
 }
 

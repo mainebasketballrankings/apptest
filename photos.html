@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>Headshots | Maine Basketball Rankings</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--green:#1a7a4a;--red:#c0392b;--amber:#a15c00;--gray:#555;--line:#e2e2e2;--bg:#f3f3f3}
+body{font-family:'Barlow',sans-serif;background:var(--bg);color:#111;font-size:15px;line-height:1.45}
+.page{max-width:1000px;margin:0 auto;padding:22px 16px 90px}
+h1{font:800 28px 'Barlow Condensed',sans-serif}
+h2{font:800 19px 'Barlow Condensed',sans-serif}
+.sub{color:var(--gray);margin:2px 0 18px}
+.box{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.box>h2{margin-bottom:10px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+input[type=text],input[type=email],select{font:500 16px 'Barlow',sans-serif;border:1px solid #ccc;border-radius:6px;padding:9px 10px;background:#fff;max-width:100%}
+button{font:700 15px 'Barlow Condensed',sans-serif;border:1px solid #ccc;background:#fff;border-radius:6px;padding:9px 14px;cursor:pointer;color:#111}
+button.go{background:var(--green);border-color:var(--green);color:#fff}
+button.bad{color:var(--red)}
+button.small{padding:6px 10px;font-size:14px}
+button:disabled{opacity:.5;cursor:default}
+.drop{border:2px dashed #bbb;border-radius:10px;padding:26px 16px;text-align:center;background:#fafafa;cursor:pointer;display:block}
+.drop.over{border-color:var(--green);background:#eef8f2}
+.drop strong{display:block;font:700 18px 'Barlow Condensed',sans-serif}
+.drop input{display:none}
+.note{font-size:14px;color:var(--gray)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:12px;margin-top:14px}
+.card{border:1px solid var(--line);border-radius:10px;padding:10px;text-align:center;background:#fff;min-width:0}
+.card.need{border-color:#e0a030;background:#fffaf0}
+.card img{width:104px;height:104px;border-radius:50%;object-fit:cover;background:#eee;display:block;margin:0 auto 8px}
+.card select{width:100%;font-size:16px;padding:7px 4px}
+.card .fn{font-size:12px;color:var(--gray);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:5px}
+.card .tag{font-size:12px;font-weight:600;color:var(--green);min-height:17px;margin-bottom:4px}
+.card.need .tag{color:var(--amber)}
+.card .acts{display:flex;gap:6px;justify-content:center;margin-top:8px}
+.person{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid #eee}
+.person:last-child{border:0}
+.person img,.person .ini{width:44px;height:44px;border-radius:50%;flex-shrink:0;object-fit:cover}
+.person .ini{background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;font:700 16px 'Barlow Condensed',sans-serif}
+.person .who{flex:1;min-width:0}
+.person .who b{display:block;font-weight:600}
+.person .who span{font-size:13px;color:var(--gray)}
+.person .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.msg{margin-top:10px;font-weight:600}
+.msg.ok{color:var(--green)}.msg.err{color:var(--red)}
+.agree{display:flex;gap:10px;align-items:flex-start;margin:14px 0}
+.agree input{width:20px;height:20px;margin-top:2px;flex-shrink:0}
+.link{word-break:break-all;font-size:14px;background:#f7f7f7;border-radius:6px;padding:8px 10px;flex:1;min-width:200px}
+#cropper{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;align-items:center;justify-content:center;padding:16px;z-index:9}
+#cropper .in{background:#fff;border-radius:12px;padding:16px;text-align:center;max-width:340px;width:100%}
+#cropCv{width:280px;height:280px;border-radius:50%;touch-action:none;cursor:grab;background:#eee}
+#cropZoom{width:100%;margin:14px 0}
+@media(max-width:560px){.person{flex-wrap:wrap}.person .acts{width:100%;padding-left:56px;justify-content:flex-start}}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="page">
+  <h1 id="title">Headshots</h1>
+  <div class="sub" id="sub"></div>
+  <div id="app"></div>
+</div>
+<div id="cropper"><div class="in">
+  <canvas id="cropCv" width="400" height="400"></canvas>
+  <div class="note" style="margin-top:8px">Drag to move, slide to zoom</div>
+  <input type="range" id="cropZoom" min="1" max="4" step="0.01" aria-label="Zoom">
+  <div class="row" style="justify-content:center"><button id="cropCancel">Cancel</button><button class="go" id="cropOk">Done</button></div>
+</div></div>
+<script>
+const SB_URL = 'https://vtwupenqieesoktonbzg.supabase.co';
+const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ0d3VwZW5xaWVlc29rdG9uYnpnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI0MTA0MzgsImV4cCI6MjA4Nzk4NjQzOH0.OqkqF7NXr5LBQsQ0sl6S2o-kzQqbtBlRCLFszRnUoHA';
+const sb = supabase.createClient(SB_URL, SB_KEY);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const TOKEN = new URLSearchParams(location.search).get('k');
+const photoUrl = p => `${SB_URL}/storage/v1/object/public/athlete-photos/${p}`;
+const initials = n => n.split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+const SIZE = 400;
+
+let PEOPLE = [], CARDS = [], nextId = 1;
+
+function say(el, text, bad) { if (!el) return; el.textContent = text; el.className = `msg ${bad ? 'err' : 'ok'}`; }
+async function must(q) { const { data, error } = await q; if (error) throw new Error(error.message); return data; }
+async function pool(list, n, fn) {
+  let i = 0, bad = 0, err = '';
+  await Promise.all(Array.from({ length: Math.min(n, list.length) }, async () => {
+    while (i < list.length) { const x = list[i++]; try { await fn(x); } catch (e) { bad++; err = e.message; } }
+  }));
+  return { bad, err };
+}
+
+// ── Pictures: every photo is redrawn as a 400px square JPEG, which also drops location data ──
+function loadImage(file) {
+  return new Promise((ok, no) => {
+    const im = new Image(), u = URL.createObjectURL(file);
+    im.onload = () => { URL.revokeObjectURL(u); ok(im); };
+    im.onerror = () => { URL.revokeObjectURL(u); no(new Error('not a picture this browser can open')); };
+    im.src = u;
+  });
+}
+// A headshot's face sits near the top, so a tall picture is cut from the bottom.
+function autoCrop(im) {
+  const w = im.naturalWidth, h = im.naturalHeight, side = Math.min(w, h);
+  return { x: (w - side) / 2, y: h > w ? Math.min(h - side, h * 0.03) : 0, side };
+}
+function draw(cv, im, c) {
+  const g = cv.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, SIZE, SIZE);
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(im, c.x, c.y, c.side, c.side, 0, 0, SIZE, SIZE);
+}
+async function render(card, im) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = SIZE;
+  draw(cv, im, card.crop);
+  const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.84));
+  if (!blob) throw new Error('could not read this picture');
+  if (card.url) URL.revokeObjectURL(card.url);
+  card.blob = blob; card.url = URL.createObjectURL(blob);
+}
+
+// ── Match a file name (or a photo company's list) to a person ──
+const words = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’.]/g, '')
+  .replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/).filter(w => w && !/^(jr|sr|ii|iii|iv|img|dsc|copy|jpg|jpeg|png)$/.test(w));
+function matchPerson(text) {
+  const have = words(text), joined = have.join('');
+  let best = 0, hits = [];
+  for (const p of PEOPLE) {
+    if (p.optout) continue;
+    const n = words(p.name); if (n.length < 2) continue;
+    const first = n[0], last = n.slice(1);
+    let s = 0;
+    if (joined === n.join('') || joined === last.join('') + first) s = 4;
+    else if (last.every(w => have.includes(w)) || have.includes(last.join(''))) {
+      const rest = have.filter(w => !last.includes(w));
+      if (rest.includes(first)) s = 3;
+      else if (rest.some(w => w.length >= 3 && first.length >= 3 && (w.startsWith(first.slice(0, 3)) || first.startsWith(w.slice(0, 3))))) s = 2;
+      else if (rest.some(w => w.length === 1 && w === first[0])) s = 1;
+    }
+    if (s > best) { best = s; hits = [p]; } else if (s && s === best) hits.push(p);
+  }
+  return hits.length === 1 ? { id: hits[0].id, sure: best >= 3 } : null;
+}
+const baseName = s => s.split(/[\\/]/).pop().toLowerCase().trim();
+const stem = s => baseName(s).replace(/\.[a-z0-9]+$/, '');
+// Photo companies number the files and send a list alongside: any row that names the file names the kid.
+function readList(text, map) {
+  for (const line of text.split(/\r?\n/)) {
+    const cells = line.split(line.includes('\t') ? '\t' : ',').map(c => c.replace(/^\s*"|"\s*$/g, '').trim());
+    const i = cells.findIndex(c => /\.(jpe?g|png)$/i.test(c));
+    if (i >= 0) map[stem(cells[i])] = cells.filter((c, j) => j !== i && /[a-z]/i.test(c)).join(' ');
+  }
+}
+
+async function addFiles(files, person) {
+  const status = $('addMsg');
+  let list = [...files]; const names = {}, bad = [];
+  try {
+    for (const z of list.filter(f => /\.zip$/i.test(f.name))) {
+      if (!window.JSZip) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js'; s.onload = ok; s.onerror = () => no(new Error('Could not open the zip file')); document.head.appendChild(s); });
+      const zip = await JSZip.loadAsync(z);
+      for (const e of Object.values(zip.files)) {
+        if (e.dir || /__MACOSX|\/\.|^\./.test(e.name) || !/\.(jpe?g|png|webp|heic|csv|txt)$/i.test(e.name)) continue;
+        list.push(new File([await e.async('blob')], e.name.split('/').pop()));
+      }
+    }
+    for (const f of list.filter(f => /\.(csv|txt)$/i.test(f.name))) readList(await f.text(), names);
+  } catch (e) { say(status, e.message, true); return; }
+  const pics = list.filter(f => /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name) || /^image\//.test(f.type || ''));
+  let n = 0;
+  for (const f of pics) {
+    say(status, `Reading ${++n} of ${pics.length}`);
+    const card = { id: nextId++, file: f, name: f.name };
+    try { const im = await loadImage(f); card.crop = autoCrop(im); await render(card, im); } catch (e) { bad.push(f.name); continue; }
+    const m = person ? { id: person, sure: true } : matchPerson(names[stem(f.name)] || f.name.replace(/\.[^.]+$/, ''));
+    if (m && !CARDS.some(c => c.person === m.id)) { card.person = m.id; card.sure = m.sure; }
+    else if (m) card.dupe = true;
+    CARDS.push(card);
+  }
+  if (bad.length) say(status, `Couldn't open: ${bad.slice(0, 5).join(', ')}${bad.length > 5 ? ` and ${bad.length - 5} more` : ''}`, true);
+  else say(status, pics.length ? '' : 'No pictures in there.', !pics.length);
+  drawCards();
+}
+
+function drawCards() {
+  const box = $('cards'); if (!box) return;
+  const opts = PEOPLE.filter(p => !p.optout);
+  // Anything that needs a look comes first.
+  const order = c => c.person ? (c.sure ? 2 : 1) : 0;
+  CARDS.sort((a, b) => order(a) - order(b) || a.id - b.id);
+  box.innerHTML = CARDS.map(c => `
+    <div class="card${c.person && c.sure ? '' : ' need'}" data-c="${c.id}">
+      <div class="tag">${c.person ? (c.sure ? 'Matched' : 'Check this one') : c.dupe ? 'Second photo, pick a name' : 'Who is this?'}</div>
+      <img src="${c.url}" alt="">
+      <select aria-label="Person in ${esc(c.name)}"><option value="">Choose a person</option>${opts.map(p => `<option value="${p.id}"${p.id === c.person ? ' selected' : ''}>${esc(p.name)}${p.coach ? ' (staff)' : ''}</option>`).join('')}</select>
+      <div class="fn" title="${esc(c.name)}">${esc(c.name)}</div>
+      <div class="acts"><button class="small" data-act="crop">Crop</button><button class="small bad" data-act="drop">Remove</button></div>
+    </div>`).join('');
+  const ready = CARDS.filter(c => c.person).length;
+  $('saveBar').hidden = !CARDS.length;
+  $('saveBtn').disabled = !ready;
+  $('saveBtn').textContent = TOKEN ? `Send ${ready} photo${ready === 1 ? '' : 's'}` : `Save ${ready} photo${ready === 1 ? '' : 's'}`;
+  $('left').textContent = CARDS.length - ready ? `${CARDS.length - ready} without a name won't be ${TOKEN ? 'sent' : 'saved'}` : '';
+}
+document.addEventListener('change', e => {
+  const el = e.target.closest('.card[data-c] select'); if (!el) return;
+  const c = CARDS.find(x => x.id === +el.closest('.card').dataset.c);
+  if (el.value) CARDS.forEach(x => { if (x !== c && x.person === el.value) { x.person = null; x.dupe = true; } });
+  c.person = el.value || null; c.sure = true; drawCards();
+});
+document.addEventListener('click', e => {
+  const b = e.target.closest('.card[data-c] [data-act]'); if (!b) return;
+  const c = CARDS.find(x => x.id === +b.closest('.card').dataset.c);
+  if (b.dataset.act === 'drop') { URL.revokeObjectURL(c.url); CARDS = CARDS.filter(x => x !== c); drawCards(); } else openCrop(c);
+});
+
+// ── Crop ──
+let CROP = null;
+async function openCrop(card) {
+  const im = await loadImage(card.file), full = Math.min(im.naturalWidth, im.naturalHeight);
+  CROP = { card, im, full, c: { ...card.crop } };
+  $('cropZoom').value = full / card.crop.side;
+  draw($('cropCv'), im, CROP.c); $('cropper').style.display = 'flex';
+}
+function clampCrop() {
+  const { im, c } = CROP;
+  c.x = Math.max(0, Math.min(im.naturalWidth - c.side, c.x)); c.y = Math.max(0, Math.min(im.naturalHeight - c.side, c.y));
+  draw($('cropCv'), im, c);
+}
+$('cropZoom').oninput = e => { const c = CROP.c, s = CROP.full / e.target.value; c.x += (c.side - s) / 2; c.y += (c.side - s) / 2; c.side = s; clampCrop(); };
+let drag = null;
+$('cropCv').onpointerdown = e => { drag = [e.clientX, e.clientY]; $('cropCv').setPointerCapture(e.pointerId); };
+$('cropCv').onpointermove = e => {
+  if (!drag) return; const k = CROP.c.side / $('cropCv').clientWidth;
+  CROP.c.x -= (e.clientX - drag[0]) * k; CROP.c.y -= (e.clientY - drag[1]) * k; drag = [e.clientX, e.clientY]; clampCrop();
+};
+$('cropCv').onpointerup = $('cropCv').onpointercancel = () => { drag = null; };
+$('cropCancel').onclick = () => { $('cropper').style.display = 'none'; };
+$('cropOk').onclick = async () => { CROP.card.crop = CROP.c; await render(CROP.card, CROP.im); $('cropper').style.display = 'none'; drawCards(); };
+
+const uploader = () => `
+  <label class="drop" id="drop"><strong>Add photos</strong>
+    <span class="note">Pick as many as you like, or a zip. File names like "Smith_John.jpg" get matched to the roster. If the files are numbered, include the photo company's list (.csv or .txt) with them.</span>
+    <input type="file" id="files" multiple accept="image/*,.zip,.csv,.txt"></label>
+  <div class="msg" id="addMsg" role="status"></div>
+  <div class="grid" id="cards"></div>`;
+function wireUploader() {
+  const d = $('drop');
+  $('files').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+  ['dragover', 'dragenter'].forEach(v => d.addEventListener(v, e => { e.preventDefault(); d.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(v => d.addEventListener(v, e => { e.preventDefault(); d.classList.remove('over'); }));
+  d.addEventListener('drop', e => addFiles(e.dataTransfer.files));
+}
+
+// ── A school sending its headshots ──
+async function schoolPage() {
+  let school = null;
+  try { school = await must(sb.rpc('photo_link_school', { p_token: TOKEN })); } catch (e) { $('app').innerHTML = `<div class="box">Couldn't load this page. Check your connection and refresh.</div>`; return; }
+  if (!school) { $('app').innerHTML = `<div class="box">This link has expired. Ask Maine Basketball Rankings for a new one.</div>`; return; }
+  $('title').textContent = `${school} headshots`;
+  $('sub').textContent = 'Photos go on player and coach pages at Maine Basketball Rankings after we review them.';
+  PEOPLE = await must(sb.rpc('photo_people', { p_token: TOKEN }));
+  $('app').innerHTML = `<div class="box">${uploader()}
+    <div id="saveBar" hidden>
+      <label class="agree"><input type="checkbox" id="agree"><span>${esc(school)} has permission to share these photos for publication, and I've left out any student whose family has opted out.</span></label>
+      <div class="row"><input type="text" id="who" placeholder="Your name" autocomplete="name" aria-label="Your name"><input type="email" id="mail" placeholder="Your email" autocomplete="email" aria-label="Your email"><button class="go" id="saveBtn"></button></div>
+      <div class="note" id="left" style="margin-top:8px"></div></div>
+    <div class="msg" id="saveMsg" role="status"></div></div>
+    <div class="note">To have a photo taken down later, email mainebasketballrankings@gmail.com.</div>`;
+  wireUploader();
+  $('saveBtn').onclick = async () => {
+    const who = $('who').value.trim(), mail = $('mail').value.trim(), msg = $('saveMsg');
+    if (!$('agree').checked) return say(msg, 'Please check the permission box first.', true);
+    if (who.length < 2 || !/^\S+@\S+\.\S+$/.test(mail)) return say(msg, 'Please add your name and email.', true);
+    const list = CARDS.filter(c => c.person); let n = 0;
+    $('saveBtn').disabled = true;
+    const sent = [];
+    const r = await pool(list, 4, async c => {
+      if (!c.path) { const p = `${TOKEN}/${crypto.randomUUID()}.jpg`; await must(sb.storage.from('photo-inbox').upload(p, c.blob, { contentType: 'image/jpeg' })); c.path = p; }
+      sent.push(c); say(msg, `Sending ${++n} of ${list.length}`);
+    });
+    try {
+      const got = sent.length ? await must(sb.rpc('photo_submit', { p_token: TOKEN, p_items: sent.map(c => ({ athlete_id: c.person, path: c.path, filename: c.name })), p_name: who, p_email: mail })) : 0;
+      if (got) CARDS = CARDS.filter(c => !sent.includes(c));
+      drawCards();
+      say(msg, `${got} photo${got === 1 ? '' : 's'} sent. Thank you!${r.bad ? ` ${r.bad} didn't go through, so press Send again.` : ''}`, !got || r.bad);
+    } catch (e) { drawCards(); say(msg, `That didn't go through: ${e.message}. Press Send to try again.`, true); }
+  };
+}
+
+// ── Admin ──
+let SCHOOL = '';
+async function setPhoto(athlete, blob, source, credit) {
+  const old = await must(sb.from('athlete_photos').select('path').eq('athlete_id', athlete));
+  const path = `${crypto.randomUUID()}.jpg`;
+  await must(sb.storage.from('athlete-photos').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '3600' }));
+  try { await must(sb.from('athlete_photos').upsert({ athlete_id: athlete, path, source, credit: credit || null, created_at: new Date().toISOString() })); }
+  catch (e) { await sb.storage.from('athlete-photos').remove([path]); throw e; }
+  if (old.length) await sb.storage.from('athlete-photos').remove(old.map(o => o.path));
+  return path;
+}
+async function removePhoto(p) {
+  await must(sb.storage.from('athlete-photos').remove([p.photo]));
+  await must(sb.from('athlete_photos').delete().eq('athlete_id', p.id));
+  p.photo = null;
+}
+function signIn() {
+  $('sub').textContent = 'Sign in to add and approve photos.';
+  $('app').innerHTML = `<div class="box" style="max-width:420px"><div class="row"><input type="email" id="em" placeholder="Email" autocomplete="email" aria-label="Email" style="flex:1"><button class="go" id="send">Send code</button></div>
+    <div class="row" id="codeRow" hidden style="margin-top:10px"><input type="text" id="code" inputmode="numeric" autocomplete="one-time-code" placeholder="Code from the email" aria-label="Code" style="flex:1"><button class="go" id="verify">Sign in</button></div><div class="msg" id="inMsg" role="status"></div></div>`;
+  $('send').onclick = async () => {
+    const { error } = await sb.auth.signInWithOtp({ email: $('em').value.trim(), options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+    if (error) return say($('inMsg'), error.message, true);
+    $('codeRow').hidden = false; say($('inMsg'), 'Check your email for a code.'); $('code').focus();
+  };
+  $('verify').onclick = async () => {
+    const { error } = await sb.auth.verifyOtp({ email: $('em').value.trim(), token: $('code').value.trim(), type: 'email' });
+    if (error) return say($('inMsg'), 'That code is wrong or expired.', true); start();
+  };
+}
+async function adminPage() {
+  $('sub').innerHTML = `Signed in. <button class="small" id="out">Sign out</button>`;
+  $('out').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+  const schools = (await must(sb.from('schools').select('school_name').is('closed_year', null).order('school_name').limit(1000))).map(s => s.school_name);
+  $('app').innerHTML = `<div id="pending"></div>
+    <div class="box"><h2>Add photos</h2><select id="pick" aria-label="School"><option value="">Choose a school</option><option value="*">All coaches</option>${schools.map(s => `<option>${esc(s)}</option>`).join('')}</select>
+      <div id="work" style="margin-top:14px"></div></div>
+    <div class="box"><h2>School links</h2><div class="note" style="margin-bottom:10px">Send one to an athletic director and they can upload the whole school's headshots. Nothing shows until you approve it. Links last 30 days.</div>
+      <div class="row"><select id="lkSchool" aria-label="School for the link"><option value="">Choose a school</option>${schools.map(s => `<option>${esc(s)}</option>`).join('')}</select><button class="go" id="mkLink">Make a link</button></div><div id="links"></div></div>`;
+  $('pick').onchange = e => pickSchool(e.target.value);
+  $('mkLink').onclick = async () => { const s = $('lkSchool').value; if (!s) return; $('mkLink').disabled = true; try { await must(sb.from('photo_links').insert({ school_name: s })); await drawLinks(); } catch (e) { alert(e.message); } $('mkLink').disabled = false; };
+  drawLinks(); drawPending();
+}
+async function drawLinks() {
+  const l = await must(sb.from('photo_links').select('token,school_name,expires_at').eq('active', true).gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }));
+  $('links').innerHTML = l.map(x => { const u = `${location.origin}${location.pathname}?k=${x.token}`; return `<div class="row" style="margin-top:12px"><b>${esc(x.school_name)}</b><span class="link">${esc(u)}</span><button class="small" data-copy="${esc(u)}">Copy</button><button class="small bad" data-off="${x.token}">Turn off</button></div>`; }).join('');
+  $('links').onclick = async e => {
+    const c = e.target.dataset.copy, o = e.target.dataset.off;
+    if (c) { await navigator.clipboard.writeText(c); e.target.textContent = 'Copied'; }
+    if (o) { await must(sb.from('photo_links').update({ active: false }).eq('token', o)); drawLinks(); }
+  };
+}
+async function drawPending() {
+  const box = $('pending');
+  const subs = await must(sb.from('photo_submissions').select('id,school_name,athlete_id,path,filename,sender_name,sender_email,athletes(name)').order('school_name').order('id').limit(200));
+  if (!subs.length) { box.innerHTML = ''; return; }
+  const { data: signed } = await sb.storage.from('photo-inbox').createSignedUrls(subs.map(s => s.path), 3600);
+  const urls = Object.fromEntries((signed || []).map(s => [s.path, s.signedUrl]));
+  const by = {}; subs.forEach(s => (by[s.school_name] ||= []).push(s));
+  box.innerHTML = `<div class="box"><h2>Waiting for you (${subs.length}${subs.length === 200 ? '+' : ''})</h2>${Object.entries(by).map(([s, l]) => `
+    <div style="margin-bottom:16px"><div class="row"><b>${esc(s)}</b><span class="note">from ${esc(l[0].sender_name)}, ${esc(l[0].sender_email)}</span><button class="go small" data-all="${esc(s)}">Approve all ${l.length}</button></div>
+    <div class="grid">${l.map(x => `<div class="card"><img src="${esc(urls[x.path] || '')}" alt=""><b>${esc((x.athletes || {}).name)}</b><div class="fn">${esc(x.filename)}</div><div class="acts"><button class="small go" data-yes="${x.id}">Approve</button><button class="small bad" data-no="${x.id}">Reject</button></div></div>`).join('')}</div></div>`).join('')}<div class="msg" id="pMsg" role="status"></div></div>`;
+  box.onclick = async e => {
+    const d = e.target.dataset, list = d.all ? by[d.all] : d.yes ? subs.filter(s => s.id === d.yes) : d.no ? subs.filter(s => s.id === d.no) : [];
+    if (!list.length) return;
+    box.querySelectorAll('button').forEach(b => b.disabled = true); let n = 0;
+    const r = await pool(list, 4, async s => {
+      if (!d.no) await setPhoto(s.athlete_id, await must(sb.storage.from('photo-inbox').download(s.path)), 'school', s.school_name);
+      await must(sb.from('photo_submissions').delete().eq('id', s.id));
+      await sb.storage.from('photo-inbox').remove([s.path]);
+      say($('pMsg'), `${++n} of ${list.length} done`);
+    });
+    await drawPending(); if (r.bad) alert(`${r.bad} didn't go through: ${r.err}`);
+    if (SCHOOL) loadPeople();
+  };
+}
+async function pickSchool(v) {
+  if (CARDS.length && !confirm('You have photos that aren\'t saved. Switch anyway?')) { $('pick').value = SCHOOL; return; }
+  SCHOOL = v; CARDS = [];
+  if (!v) { $('work').innerHTML = ''; return; }
+  $('work').innerHTML = `${uploader()}<div id="saveBar" hidden style="margin-top:14px"><div class="row"><button class="go" id="saveBtn"></button><span class="note" id="left"></span></div></div><div class="msg" id="saveMsg" role="status"></div>
+    <input type="file" id="one" accept="image/*" hidden><div class="row" style="margin-top:16px"><input type="text" id="find" placeholder="Find a name" aria-label="Find a name"><span class="note" id="count"></span></div><div id="people"></div>`;
+  wireUploader(); $('find').oninput = drawPeople;
+  $('one').onchange = e => { addFiles(e.target.files, $('one').dataset.id); e.target.value = ''; $('cards').scrollIntoView({ behavior: 'smooth' }); };
+  $('saveBtn').onclick = async () => {
+    const list = CARDS.filter(c => c.person); let n = 0; $('saveBtn').disabled = true;
+    const done = [];
+    const r = await pool(list, 4, async c => { await setPhoto(c.person, c.blob, 'upload'); done.push(c); say($('saveMsg'), `Saving ${++n} of ${list.length}`); });
+    CARDS = CARDS.filter(c => !done.includes(c)); drawCards();
+    say($('saveMsg'), `${done.length} saved.${r.bad ? ` ${r.bad} didn't: ${r.err}` : ''}`, r.bad); loadPeople();
+  };
+  $('people').onclick = async e => {
+    const id = e.target.closest('[data-p]')?.dataset.p, act = e.target.dataset.do, p = PEOPLE.find(x => x.id === id); if (!act || !p) return;
+    try {
+      if (act === 'add') { $('one').dataset.id = id; $('one').click(); return; }
+      if (act === 'del') { if (!confirm(`Take down ${p.name}'s photo?`)) return; await removePhoto(p); }
+      if (act === 'out') { if (!confirm(`Mark ${p.name} as no photos? Any photo comes down and nobody can add one.`)) return; if (p.photo) await removePhoto(p); await must(sb.from('photo_optouts').upsert({ athlete_id: id })); p.optout = true; }
+      if (act === 'in') { await must(sb.from('photo_optouts').delete().eq('athlete_id', id)); p.optout = false; }
+    } catch (x) { alert(x.message); }
+    drawPeople();
+  };
+  await loadPeople();
+}
+async function loadPeople() {
+  try { PEOPLE = await must(sb.rpc('photo_people', { p_school: SCHOOL === '*' ? null : SCHOOL })); drawPeople(); } catch (e) { $('people').innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+}
+function drawPeople() {
+  const q = $('find').value.trim().toLowerCase(), l = PEOPLE.filter(p => !q || p.name.toLowerCase().includes(q));
+  $('count').textContent = `${PEOPLE.filter(p => p.photo).length} of ${PEOPLE.length} have a photo`;
+  $('people').innerHTML = l.map(p => `<div class="person" data-p="${p.id}">${p.photo ? `<img src="${photoUrl(p.photo)}" alt="" loading="lazy">` : `<div class="ini">${esc(initials(p.name))}</div>`}
+    <div class="who"><b>${esc(p.name)}</b><span>${p.optout ? 'No photos, by request' : esc(p.detail)}</span></div>
+    <div class="acts">${p.optout ? `<button class="small" data-do="in">Allow photos</button>` : `<button class="small" data-do="add">${p.photo ? 'Replace' : 'Add'}</button>${p.photo ? `<button class="small bad" data-do="del">Remove</button>` : ''}<button class="small" data-do="out">No photos</button>`}</div></div>`).join('') || '<div class="note" style="padding:12px 0">Nobody found.</div>';
+}
+
+async function start() {
+  if (TOKEN) return schoolPage();
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return signIn();
+  let ok = false;
+  try { ok = await must(sb.rpc('is_photo_admin')); } catch (e) { $('app').innerHTML = `<div class="box">Couldn't load this page: ${esc(e.message)}</div>`; return; }
+  if (!ok) { $('app').innerHTML = `<div class="box">${esc(session.user.email)} can't manage photos. <button class="small" id="out">Use another email</button></div>`; $('out').onclick = async () => { await sb.auth.signOut(); location.reload(); }; return; }
+  adminPage();
+}
+start();
+</script>
+</body>
+</html>

@@ -50,6 +50,9 @@
     /* HEADER */
     .p-header { border: 1px solid var(--border); border-radius: 10px; padding: 22px 24px; display: flex; gap: 20px; align-items: center; margin-bottom: 16px; }
     .p-logo { width: 88px; height: 88px; border-radius: 50%; object-fit: contain; border: 2px solid var(--border); background: #fff; flex-shrink: 0; }
+    .p-photo { position: relative; width: 88px; height: 88px; flex-shrink: 0; }
+    .p-photo .ph { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; border: 2px solid var(--border); background: #eee; display: block; }
+    .p-photo .lg { position: absolute; right: -4px; bottom: -4px; width: 32px; height: 32px; border-radius: 50%; object-fit: contain; background: #fff; border: 1px solid var(--border); }
     .p-logo-fb { width: 88px; height: 88px; border-radius: 50%; background: var(--green); color: #fff; display: flex; align-items: center; justify-content: center; font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 30px; flex-shrink: 0; }
     .p-info { flex: 1; min-width: 0; }
     .p-name { font-weight: 600; font-size: 30px; line-height: 1.05; }
@@ -142,6 +145,7 @@
     .foot-note { font-size: 12px; color: var(--lgray); margin-top: 6px; }
     @media (max-width: 600px) {
       .p-header { padding: 16px; gap: 14px; }
+      .p-photo { width: 64px; height: 64px; } .p-photo .lg { width: 26px; height: 26px; }
       .p-logo, .p-logo-fb { width: 64px; height: 64px; font-size: 22px; }
       .p-name { font-size: 24px; }
       .p-num { font-size: 20px; }
@@ -347,7 +351,7 @@ async function load() {
     return;
   }
 
-  const [ath, rows, awards, vids, titles, coaching, wins, adAt] = await Promise.all([
+  const [ath, rows, awards, vids, titles, coaching, wins, adAt, photo] = await Promise.all([
     sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year,placeholder,slug,played_at`),
     sb(`players?athlete_id=eq.${aid}&select=${PLAYER_COLS},teams(id,school_name,gender,logo_url,team_class,team_region)&order=season_year.desc`),
     sb(`athlete_awards?athlete_id=eq.${aid}&select=season_year,award,detail,school,sport_id&order=season_year.desc,award.asc`).catch(() => []),
@@ -356,8 +360,10 @@ async function load() {
     coachSeasons(aid),
     sb(`rpc/mbr_coach_wins_by_sport?p_athlete=${aid}`).catch(() => null),
     sb(`schools?ad_athlete_id=eq.${aid}&select=school_name`).catch(() => []),
+    sb(`athlete_photos?athlete_id=eq.${aid}&select=path`).catch(() => []),
   ]);
   TITLES = titles;
+  PHOTO = photo && photo[0] ? photo[0].path : '';
   // Link a school they played for only if it has a page (Milo, Williams and others don't).
   const played = (ath[0] && ath[0].played_at) || [];
   if (played.length && !rows.length) HAS_PAGE = new Set((await sb(`teams?school_name=in.(${encodeURIComponent(played.map(n => `"${n}"`).join(','))})&owner_id=is.null&is_hidden=is.false&select=school_name`).catch(() => [])).map(t => t.school_name));
@@ -456,6 +462,7 @@ let TITLES = [];
 let COACHING = [];
 let HAS_PAGE = new Set();
 let AD_AT = [];               // schools where this person is the athletic director now
+let PHOTO = '';               // headshot file, if they have one
 let WINS = [];                // career wins as a head coach: [{sport_id, wins}]
 const OUR_CHANNEL = 'Maine Basketball Rankings';
 function render(ath, rows, log, oppName, awards) {
@@ -510,7 +517,7 @@ function headHtml(sport) {
   const teamLink = t => `<a href="${SITE}/team/?id=${t.id}" target="_blank" rel="noopener">${esc(t.school_name)}</a>`;
   return `
   <div class="p-header">
-    ${logo ? `<img class="p-logo" src="${esc(logo)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'p-logo-fb',textContent:'${initials}'}))">` : `<div class="p-logo-fb">${initials}</div>`}
+    ${headshot(ath.name || latest.name, logo ? `<img class="p-logo" src="${esc(logo)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'p-logo-fb',textContent:'${initials}'}))">` : `<div class="p-logo-fb">${initials}</div>`, logo)}
     <div class="p-info">
       <div><span class="p-name">${esc(ath.name || latest.name)}</span>${has(jersey) ? `<span class="p-num">#${esc(jersey)}</span>` : ''}${ptsTag(STATE.awards)}${winsTag()}${goldsHtml()}</div>
       ${say ? `<div class="p-say">Pronounced: ${esc(say)}</div>` : ''}
@@ -576,6 +583,9 @@ function ptsTag(list) {
   return `<span class="pts-tag${two ? ' k2' : ''}" title="${exact ? exact.toLocaleString('en-US') : two ? '2,000' : '1,000'} career points">${exact ? exact.toLocaleString('en-US') + ' pts' : two ? '2K' : '1K'}</span>` + markTags(list);
 }
 // Coaches with 100 or more career wins, tagged like the 1,000-point scorers. Gold from 500.
+// Their photo (school logo in the corner), or the logo/initials when there's no photo or it won't load.
+const headshot = (name, fallback, logo) => !PHOTO ? fallback : `<div class="p-photo"><img class="ph" src="${SB_PHOTOS}${esc(PHOTO)}" alt="${esc(name)}" onerror="const t=this.parentNode.nextElementSibling;this.parentNode.replaceWith(t.content)">${logo ? `<img class="lg" src="${esc(logo)}" alt="" onerror="this.remove()">` : ''}</div><template>${fallback}</template>`;
+const SB_PHOTOS = 'https://vtwupenqieesoktonbzg.supabase.co/storage/v1/object/public/athlete-photos/';
 const winsTag = () => {
   const list = WINS.filter(w => w.wins >= 100).sort((a, b) => b.wins - a.wins);
   // Name the sport unless it's basketball on its own.
@@ -718,7 +728,7 @@ function renderHistorical(ath, awards) {
   tellHost(ath.name, ath.slug);
   document.getElementById('app').innerHTML = `
   <div class="p-header">
-    <div class="p-logo-fb">${initials}</div>
+    ${headshot(ath.name, `<div class="p-logo-fb">${initials}</div>`)}
     <div class="p-info">
       <div><span class="p-name">${esc(ath.name)}</span>${ptsTag(awards)}${winsTag()}${goldsHtml()}</div>
       ${!schools.length && ath.played_at && ath.played_at.length ? `<div class="p-prev p-coach">Played at ${ath.played_at.map(n => !HAS_PAGE.has(n) ? esc(n) : `<a href="${SITE}/school/?school=${encodeURIComponent(n.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, ''))}" target="_blank" rel="noopener">${esc(n)}</a>`).join(', ')}</div>` : ''}

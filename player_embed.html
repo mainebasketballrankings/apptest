@@ -468,6 +468,8 @@ async function load() {
 let STATE = null;
 let VIDEOS = [];
 let TITLES = [];
+// "Boys Basketball", but just "Football": some sports only have one side.
+const teamName = c => { const s = SPORT_BY_ID[c.sport_id]; return esc(`${/football|baseball|softball|field/.test(s) ? '' : `${c.gender} `}${SPORT_LABEL[s] || ''}`); };
 let COACHING = [];
 let COACH_LOGO = '';
 let HAS_PAGE = new Set();
@@ -629,7 +631,7 @@ function coachHtml() {
   const last = Math.max(...COACHING.map(c => c.season_year));
   const list = COACHING.filter(c => c.season_year === last);
   return `${ad}<div class="p-prev p-coach">${last >= CUR ? 'Now coaching' : `Coached in ${seasonLabel(last)}:`} ${list.map(c =>
-    `<a href="${SITE}/team/?id=${c.team_id}" target="_blank" rel="noopener">${esc(c.school_name)}</a> ${esc(c.gender)} ${esc(SPORT_LABEL[SPORT_BY_ID[c.sport_id]] || '')}`.trim()).join(', ')}</div>`;
+    `<a href="${SITE}/team/?id=${c.team_id}" target="_blank" rel="noopener">${esc(c.school_name)}</a> ${teamName(c)}`.trim()).join(', ')}</div>`;
 }
 // Every season this person was a head coach, newest first, worked out in the
 // database. Each one opens to that team's results.
@@ -657,7 +659,7 @@ function coachSeasonsHtml() {
     const sport = SPORT_LABEL[SPORT_BY_ID[g.id]] || '', one = g.list[0].c, n = new Set(g.list.map(x => x.c.season_year)).size;
     const mixed = new Set(g.list.map(x => x.c.gender)).size > 1;
     const solo = !mixed && new Set(g.list.map(x => x.c.school_name)).size === 1;   // one job: the heading already names it
-    return `<div class="section"><div class="section-header"><span>Coaching${groups.length > 1 ? ` ${esc(sport)}` : ''}</span><span class="note">${solo ? `${esc(one.school_name)} ${esc(one.gender)} ${esc(sport)}, ` : ''}${n} season${n > 1 ? 's' : ''} on file</span></div>
+    return `<div class="section"><div class="section-header"><span>Coaching${groups.length > 1 ? ` ${esc(sport)}` : ''}</span><span class="note">${solo ? `${esc(one.school_name)} ${teamName(one)}, ` : ''}${n} season${n > 1 ? 's' : ''} on file</span></div>
     <div class="cs">${g.list.map(({ c, i }) => `<details data-cs="${i}"><summary><span>${seasonLabel(c.season_year)}</span><span>${solo ? '' : esc(c.school_name)}${mixed ? ` ${esc(c.gender)}` : ''}${fin(c.post, c)}</span>
       <span class="rec">${wholeSeason(c) ? `${c.w}-${c.l}${c.t ? `-${c.t}` : ''}` : ''}</span></summary><div class="cs-body"><div class="muted">Loading games…</div></div></details>`).join('')}</div></div>`;
   }).join('');

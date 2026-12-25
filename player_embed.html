@@ -653,14 +653,18 @@ document.addEventListener('toggle', async e => {
 // Gold Balls: one per state title, drawn as that sport's ball (mbr-embed.js).
 // Hover or tap one for the year.
 function goldsHtml() {
-  if (!TITLES.length || !(window.MBREmbed && MBREmbed.goldBall)) return '';
+  if (!(window.MBREmbed && MBREmbed.goldBall)) return '';
+  // Titles as a player, then titles as a head coach, oldest first in each.
+  const won = TITLES.map(t => ({ ...t, sub: '' })).concat(COACHING.filter(c => c.post && c.post.level === 'gold')
+    .map(c => ({ sport_id: c.sport_id, season_year: c.season_year, class: c.post.class, sub: `, head coach at ${c.school_name}`, k: c.team_id })).sort((a, b) => a.season_year - b.season_year));
   const seen = new Set();
-  return `<span class="golds">${TITLES.map(t => {
-    const sport = SPORT_BY_ID[t.sport_id], key = `${sport}|${t.season_year}`;
+  const out = won.map(t => {
+    const sport = SPORT_BY_ID[t.sport_id], key = `${sport}|${t.season_year}|${t.k || ''}`;
     if (!sport || seen.has(key)) return '';
     seen.add(key);
-    return MBREmbed.goldBall(sport, `${seasonLabel(t.season_year)} ${t.class ? `Class ${t.class} ` : ''}${SPORT_LABEL[sport]} State Champions`);
-  }).join('')}</span>`;
+    return MBREmbed.goldBall(sport, `${seasonLabel(t.season_year)} ${t.class ? `${classOf(t.class)} ` : ''}${SPORT_LABEL[sport]} State Champions${t.sub}`);
+  }).join('');
+  return out ? `<span class="golds">${out}</span>` : '';
 }
 
 // Videos from YouTube (ours and other channels we follow) that name this player. Thumbnails only until

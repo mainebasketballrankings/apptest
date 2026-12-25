@@ -46,6 +46,9 @@
     #postBadge:empty { display: none; }
     .post-pill { font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 13px; letter-spacing: .3px; text-transform: uppercase; padding: 4px 10px; border-radius: 20px; background: var(--bg); color: var(--gray); border: 1px solid var(--border); white-space: nowrap; }
     .post-pill.gold { background: #fff6d6; color: #7a5600; border-color: #e6bd3f; }
+    #hofBadge { display: inline-flex; align-self: center; }
+    #hofBadge:empty { display: none; }
+    .post-pill.hof { background: #111; color: #fff; border-color: #111; white-space: normal; }
     .post-pill.vacated { background: #fff; color: var(--gray); border: 1px dashed #b9b9b9; }
     .post-pill.region { background: #f0faf5; color: #1a7a4a; border-color: #b6dfcc; }
     .rank-trio { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; vertical-align: middle; }
@@ -318,6 +321,17 @@ async function showPostseason(tid, season, sport) {
     }
   } catch (e) { console.warn('postseason badge', e); }
 }
+
+// Teams the Maine Basketball Hall of Fame inducted, on that season only.
+async function showHallOfFame(team, season) {
+  const el = document.getElementById('hofBadge');
+  if (!el || SPORT_ID_OF_HOF !== team.sport_id) return;
+  try {
+    const r = await sb(`hall_of_fame_teams?school_name=eq.${encodeURIComponent(team.school_name)}&sport_id=eq.${team.sport_id}&gender=eq.${team.gender}&season_year=eq.${season}&select=class_year`);
+    if (r && r[0]) el.innerHTML = `<span class="post-pill hof">Maine Basketball Hall of Fame, class of ${r[0].class_year}</span>`;
+  } catch (e) { console.warn('hall of fame badge', e); }
+}
+const SPORT_ID_OF_HOF = 'b31ab283-b28e-4ba8-9684-b1cf30cea219';   // basketball
 
 function mbrTellSeason(year) {
   if (window.parent === window) return;
@@ -718,7 +732,10 @@ async function load() {
     if (sport === 'football') {
       rosterSeasons = await sb(`players?team_id=eq.${tid}&season_year=lt.${MBR_SEASON.current()}&select=season_year&limit=2000`).catch(() => []);
     }
-    const availableSeasons = [...new Set([...(seasonRows || []), ...(rosterSeasons || [])].map(r => r.season_year))]
+    // A Hall of Fame team's season is worth reaching even with no games loaded.
+    const hofSeasons = sport === 'basketball'
+      ? await sb(`hall_of_fame_teams?school_name=eq.${encodeURIComponent(team.school_name)}&sport_id=eq.${team.sport_id}&gender=eq.${team.gender}&select=season_year`).catch(() => []) : [];
+    const availableSeasons = [...new Set([...(seasonRows || []), ...(rosterSeasons || []), ...(hofSeasons || [])].map(r => r.season_year))]
       .filter(Boolean).sort((a, b) => b - a);
     if (!availableSeasons.includes(seasonYear)) availableSeasons.unshift(seasonYear);
 
@@ -1470,6 +1487,7 @@ async function load() {
             <span class="team-name-lg">${team.school_name}</span>
             ${rankHtml}
             <span id="postBadge"></span>
+            <span id="hofBadge"></span>
           </div>
           <div class="team-meta">${genderHtml}<span class="meta-sep">|</span><strong>${classReg}</strong><span class="meta-sep">|</span>${SPORT_NAME[sport] || ''}<span class="meta-sep">|</span>${seasonChipHtml}${coachHtml}<span class="meta-sep">|</span><a class="gender-link" target="_blank" rel="noopener" href="https://www.mainebasketballrankings.com/school/?school=${team.school_name.toLowerCase().replace(/\s+/g,'-').replace(/[^a-z0-9-]/g,'')}">All ${team.school_name} Sports ↗</a></div>
           <div class="team-inline-stats">
@@ -1489,6 +1507,7 @@ async function load() {
     if (window.MBREmbed && MBREmbed.tagMilestones) MBREmbed.tagMilestones(app, { awards: true });
 
     showPostseason(tid, seasonYear, sport);
+    showHallOfFame(team, seasonYear);
 
     document.title = `${team.school_name} ${SPORT_NAME[sport] || ''} — Maine Basketball Rankings`;
 

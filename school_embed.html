@@ -61,6 +61,14 @@
     .gb-none { color: var(--gray); font-size: 15px; }
     .gb-prev { font-size: 14px; color: var(--gray); margin-top: 10px; line-height: 1.5; }
 
+    /* Hall of Fame */
+    .hof { border: 1px solid var(--border); border-radius: 10px; }
+    .hof-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; align-items: baseline; padding: 10px 16px; border-bottom: 1px solid #f0f0f0; }
+    .hof-row:last-child { border-bottom: none; }
+    .hof-row b { font-weight: 600; font-size: 15px; }
+    .hof-row .how { grid-column: 1; font-size: 14px; color: var(--gray); }
+    .hof-row .yr { grid-row: 1; grid-column: 2; font-size: 14px; color: var(--gray); white-space: nowrap; }
+
     /* Teams */
     .teams { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
     .team { border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; }
@@ -205,6 +213,24 @@ function goldHtml(name, prev, rows) {
 // 25-26, but 1929-30 so an old title can't read as a recent one.
 const label2 = y => y >= 2001 ? label(y) : `${y - 1}-${String(y % 100).padStart(2, '0')}`;
 
+// ── Maine Basketball Hall of Fame ───────────────────────────────────────────
+// People and teams from this school. An earlier school with its own page keeps
+// its own people; one without a page (Williams, Milo) is listed here by name.
+function hofHtml(names, people, hofTeams, teams) {
+  const rows = hofTeams.filter(t => names.includes(t.school_name)).sort((a, b) => b.season_year - a.season_year).map(t => {
+    const tm = t.school_name === names[0] && teams.find(x => x.sport_id === t.sport_id && x.gender === t.gender);
+    const txt = `${label2(t.season_year)} ${t.school_name === names[0] ? '' : esc(t.school_name) + ' '}${t.gender.toLowerCase()} team`;
+    return `<div class="hof-row"><b>${tm ? `<a href="${teamUrl(tm.id, t.season_year)}" target="_top">${txt}</a>` : txt}</b><span class="yr">Class of ${t.class_year}</span></div>`;
+  });
+  people.map(p => ({ p, at: names.filter(n => p.roles[n]) })).filter(x => x.at.length)
+    .sort((a, b) => b.p.class_year - a.p.class_year || a.p.name.split(' ').pop().localeCompare(b.p.name.split(' ').pop()))
+    .forEach(({ p, at }) => {
+      const how = at.map(n => p.roles[n].toLowerCase().replace(', ', ' and ').replace(/^./, c => c.toUpperCase()) + (n === names[0] ? '' : ` at ${esc(n)}`)).join(', ');
+      rows.push(`<div class="hof-row"><b>${esc(p.name)}</b><span class="how">${how}${p.category === 'Legend' ? ' · Legend of the Game' : ''}</span><span class="yr">Class of ${p.class_year}</span></div>`);
+    });
+  return rows.length ? `<section><h2>Maine Basketball Hall of Fame</h2><div class="hof">${rows.join('')}</div></section>` : '';
+}
+
 // ── Teams ───────────────────────────────────────────────────────────────────
 function teamHtml(t) {
   const { team, s, y, games, snap, coach, post } = t;
@@ -251,9 +277,11 @@ async function load() {
     soft(sb(`team_coaches?team_id=in.${idl}&season_year=in.(${LAST},${CUR})&select=team_id,season_year,head_coach`)),
   ]);
   const s = info[0] || null, prev = (s && s.predecessors) || [];
-  const [gold, prevTeams] = await Promise.all([
+  const [gold, prevTeams, hof, hofTeams] = await Promise.all([
     soft(sb(`state_champions?school_name=in.${inList([name, ...prev])}&select=school_name,sport_id,gender,season_year&limit=1000`)),
     prev.length ? soft(sb(`teams?school_name=in.${inList(prev)}&owner_id=is.null&is_hidden=is.false&select=school_name`)) : [],
+    soft(sb(`hall_of_fame?schools=ov.${encodeURIComponent('{' + [name, ...prev].map(n => `"${n}"`).join(',') + '}')}&select=name,class_year,category,roles`)),
+    soft(sb(`hall_of_fame_teams?school_name=in.${inList([name, ...prev])}&select=school_name,sport_id,gender,season_year,class_year`)),
   ]);
   PAST_TEAMS = new Set(prevTeams.map(t => t.school_name));
   if (s && /^#[0-9a-f]{6}$/i.test(s.display_color || '')) document.documentElement.style.setProperty('--school', s.display_color);
@@ -285,6 +313,7 @@ async function load() {
   app.innerHTML = headHtml(name, (teams.find(t => t.logo_url) || {}).logo_url, s, into[0])
     + group(`In season, ${label(CUR)}`, now)
     + goldHtml(name, prev, gold)
+    + hofHtml([name, ...prev.filter(p => !PAST_TEAMS.has(p))], hof, hofTeams, teams)
     + group(`Finished, ${label(CUR)}`, over)
     + group(wait.every(c => c.s[2] === 'spring') ? `Spring sports, last season` : `Last season`, wait)
     + (old.length ? `<section class="past"><h2>${cards.length ? 'Past teams' : 'Teams'}</h2>${old.map(t => `<a href="${teamUrl(t.id, lastYears[t.id])}" target="_top">${sportName(SPORTS[t.sport_id], t.gender)} (last season ${label2(lastYears[t.id])})</a>`).join('')}</section>` : '');

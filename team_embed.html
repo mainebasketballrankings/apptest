@@ -333,13 +333,16 @@ async function linkCoach(tid, season, sport) {
   const el = document.getElementById('coachName');
   if (!el) return;
   try {
-    const r = await sb(`athlete_coaching?team_id=eq.${tid}&season_year=eq.${season}&select=athlete_id&limit=1`);
-    if (r && r[0]) {
-      el.innerHTML = `<a href="https://www.mainebasketballrankings.com/player/?athlete=${r[0].athlete_id}" target="_blank" rel="noopener">${el.innerHTML}</a>`;
-      if (sport !== 'basketball') return;
-      const w = +(await sb(`rpc/mbr_coach_wins?p_athlete=${r[0].athlete_id}`)) || 0, mark = Math.floor(w / 100) * 100;
-      if (mark) el.insertAdjacentHTML('afterend', ` <span class="win-tag${mark >= 500 ? ' gold' : ''}" title="${w} career wins">${mark} Wins</span>`);
-    }
+    // Co-coaches ("Jessica Yu & Andrew Rancourt") each get their own link.
+    const r = await sb(`athlete_coaching?team_id=eq.${tid}&season_year=eq.${season}&select=athlete_id,coach_name`);
+    const wins = sport === 'basketball' ? await Promise.all((r || []).map(x => sb(`rpc/mbr_coach_wins?p_athlete=${x.athlete_id}`).catch(() => 0))) : [];
+    el.innerHTML = el.textContent.split(/(\s*[&/]\s*|\s+and\s+)/).map(part => {
+      const safe = part.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`), i = (r || []).findIndex(x => x.coach_name.trim().toLowerCase() === part.trim().toLowerCase());
+      if (i < 0) return safe;
+      const w = +wins[i] || 0, mark = Math.floor(w / 100) * 100;
+      return `<a href="https://www.mainebasketballrankings.com/player/?athlete=${r[i].athlete_id}" target="_blank" rel="noopener">${safe}</a>`
+        + (mark ? ` <span class="win-tag${mark >= 500 ? ' gold' : ''}" title="${w} career wins">${mark} Wins</span>` : '');
+    }).join('');
   } catch (e) { console.warn('coach link', e); }
 }
 // Teams the Maine Basketball Hall of Fame inducted, on that season only.
@@ -772,7 +775,7 @@ async function load() {
 
     const headCoach = coachRows?.[0]?.head_coach || '';
     const coachHtml = headCoach
-      ? `<span class="meta-sep">|</span><span data-hof-name="${headCoach.replace(/[<>&"]/g, '')}">Head Coach: <strong id="coachName">${headCoach.replace(/[<>&"]/g, '')}</strong></span>`
+      ? `<span class="meta-sep">|</span><span data-hof-name="${headCoach.replace(/[<>&"]/g, '')}">Head Coach: <strong id="coachName">${headCoach.replace(/[<>"]/g, '').replace(/&/g, '&amp;')}</strong></span>`
       : '';
 
     // Rank computation — deferred until after genderTeamIds is loaded

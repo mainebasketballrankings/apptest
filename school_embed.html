@@ -131,6 +131,8 @@ const slugOf = n => String(n).toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0
 const schoolLink = n => `<a href="${SITE}/school/?school=${slugOf(n)}" target="_top">${esc(n)}</a>`;
 const teamUrl = (id, y) => `${SITE}/team/?id=${id}${y && y !== CUR ? `&season=${y}` : ''}`;
 const personLink = (id, n) => `<a href="${SITE}/player/?athlete=${id}" target="_top">${esc(n)}</a>`;
+// Co-coaches ("A & B") each link to their own page.
+const coachLinks = (txt, ids) => String(txt).split(/(\s*[&/]\s*|\s+and\s+)/).map(n => { const p = (ids || []).find(x => x.coach_name.trim().toLowerCase() === n.trim().toLowerCase()); return p ? personLink(p.athlete_id, n) : esc(n); }).join('');
 const inList = a => encodeURIComponent('(' + a.map(x => `"${String(x).replace(/"/g, '')}"`).join(',') + ')');
 const sportName = (s, g) => (TWO.includes(s[0]) ? g + ' ' : '') + s[1];
 const className = c => !c ? '' : c === '8Large' ? '8-Man Large' : c === '8Small' ? '8-Man Small' : c === '8' ? '8-Player' : `Class ${c}`;
@@ -254,7 +256,7 @@ function teamHtml(t) {
     : post.level === 'region' ? `<span class="pill region">Regional Champions${post.round === 'state_final' ? ', state runner-up' : ''}</span>`
     : post.level === 'vacated' ? '' : `<span class="pill">${ROUND[post.round] || 'Made the playoffs'}</span>`;
   return `<div class="team"><h3><a href="${teamUrl(team.id, y)}" target="_top">${sportName(s, team.gender)}</a></h3>
-    <div class="t-meta">${[y !== CUR ? `${label(y)} season` : '', [c, t.reg].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}${coach ? `<br>Head coach: ${t.coachId ? personLink(t.coachId, coach) : esc(coach)}` : ''}</div>${pill}
+    <div class="t-meta">${[y !== CUR ? `${label(y)} season` : '', [c, t.reg].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}${coach ? `<br>Head coach: ${coachLinks(coach, t.coachIds)}` : ''}</div>${pill}
     <div class="nums">${num('Record', done.length ? `${w}-${l}${d ? `-${d}` : ''}` : '0-0')}${num('Overall', snap && snap.rank_overall ? '#' + snap.rank_overall : '')}${num(c || 'Class', snap && snap.rank_class ? '#' + snap.rank_class : '')}${num('DIRIGO', snap && (snap.dirigo ?? snap.heal_points) != null ? (+(snap.dirigo ?? snap.heal_points)).toFixed(2) : '')}</div>
     ${last ? row(last, res(last)) : ''}${next ? row(next, next.game_time ? esc(clock(next.game_time)) : 'Next') : ''}
     <div class="more"><a href="${teamUrl(team.id, y)}" target="_top">Schedule, roster and stats</a></div></div>`;
@@ -285,7 +287,7 @@ async function load() {
     prev.length ? soft(sb(`teams?school_name=in.${inList(prev)}&owner_id=is.null&is_hidden=is.false&select=school_name`)) : [],
     soft(sb(`hall_of_fame?schools=ov.${encodeURIComponent('{' + [name, ...prev].map(n => `"${n}"`).join(',') + '}')}&select=name,class_year,category,roles,athlete_id`)),
     soft(sb(`hall_of_fame_teams?school_name=in.${inList([name, ...prev])}&select=school_name,sport_id,gender,season_year,class_year`)),
-    soft(sb(`athlete_coaching?team_id=in.${idl}&season_year=in.(${LAST},${CUR})&select=athlete_id,team_id,season_year`)),
+    soft(sb(`athlete_coaching?team_id=in.${idl}&season_year=in.(${LAST},${CUR})&select=athlete_id,team_id,season_year,coach_name`)),
   ]);
   PAST_TEAMS = new Set(prevTeams.map(t => t.school_name));
   if (s && /^#[0-9a-f]{6}$/i.test(s.display_color || '')) document.documentElement.style.setProperty('--school', s.display_color);
@@ -299,7 +301,7 @@ async function load() {
     const tcs = team.team_classifications || [];
     const tc = tcs.find(c => c.classification_cycles && c.classification_cycles.start_year < y && y <= c.classification_cycles.end_year) || tcs[0];
     const co = coaches.find(c => c.team_id === team.id && c.season_year === y);
-    cards.push({ team, s: SPORTS[team.sport_id], y, snap, games: mine.filter(g => g.season_year === y), coach: co && co.head_coach, coachId: (people.find(p => p.team_id === team.id && p.season_year === y) || {}).athlete_id,
+    cards.push({ team, s: SPORTS[team.sport_id], y, snap, games: mine.filter(g => g.season_year === y), coach: co && co.head_coach, coachIds: people.filter(p => p.team_id === team.id && p.season_year === y),
       cls: (snap && snap.team_class) || (tc && tc.classes && tc.classes.name) || team.team_class || '',
       reg: (snap && snap.team_region) || (tc && tc.regions && tc.regions.name) || team.team_region || '' });
   });

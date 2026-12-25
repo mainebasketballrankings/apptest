@@ -27,6 +27,8 @@
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     html, body { overflow-x: clip; }   /* hidden Gold Ball labels must not make the page scroll sideways */
+    .gold-ball:not(:hover):not(:focus)::after { display: none; }
+    .gold-ball.gold-ball::after { white-space: normal; width: max-content; max-width: 250px; line-height: 1.35; text-align: center; }
     :root {
       --green: #1a7a4a; --green2: #22a863; --red: #c0392b; --gray: #555; --lgray: #999;
       --border: #e2e2e2; --white: #fff; --black: #111; --soft: #f7f7f7;
@@ -377,6 +379,12 @@ async function load() {
   VIDEOS = vids.map(v => v.videos).filter(Boolean).sort((x, y) => ours(x) - ours(y) || String(y.published_at || '').localeCompare(String(x.published_at || '')));
   if (!rows.length) {
     // Historical award winner with no roster on file yet.
+    // A coach's photo carries the school they coach now (or coached last).
+    if (PHOTO && COACHING.length) {
+      const now = COACHING.reduce((a, c) => c.season_year > a.season_year ? c : a);
+      const t = (await sb(`teams?id=eq.${now.team_id}&select=logo_url`).catch(() => []))[0];
+      COACH_LOGO = t && t.logo_url ? (window.MBREmbed ? MBREmbed.normalizeLogoUrl(t.logo_url) : t.logo_url) : '';
+    }
     if (ath[0] && ((awards && awards.length) || COACHING.length)) { renderHistorical(ath[0], awards || []); return; }
     document.getElementById('app').innerHTML = `<div class="empty-state">We couldn't find that player.</div>`; return;
   }
@@ -461,6 +469,7 @@ let STATE = null;
 let VIDEOS = [];
 let TITLES = [];
 let COACHING = [];
+let COACH_LOGO = '';
 let HAS_PAGE = new Set();
 let AD_AT = [];               // schools where this person is the athletic director now
 let PHOTO = '';               // headshot file, if they have one
@@ -729,7 +738,7 @@ function renderHistorical(ath, awards) {
   tellHost(ath.name, ath.slug);
   document.getElementById('app').innerHTML = `
   <div class="p-header">
-    ${headshot(ath.name, `<div class="p-logo-fb">${initials}</div>`)}
+    ${headshot(ath.name, `<div class="p-logo-fb">${initials}</div>`, COACH_LOGO)}
     <div class="p-info">
       <div><span class="p-name">${esc(ath.name)}</span>${ptsTag(awards)}${winsTag()}${goldsHtml()}</div>
       ${!schools.length && ath.played_at && ath.played_at.length ? `<div class="p-prev p-coach">Played at ${ath.played_at.map(n => !HAS_PAGE.has(n) ? esc(n) : `<a href="${SITE}/school/?school=${encodeURIComponent(n.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, ''))}" target="_blank" rel="noopener">${esc(n)}</a>`).join(', ')}</div>` : ''}

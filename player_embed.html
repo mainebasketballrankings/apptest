@@ -347,16 +347,18 @@ async function load() {
     return;
   }
 
-  const [ath, rows, awards, vids, titles, coaching] = await Promise.all([
+  const [ath, rows, awards, vids, titles, coaching, wins] = await Promise.all([
     sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year,placeholder,slug`),
     sb(`players?athlete_id=eq.${aid}&select=${PLAYER_COLS},teams(id,school_name,gender,logo_url,team_class,team_region)&order=season_year.desc`),
     sb(`athlete_awards?athlete_id=eq.${aid}&select=season_year,award,detail,school,sport_id&order=season_year.desc,award.asc`).catch(() => []),
     sb(`athlete_videos?athlete_id=eq.${aid}&select=videos(youtube_id,title,published_at,channel_name)`).catch(() => []),
     sb(`athlete_titles?athlete_id=eq.${aid}&select=sport_id,season_year,class,school_name&order=season_year.asc`).catch(() => []),
     coachSeasons(aid),
+    sb(`rpc/mbr_coach_wins?p_athlete=${aid}`).catch(() => null),
   ]);
   TITLES = titles;
   COACHING = coaching || [];
+  WINS = +wins || 0;
   // Our own videos first, then other channels; newest first in each.
   // Our own videos first, then Maine Public, then everyone else (Eastern Maine Sports Media); newest first within each.
   const ours = v => (v.channel_name === OUR_CHANNEL ? 0 : v.channel_name === 'Maine Public' ? 1 : 2);
@@ -447,6 +449,7 @@ let STATE = null;
 let VIDEOS = [];
 let TITLES = [];
 let COACHING = [];
+let WINS = 0;                 // career basketball wins as a head coach
 const OUR_CHANNEL = 'Maine Basketball Rankings';
 function render(ath, rows, log, oppName, awards) {
   STATE = { ath, rows, log, oppName, awards: awards || [] };
@@ -502,7 +505,7 @@ function headHtml(sport) {
   <div class="p-header">
     ${logo ? `<img class="p-logo" src="${esc(logo)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'p-logo-fb',textContent:'${initials}'}))">` : `<div class="p-logo-fb">${initials}</div>`}
     <div class="p-info">
-      <div><span class="p-name">${esc(ath.name || latest.name)}</span>${has(jersey) ? `<span class="p-num">#${esc(jersey)}</span>` : ''}${ptsTag(STATE.awards)}${goldsHtml()}</div>
+      <div><span class="p-name">${esc(ath.name || latest.name)}</span>${has(jersey) ? `<span class="p-num">#${esc(jersey)}</span>` : ''}${ptsTag(STATE.awards)}${winsTag()}${goldsHtml()}</div>
       ${say ? `<div class="p-say">Pronounced: ${esc(say)}</div>` : ''}
       <div class="p-school">${teamLink(curSchool)}<span class="muted">·</span><span>${sports.map(s => SPORT_LABEL[s]).join(', ')}</span></div>
       ${coachHtml()}
@@ -565,6 +568,8 @@ function ptsTag(list) {
   const exact = p.map(a => +String(a.detail || '').replace(/,/g, '')).filter(n => n >= 1000).sort((x, y) => y - x)[0];
   return `<span class="pts-tag${two ? ' k2' : ''}" title="${exact ? exact.toLocaleString('en-US') : two ? '2,000' : '1,000'} career points">${exact ? exact.toLocaleString('en-US') + ' pts' : two ? '2K' : '1K'}</span>` + markTags(list);
 }
+// Coaches with 100 or more career wins, tagged like the 1,000-point scorers. Gold from 500.
+const winsTag = () => WINS < 100 ? '' : `<span class="pts-tag${WINS >= 500 ? ' k2' : ''}" title="${WINS} career wins as a varsity basketball coach">${WINS} wins</span>`;
 function awardsHtml(list, showSchool) {
   list = (list || []).filter(a => !isPts(a) && !isMark(a));
   if (!list.length) return '';
@@ -598,7 +603,7 @@ async function coachSeasons(aid) {
   } catch (e) { return []; }
 }
 // A past season with only a few games loaded (an old playoff run) has no real record to show.
-const wholeSeason = c => c.season_year >= CUR || c.w + c.l + c.t >= (SPORT_BY_ID[c.sport_id] === 'football' ? 7 : 10);
+const wholeSeason = c => c.season_year >= CUR || c.w + c.l + c.t >= ({ football: 7, basketball: c.season_year === 2021 ? 8 : 16 }[SPORT_BY_ID[c.sport_id]] || 10);
 // Where the season ended, from the playoff game they lost.
 const ROUND = { prelim: 'Lost in the prelims', quarterfinal: 'Quarterfinals', semifinal: 'Semifinals', regional_final: 'Regional runner-up', state_final: 'State runner-up' };
 const classOf = c => !c ? '' : /^8/.test(c) ? '8-Man' : `Class ${c}`;
@@ -688,7 +693,7 @@ function renderHistorical(ath, awards) {
   <div class="p-header">
     <div class="p-logo-fb">${initials}</div>
     <div class="p-info">
-      <div><span class="p-name">${esc(ath.name)}</span>${ptsTag(awards)}${goldsHtml()}</div>
+      <div><span class="p-name">${esc(ath.name)}</span>${ptsTag(awards)}${winsTag()}${goldsHtml()}</div>
       ${schools.length || span ? `<div class="p-school">${schools.map(esc).join(', ')}${schools.length && span ? '<span class="muted">·</span>' : ''}${span ? `<span>${span}</span>` : ''}</div>` : ''}
       ${coachHtml()}
       ${awardsHtml(awards, schools.length > 1)}

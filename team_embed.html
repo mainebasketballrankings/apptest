@@ -42,6 +42,10 @@
     .team-header-info { flex: 1; min-width: 0; }
     .team-name-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
     .team-name-lg { font-family: 'Barlow', sans-serif; font-weight: 600; font-size: 30px; line-height: 1; }
+    #coachName a { color: var(--green); text-decoration: none; }
+    #coachName a:hover { text-decoration: underline; }
+    .win-tag { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 700; line-height: 1.5; vertical-align: middle; background: #e8f1ea; color: #1f6b3a; border: 1px solid #b9d6c1; }
+    .win-tag.gold { background: #d4a017; color: #2b1d00; border-color: #b8860b; }
     #postBadge { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 7px; align-self: center; }
     #postBadge:empty { display: none; }
     .post-pill { font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 13px; letter-spacing: .3px; text-transform: uppercase; padding: 4px 10px; border-radius: 20px; background: var(--bg); color: var(--gray); border: 1px solid var(--border); white-space: nowrap; }
@@ -325,12 +329,17 @@ async function showPostseason(tid, season, sport) {
 }
 
 // A head coach with their own page (one page per person, playing and coaching).
-async function linkCoach(tid, season) {
+async function linkCoach(tid, season, sport) {
   const el = document.getElementById('coachName');
   if (!el) return;
   try {
     const r = await sb(`athlete_coaching?team_id=eq.${tid}&season_year=eq.${season}&select=athlete_id&limit=1`);
-    if (r && r[0]) el.innerHTML = `<a href="https://www.mainebasketballrankings.com/player/?athlete=${r[0].athlete_id}" target="_blank" rel="noopener">${el.innerHTML}</a>`;
+    if (r && r[0]) {
+      el.innerHTML = `<a href="https://www.mainebasketballrankings.com/player/?athlete=${r[0].athlete_id}" target="_blank" rel="noopener">${el.innerHTML}</a>`;
+      if (sport !== 'basketball') return;
+      const w = +(await sb(`rpc/mbr_coach_wins?p_athlete=${r[0].athlete_id}`)) || 0, mark = Math.floor(w / 100) * 100;
+      if (mark) el.insertAdjacentHTML('afterend', ` <span class="win-tag${mark >= 500 ? ' gold' : ''}" title="${w} career wins">${mark} Wins</span>`);
+    }
   } catch (e) { console.warn('coach link', e); }
 }
 // Teams the Maine Basketball Hall of Fame inducted, on that season only.
@@ -1519,7 +1528,7 @@ async function load() {
 
     showPostseason(tid, seasonYear, sport);
     showHallOfFame(team, seasonYear);
-    linkCoach(tid, seasonYear);
+    linkCoach(tid, seasonYear, sport);
 
     document.title = `${team.school_name} ${SPORT_NAME[sport] || ''} — Maine Basketball Rankings`;
 

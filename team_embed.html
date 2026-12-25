@@ -335,7 +335,8 @@ async function linkCoach(tid, season, sport) {
   try {
     // Co-coaches ("Jessica Yu & Andrew Rancourt") each get their own link.
     const r = await sb(`athlete_coaching?team_id=eq.${tid}&season_year=eq.${season}&select=athlete_id,coach_name`);
-    const wins = sport === 'basketball' ? await Promise.all((r || []).map(x => sb(`rpc/mbr_coach_wins?p_athlete=${x.athlete_id}`).catch(() => 0))) : [];
+    const wins = await Promise.all((r || []).map(x => sb(`rpc/mbr_coach_wins_by_sport?p_athlete=${x.athlete_id}`)
+      .then(l => ((l || []).find(w => w.sport_id === SPORT_IDS[sport]) || {}).wins || 0).catch(() => 0)));
     el.innerHTML = el.textContent.split(/(\s*[&/]\s*|\s+and\s+)/).map(part => {
       const safe = part.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`), i = (r || []).findIndex(x => x.coach_name.trim().toLowerCase() === part.trim().toLowerCase());
       if (i < 0) return safe;

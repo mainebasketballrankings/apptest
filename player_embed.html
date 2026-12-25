@@ -354,7 +354,7 @@ async function load() {
     sb(`athlete_videos?athlete_id=eq.${aid}&select=videos(youtube_id,title,published_at,channel_name)`).catch(() => []),
     sb(`athlete_titles?athlete_id=eq.${aid}&select=sport_id,season_year,class,school_name&order=season_year.asc`).catch(() => []),
     coachSeasons(aid),
-    sb(`rpc/mbr_coach_wins?p_athlete=${aid}`).catch(() => null),
+    sb(`rpc/mbr_coach_wins_by_sport?p_athlete=${aid}`).catch(() => null),
     sb(`schools?ad_athlete_id=eq.${aid}&select=school_name`).catch(() => []),
   ]);
   TITLES = titles;
@@ -362,7 +362,7 @@ async function load() {
   const played = (ath[0] && ath[0].played_at) || [];
   if (played.length && !rows.length) HAS_PAGE = new Set((await sb(`teams?school_name=in.(${encodeURIComponent(played.map(n => `"${n}"`).join(','))})&owner_id=is.null&is_hidden=is.false&select=school_name`).catch(() => [])).map(t => t.school_name));
   COACHING = coaching || [];
-  WINS = +wins || 0;
+  WINS = Array.isArray(wins) ? wins : [];
   AD_AT = (adAt || []).map(s => s.school_name);
   // Our own videos first, then other channels; newest first in each.
   // Our own videos first, then Maine Public, then everyone else (Eastern Maine Sports Media); newest first within each.
@@ -456,7 +456,7 @@ let TITLES = [];
 let COACHING = [];
 let HAS_PAGE = new Set();
 let AD_AT = [];               // schools where this person is the athletic director now
-let WINS = 0;                 // career basketball wins as a head coach
+let WINS = [];                // career wins as a head coach: [{sport_id, wins}]
 const OUR_CHANNEL = 'Maine Basketball Rankings';
 function render(ath, rows, log, oppName, awards) {
   STATE = { ath, rows, log, oppName, awards: awards || [] };
@@ -576,7 +576,15 @@ function ptsTag(list) {
   return `<span class="pts-tag${two ? ' k2' : ''}" title="${exact ? exact.toLocaleString('en-US') : two ? '2,000' : '1,000'} career points">${exact ? exact.toLocaleString('en-US') + ' pts' : two ? '2K' : '1K'}</span>` + markTags(list);
 }
 // Coaches with 100 or more career wins, tagged like the 1,000-point scorers. Gold from 500.
-const winsTag = () => WINS < 100 ? '' : `<span class="pts-tag${WINS >= 500 ? ' k2' : ''}" title="${WINS} career wins as a varsity basketball coach">${WINS} wins</span>`;
+const winsTag = () => {
+  const list = WINS.filter(w => w.wins >= 100).sort((a, b) => b.wins - a.wins);
+  // Name the sport unless it's basketball on its own.
+  const named = list.length > 1 || (list[0] && list[0].sport_id !== BASKETBALL_ID);
+  return list.map(w => {
+    const sport = (SPORT_LABEL[SPORT_BY_ID[w.sport_id]] || '').toLowerCase();
+    return `<span class="pts-tag${w.wins >= 500 ? ' k2' : ''}" title="${w.wins} career wins as a varsity ${sport} coach">${w.wins}${named ? ` ${sport}` : ''} wins</span>`;
+  }).join('');
+};
 function awardsHtml(list, showSchool) {
   list = (list || []).filter(a => !isPts(a) && !isMark(a));
   if (!list.length) return '';

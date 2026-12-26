@@ -4,8 +4,7 @@ ghost_pages.py
 
 Keeps a real page on mainebasketballrankings.com for each basketball team in
 ghost_teams.txt, e.g. /woodland-boys-basketball/. The record, schedule and
-roster are written into the page so Google can read them; visitors get the live
-team page in the middle of it.
+roster are written into the page, below the live team page, so Google can read them.
 
 Runs on GitHub right after generate_seo_pages.py (see .github/workflows/site.yml).
   GHOST_ADMIN_KEY   secret, from Ghost Admin > Settings > Integrations. Blank = do nothing.
@@ -78,12 +77,13 @@ def build(d, on_site):
     url = f"{WWW}/{d['slug']}/"
     ld = json.dumps({**d["ld"], "url": url}).replace("</", "<\\/")
     body = links(f"""<style>
+  :root {{ --content-width: 1500px; }}
   .gh-main {{ padding-top: 0 !important; }}
   .gh-article-header, .page .article-title {{ display: none !important; }}
   .gh-article, .gh-content {{ padding: 0 !important; margin-top: 0 !important; }}
   .gh-content {{ max-width: 100% !important; }}
   .tp {{ max-width: 1000px; margin: 0 auto; padding: 16px 20px 0; font-size: 15px; line-height: 1.5; }}
-  .tp h1 {{ font-size: 24px; margin: 0 0 6px; }}
+  .tp h1 {{ font-size: 20px; margin: 0 0 6px; }}
   .tp h2 {{ font-size: 18px; margin: 24px 0 4px; }}
   .tp p {{ font-size: 15px; margin: 0 0 8px; }}
   .tp a {{ color: #ee6730; text-decoration: none; }}
@@ -95,9 +95,9 @@ def build(d, on_site):
   #team-frame {{ width: 100%; border: none; display: block; min-height: 900px; }}
 </style>
 <script type="application/ld+json">{ld}</script>
-<div class="tp"><h1>{d['heading']}</h1><p>{d['meta']}</p><p>{d['intro']}</p></div>
 <iframe id="team-frame" src="{APP}/team_embed.html?team_id={d['team_id']}" scrolling="no" frameborder="0" title="{d['heading']}"></iframe>
-<div class="tp"><details><summary>{d['season']} schedule, scores and roster as a list</summary>
+<div class="tp"><h1>{d['heading']}</h1><p>{d['meta']}</p><p>{d['intro']}</p>
+<details><summary>{d['season']} schedule, scores and roster as a list</summary>
 <h2>{d['season']} Schedule &amp; Scores</h2>
 <table><thead><tr><th>Date</th><th>Opponent</th><th>Score</th><th>Result</th></tr></thead><tbody>
 {d['schedule']}
@@ -121,7 +121,9 @@ def build(d, on_site):
     mark = hashlib.md5((body + d["title"] + d["description"]).encode()).hexdigest()
     html = f"<!--kg-card-begin: html-->\n<!-- team-page {mark} -->\n{body}\n<!--kg-card-end: html-->"
     return mark, {
-        "title": d["heading"], "slug": d["slug"], "html": html, "status": "published", "tags": [{"name": TAG}],
+        "title": d["heading"], "slug": d["slug"], "html": html, "status": "published",
+        "visibility": "public",      # Ghost makes new pages members-only when that is the site default
+        "tags": [{"name": TAG}],
         "meta_title": d["title"][:300], "meta_description": d["description"][:490], "show_title_and_feature_image": False,
     }
 
@@ -158,7 +160,7 @@ def main():
     for slug in want:
         mark, page = build(data[slug], on_site)
         old = have.get(slug)
-        if old and mark in (old.get("html") or ""):
+        if old and mark in (old.get("html") or "") and old.get("visibility") == "public":
             same += 1
             continue
         if not old and f"{slug}-2" in have:

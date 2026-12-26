@@ -30,7 +30,7 @@ ADMIN = "https://maine-basketball-rankings.ghost.io/ghost/api/admin"
 WWW = "https://www.mainebasketballrankings.com"
 APP = "https://app.mainebasketballrankings.com"
 TAG = "#team-page"
-MAX_WRITES = 150          # per run; the rest go in the next one
+MAX_WRITES = 300          # per run; the rest go in the next one
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 

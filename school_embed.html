@@ -33,6 +33,19 @@
     .wrap { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
     .state { padding: 48px 16px; text-align: center; color: var(--lgray); font-size: 15px; }
 
+    /* Find a school */
+    .find { margin-bottom: 18px; }
+    .find input { width: 100%; font-family: 'Barlow', sans-serif; font-size: 16px; padding: 11px 14px; border: 1px solid #c9c9c9; border-radius: 8px; color: var(--black); background: #fff; }
+    .find input:focus { outline: 2px solid var(--green); outline-offset: 0; border-color: var(--green); }
+    .find-list { display: none; margin-top: 4px; border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.08); overflow: hidden; }
+    .find-list.open { display: block; }
+    .find-list a { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 11px 14px; border-bottom: 1px solid #f2f2f2; color: var(--black); }
+    .find-list a:last-child { border-bottom: none; }
+    .find-list a:hover, .find-list a.on { background: #f0faf5; text-decoration: none; }
+    .find-list b { font-weight: 600; }
+    .find-list span { font-size: 14px; color: var(--gray); text-align: right; }
+    .find-list p { padding: 12px 14px; font-size: 15px; color: var(--gray); }
+
     /* School information */
     .head { border: 1px solid var(--border); border-top: 6px solid var(--school); border-radius: 10px; padding: 22px 24px; margin-bottom: 28px; }
     .head-top { display: flex; align-items: center; gap: 20px; }
@@ -106,7 +119,9 @@
   </style>
 </head>
 <body>
-<div class="wrap"><div id="app"><div class="state">Loading school…</div></div></div>
+<div class="wrap">
+<div class="find"><input id="find" type="search" placeholder="Find a school…" aria-label="Find a school" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="find-list" /><div class="find-list" id="find-list" role="listbox"></div></div>
+<div id="app"><div class="state">Loading school…</div></div></div>
 
 <script>
 const SB_URL = (window.MBREmbed ? MBREmbed.config.SUPABASE_URL : 'https://vtwupenqieesoktonbzg.supabase.co');
@@ -327,6 +342,45 @@ async function load() {
   try { window.parent.postMessage({ type: 'mbr-school', name }, '*'); } catch (e) {}
 }
 load().catch(e => { console.error(e); app.innerHTML = '<div class="state">Something went wrong loading this school. Try refreshing.</div>'; });
+
+// ── Find a school ───────────────────────────────────────────────────────────
+// Matches the school's name, town, mascot or the schools it replaced.
+(function () {
+  const input = document.getElementById('find'), box = document.getElementById('find-list');
+  const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\bmt\b/g, 'mount').replace(/\bsaint\b/g, 'st').replace(/\s+/g, ' ').trim();
+  const starts = (t, q) => t.startsWith(q) || t.includes(' ' + q);
+  let list = null, sel = -1;
+  const get = () => list = list || sb('schools?select=school_name,mascot,town,predecessors&order=school_name.asc').catch(e => { list = null; throw e; });
+  const open = on => { box.classList.toggle('open', on); input.setAttribute('aria-expanded', on); sel = -1; };
+  async function run() {
+    const q = norm(input.value);
+    if (!q) return open(false);
+    let rows;
+    try { rows = await get(); } catch (e) { box.innerHTML = "<p>Couldn't load the schools. Try again.</p>"; return open(true); }
+    if (norm(input.value) !== q) return;
+    const hits = [];
+    rows.forEach(r => {
+      const n = norm(r.school_name), old = (r.predecessors || []).find(p => starts(norm(p), q));
+      const rank = n.startsWith(q) ? 0 : starts(n, q) ? 1 : old ? 2 : starts(norm(r.town), q) ? 3 : starts(norm(r.mascot), q) ? 4 : q.length > 2 && n.includes(q) ? 5 : -1;
+      if (rank >= 0) hits.push({ r, rank, note: rank === 2 ? `Formerly ${old}` : [r.mascot, r.town].filter(Boolean).join(' · ') });
+    });
+    hits.sort((a, b) => a.rank - b.rank || a.r.school_name.localeCompare(b.r.school_name));
+    box.innerHTML = hits.slice(0, 8).map(h => `<a role="option" target="_top" href="${SITE}/school/?school=${slugOf(h.r.school_name)}"><b>${esc(h.r.school_name)}</b><span>${esc(h.note)}</span></a>`).join('') || '<p>No schools found.</p>';
+    open(true);
+  }
+  input.addEventListener('focus', () => { get().catch(() => {}); if (input.value) run(); });
+  input.addEventListener('input', run);
+  input.addEventListener('keydown', e => {
+    const a = [...box.querySelectorAll('a')];
+    if (e.key === 'Escape') return open(false);
+    if (e.key === 'Enter' && a.length && box.classList.contains('open')) { e.preventDefault(); return (a[sel] || a[0]).click(); }
+    if (!a.length || !/^Arrow(Up|Down)$/.test(e.key)) return;
+    e.preventDefault();
+    sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + a.length) % a.length;
+    a.forEach((x, i) => x.classList.toggle('on', i === sel));
+  });
+  document.addEventListener('click', e => { if (!e.target.closest('.find')) open(false); });
+})();
 </script>
 <script>
 (function(){

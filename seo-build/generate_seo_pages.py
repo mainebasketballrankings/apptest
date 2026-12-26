@@ -48,6 +48,7 @@ GitHub Desktop (no file-count cap) beats the web drag-and-drop.
 import os
 import re
 import json
+import time
 from datetime import date, datetime, timezone
 from html import escape
 from string import Template
@@ -218,7 +219,12 @@ def paginated_get(url_base, page_size=1000):
     while True:
         sep = "&" if "?" in url_base else "?"
         url = f"{url_base}{sep}limit={page_size}&offset={offset}"
-        resp = requests.get(url, headers=HEADERS)
+        for attempt in range(4):               # a busy moment shouldn't cost the whole build
+            resp = requests.get(url, headers=HEADERS)
+            if getattr(resp, "status_code", 200) < 500:
+                break
+            print(f"  database busy, trying again: {url.split('/rest/v1/')[1][:60]}")
+            time.sleep(3 * (attempt + 1))
         resp.raise_for_status()
         batch = resp.json()
         if not batch:
@@ -267,22 +273,19 @@ def fetch_teams(sport_id):
     return {t["id"]: t for t in rows}
 
 
-def fetch_rankings(sport_id):
-    """Latest {SEASON_YEAR} snapshot per team -> {team_id: {dirigo, wins, losses}}"""
-    url = (
-        f"{SUPABASE_URL}/rest/v1/rankings_snapshots"
-        f"?select=team_id,snapshot_date,dirigo,wins,losses,rank_class,rank_overall,teams!inner(sport_id,owner_id,active)"
-        f"&teams.sport_id=eq.{sport_id}&teams.owner_id=is.null&teams.active=eq.true&teams.is_hidden=eq.false"
-        f"&season_year=eq.{SEASON_YEAR}&is_latest=is.true"
-        f"&order=team_id.asc,snapshot_date.desc"
-    )
-    all_rows = paginated_get(url)
-    latest = {}
-    for row in all_rows:
-        tid = row["team_id"]
-        if tid not in latest:
-            latest[tid] = row
-    return latest
+_rankings_by_season = {}
+
+
+def fetch_rankings(teams_by_id):
+    """This season's current ranking per team -> {team_id: row}. Reads the small
+    rankings_latest view once per season, not the whole history per sport: that
+    one is slow enough to be cut off when GitHub runs this with the public key."""
+    if SEASON_YEAR not in _rankings_by_season:
+        rows = paginated_get(
+            f"{SUPABASE_URL}/rest/v1/rankings_latest?season_year=eq.{SEASON_YEAR}"
+            "&select=team_id,snapshot_date,dirigo,wins,losses,rank_class,rank_overall&order=team_id.asc")
+        _rankings_by_season[SEASON_YEAR] = {r["team_id"]: r for r in rows}
+    return {t: r for t, r in _rankings_by_season[SEASON_YEAR].items() if t in teams_by_id}
 
 
 def fetch_games(sport_id):
@@ -410,10 +413,10 @@ def build_rankings_page(sport_config, class_name, gender, region, rows, template
         canonical=canonical,
         breadcrumb_label=breadcrumb_label,
         page_heading=page_heading,
-        season_label=SEASON_LABEL,
+        season_long=SEASON_LONG,
         table_rows=build_rankings_table_rows(rows, team_page_slugs_by_id),
         json_ld=json.dumps(json_ld, indent=2),
-        generated_at=datetime.now(timezone.utc).isoformat(),
+        generated_at=datetime.now().strftime("%b %-d, %Y, %-I:%M %p"),
     )
     return slug, html
 
@@ -828,7 +831,7 @@ def main():
 
         # Fetched ONCE per sport, reused by both page types below
         teams_by_id = fetch_teams(sport_config["sport_id"])
-        rankings_by_team = fetch_rankings(sport_config["sport_id"])
+        rankings_by_team = fetch_rankings(teams_by_id)
         print(f"  {len(teams_by_id)} teams, {len(rankings_by_team)} rated")
 
         if sport_config["classification_source"] == "relational":

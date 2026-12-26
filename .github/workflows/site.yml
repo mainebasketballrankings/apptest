@@ -30,8 +30,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       # If this step fails, the site still goes online with the pages already in the repo.
       - name: Build the pages Google reads
+        id: build
         continue-on-error: true
         timeout-minutes: 6
         env:
@@ -40,9 +45,9 @@ jobs:
           SEO_OUTPUT_ROOT: ${{ runner.temp }}/pages
           TZ: America/New_York
         run: |
-          pip install --quiet requests
+          python -m pip install --quiet requests
           mkdir -p "$SEO_OUTPUT_ROOT"
-          python3 seo-build/generate_seo_pages.py
+          python seo-build/generate_seo_pages.py
           cp -r "$SEO_OUTPUT_ROOT"/. .
 
       - uses: actions/configure-pages@v5
@@ -51,3 +56,10 @@ jobs:
           path: .
       - id: deploy
         uses: actions/deploy-pages@v4
+
+      # The site is already online by now. This only turns the run red so a broken build gets noticed.
+      - name: Say so if the pages didn't build
+        if: steps.build.outcome == 'failure'
+        run: |
+          echo "::error::The site is online, but the team and player pages were not rebuilt. See the build step."
+          exit 1

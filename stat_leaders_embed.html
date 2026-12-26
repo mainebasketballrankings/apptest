@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Basketball Stat Leaders — Maine Basketball Rankings</title>
+<!-- Embeddable stat leaders, sized to replace the MaxPreps box on the MPA basketball pages.
+     ?gender=boys or ?gender=girls   optional: &class=B &region=North &stat=pts &games=all  &bar=0 hides the title bar
+     Reads one small saved row from stat_leaders, refreshed every 30 minutes by the stat-leaders job. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Questrial&display=swap">
+<style>
+:root{--navy:#111a4d;--ink:#14161f;--mute:#5b6072;--panel:#edeef2;--line:#e1e3ea}
+*{box-sizing:border-box}
+html,body{margin:0;background:#fff}
+body{font:14px/1.25 Questrial,"Century Gothic",CenturyGothic,sans-serif;color:var(--ink)}
+.bar{background:var(--navy);color:#fff;text-align:center;font-size:13px;line-height:20px;text-transform:uppercase;font-weight:400;margin:0}
+.pick{display:flex;gap:8px;background:var(--panel);border-radius:8px;padding:7px 10px;margin:6px 5px 4px}
+.pick label{flex:0 1 auto;min-width:0}
+.pick label:first-child{flex:0 1 190px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+select{width:100%;height:30px;font:inherit;font-size:13px;color:var(--ink);background:#fff;border:1px solid transparent;border-radius:5px;padding:0 6px}
+select:focus-visible,a:focus-visible,button:focus-visible{outline:2px solid var(--navy);outline-offset:1px}
+ol{list-style:none;margin:0 5px;padding:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(5,auto);grid-auto-flow:column;column-gap:28px}
+li{display:grid;grid-template-columns:24px 24px minmax(0,1fr) auto;align-items:center;gap:7px;height:35px;border-bottom:1px solid var(--line)}
+li:nth-child(5n),li:last-child{border-bottom:0}
+.rk{text-align:right;color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums}
+.lg{width:24px;height:24px;object-fit:contain;display:block}
+.who{min-width:0}
+.who a{display:block;color:var(--navy);font-weight:700;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.who a:hover{text-decoration:underline}
+.who span{display:block;font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.val{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
+.none{margin:0 5px;min-height:175px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--mute);padding:0 20px}
+.more{display:none}
+footer{display:flex;justify-content:space-between;gap:4px 14px;flex-wrap:wrap;margin:4px 5px 0;padding-top:6px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+footer a{color:var(--navy);font-weight:700;text-decoration:none}
+footer a:hover{text-decoration:underline}
+@media (max-width:560px){
+  .pick{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:7px}
+  ol{grid-template-columns:1fr;grid-template-rows:none;grid-auto-flow:row}
+  li:nth-child(5n){border-bottom:1px solid var(--line)}
+  ol:not(.all) li:nth-child(n+6){display:none}
+  ol:not(.all) li:nth-child(5),li:last-child{border-bottom:0!important}
+  #note{flex:1 0 100%}
+  .more{display:block;padding:0;font:inherit;color:var(--navy);background:none;border:0;text-decoration:underline;cursor:pointer}
+  .more[hidden]{display:none}
+}
+</style>
+</head>
+<body>
+<h2 class="bar" id="bar">Stat Leaders</h2>
+<div class="pick">
+  <label><span class="sr">Stat</span><select id="stat"></select></label>
+  <label><span class="sr">Class</span><select id="cls"><option value="">All classes</option></select></label>
+  <label><span class="sr">Region</span><select id="reg"><option value="">All regions</option><option>North</option><option>South</option></select></label>
+  <label><span class="sr">Games</span><select id="gms"><option value="all">All games</option><option value="min" selected>Min. games</option></select></label>
+</div>
+<div id="list" aria-live="polite"><p class="none">Loading…</p></div>
+<footer><span id="note"></span><button class="more" id="more" hidden>Show top 10</button><span>Powered by <a href="https://www.mainebasketballrankings.com" target="_blank" rel="noopener">Maine Basketball Rankings</a></span></footer>
+<script>
+const SB = 'https://vtwupenqieesoktonbzg.supabase.co';
+const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ0d3VwZW5xaWVlc29rdG9uYnpnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI0MTA0MzgsImV4cCI6MjA4Nzk4NjQzOH0.OqkqF7NXr5LBQsQ0sl6S2o-kzQqbtBlRCLFszRnUoHA';
+const SITE = 'https://www.mainebasketballrankings.com';
+const Q = new URLSearchParams(location.search);
+const GENDER = /^g/i.test(Q.get('gender') || '') ? 'Girls' : 'Boys';
+// [key, menu label, column in the player row, percentage?, attempts needed per required game, how that's described]
+const STATS = [
+  ['pts', 'Points', 5], ['reb', 'Rebounds', 6], ['ast', 'Assists', 7],
+  ['stl', 'Steals', 8], ['blk', 'Blocks', 9], ['tpm', '3-pointers', 10],
+  ['fg', 'Field goal %', 11, 1, 5, '5 shots a game'], ['ft', 'Free throw %', 13, 1, 2, '2 free throws a game']];
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+let D = null;
+
+$('stat').innerHTML = STATS.map(s => `<option value="${s[0]}">${s[1]}</option>`).join('');
+if (Q.get('bar') === '0') $('bar').hidden = true;
+$('bar').textContent = GENDER + ' Stat Leaders';
+document.title = GENDER + ' Basketball Stat Leaders — Maine Basketball Rankings';
+
+function draw() {
+  const st = STATS.find(s => s[0] === $('stat').value) || STATS[0], cls = $('cls').value, reg = $('reg').value, all = $('gms').value === 'all';
+  const [, label, col, pct, att, attText] = st;
+  const rows = [];
+  for (const p of D.players) {
+    const t = D.teams[p[2]], [sum, n] = p[col], need = all ? 1 : p[4];
+    if (!t || (cls && t[1] !== cls) || (reg && t[2] !== reg) || !n || !sum) continue;
+    if (!all && p[3] < need) continue;
+    if (pct ? n < att * need : n < need) continue;   // enough attempts, or enough games with that stat kept
+    rows.push({ id: p[0], name: p[1], t, g: p[3], v: pct ? 100 * sum / n : sum / n, n });
+  }
+  rows.forEach(r => { r.show = r.v.toFixed(1) + (pct ? '%' : ''); });
+  rows.sort((a, b) => parseFloat(b.show) - parseFloat(a.show) || b.n - a.n || a.name.localeCompare(b.name));
+  const top = rows.slice(0, 10);
+  top.forEach((r, i) => { r.rk = i && top[i - 1].show === r.show ? top[i - 1].rk : i + 1; });
+  const where = [cls && 'Class ' + cls, reg].filter(Boolean).join(' ');
+  $('list').innerHTML = top.length ? `<ol aria-label="${esc(GENDER + ' ' + label + (where ? ', ' + where : ''))}">` + top.map(r => `<li><span class="rk">${r.rk}</span>` +
+    (r.t[3] ? `<img class="lg" src="${esc(r.t[3])}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : '<span></span>') +
+    `<span class="who"><a href="${SITE}/player/?athlete=${esc(r.id)}" target="_blank" rel="noopener">${esc(r.name)}</a><span>${esc(r.t[0])}${r.t[1] ? ' · ' + esc([r.t[1], r.t[2]].filter(Boolean).join(' ')) : ''} · ${r.g} G</span></span>` +
+    `<span class="val">${r.show}</span></li>`).join('') + '</ol>'
+    : `<p class="none">No ${esc(where)} players have ${all ? 'reported this stat' : 'enough reported games for this stat'} yet.</p>`.replace('No  ', 'No ');
+  $('more').hidden = top.length < 6;
+  const d = D.through ? new Date(D.through + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
+  $('note').textContent = `${pct ? 'From' : 'Per game, from'} box scores reported${d ? ' through ' + d : ''}. ${all ? (pct ? 'Min. ' + attText.replace(' a game', '') + '.' : '') : 'Min. 3 games and ⅓ of team’s games' + (pct ? ', ' + attText : '') + '.'}`;
+}
+['stat', 'cls', 'reg', 'gms'].forEach(id => $(id).addEventListener('change', () => D && draw()));
+$('more').addEventListener('click', () => { document.querySelector('ol')?.classList.add('all'); $('more').hidden = true; });
+
+fetch(`${SB}/rest/v1/stat_leaders?gender=eq.${GENDER}&select=payload`, { headers: { apikey: KEY, Authorization: 'Bearer ' + KEY } })
+  .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+  .then(j => {
+    D = j[0] && j[0].payload; if (!D) throw new Error('empty');
+    $('cls').insertAdjacentHTML('beforeend', D.classes.map(c => `<option value="${esc(c)}">Class ${esc(c)}</option>`).join(''));
+    const pre = { stat: Q.get('stat'), cls: (Q.get('class') || '').toUpperCase(), reg: Q.get('region'), gms: Q.get('games') };
+    for (const id in pre) if (pre[id] && [...$(id).options].some(o => o.value === pre[id])) $(id).value = pre[id];
+    draw();
+  })
+  .catch(() => { $('list').innerHTML = '<p class="none">Stat leaders aren’t loading right now. Please try again in a few minutes.</p>'; });
+</script>
+</body>
+</html>

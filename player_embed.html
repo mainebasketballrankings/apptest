@@ -368,8 +368,8 @@ async function load() {
     return;
   }
 
-  const [ath, rows, awards, vids, titles, coaching, wins, adAt, photo, recT, recR, recG] = await Promise.all([
-    sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year,placeholder,slug,played_at`),
+  const [ath, rows, awards, vids, titles, coaching, wins, adAt, photo, recT, recR, recG, coachAw] = await Promise.all([
+    sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year,placeholder,slug,played_at,now_doing`),
     sb(`players?athlete_id=eq.${aid}&select=${PLAYER_COLS},teams(id,school_name,gender,logo_url,team_class,team_region)&order=season_year.desc`),
     sb(`athlete_awards?athlete_id=eq.${aid}&select=season_year,award,detail,school,sport_id&order=season_year.desc,award.asc`).catch(() => []),
     sb(`athlete_videos?athlete_id=eq.${aid}&select=videos(youtube_id,title,published_at,channel_name)`).catch(() => []),
@@ -381,6 +381,7 @@ async function load() {
     sb(`tourney_records_all?athlete_id=eq.${aid}&is_current=is.true&select=region,class,category,school,season_year,value,gender`).catch(() => []),
     sb(`regular_records?athlete_id=eq.${aid}&rank=eq.1&select=category,school,season_year,value,opponent,gender`).catch(() => []),
     sb(`single_game_points?athlete_id=eq.${aid}&order=value.desc&limit=1&select=school,season_year,value,rank,opponent,date_text,gender`).catch(() => []),
+    sb(`coach_awards?athlete_id=eq.${aid}&select=season_year,award,detail,school,sport_id,gender`).catch(() => []),
   ]);
   TITLES = titles;
   RECORDS = { tourney: recT || [], regular: recR || [], big: recG || [] };
@@ -391,6 +392,8 @@ async function load() {
   COACHING = coaching || [];
   WINS = Array.isArray(wins) ? wins : [];
   AD_AT = (adAt || []).map(s => s.school_name);
+  COACH_AW = Array.isArray(coachAw) ? coachAw.map(a => ({ ...a, coach: true })) : [];
+  NOW_DOING = (ath[0] && ath[0].now_doing) || '';
   // Our own videos first, then other channels; newest first in each.
   // Our own videos first, then Maine Public, then everyone else (Eastern Maine Sports Media); newest first within each.
   const ours = v => (v.channel_name === OUR_CHANNEL ? 0 : v.channel_name === 'Maine Public' ? 1 : 2);
@@ -403,7 +406,7 @@ async function load() {
       const t = (await sb(`teams?id=eq.${now.team_id}&select=logo_url`).catch(() => []))[0];
       COACH_LOGO = t && t.logo_url ? (window.MBREmbed ? MBREmbed.normalizeLogoUrl(t.logo_url) : t.logo_url) : '';
     }
-    if (ath[0] && ((awards && awards.length) || COACHING.length || RECORDS.tourney.length || RECORDS.big.length)) { renderHistorical(ath[0], awards || []); return; }
+    if (ath[0] && ((awards && awards.length) || COACHING.length || COACH_AW.length || RECORDS.tourney.length || RECORDS.big.length)) { renderHistorical(ath[0], awards || []); return; }
     document.getElementById('app').innerHTML = `<div class="empty-state">We couldn't find that player.</div>`; return;
   }
   rows.forEach(r => { r.sport = SPORT_BY_ID[r.sport_id] || 'other'; r.team = r.teams || {}; });
@@ -502,6 +505,8 @@ let COACHING = [];
 let COACH_LOGO = '';
 let HAS_PAGE = new Set();
 let AD_AT = [];               // schools where this person is the athletic director now
+let COACH_AW = [];            // Coach of the Year awards (kept apart from playing awards)
+let NOW_DOING = '';           // e.g. "a broadcaster for WHOU"
 let PHOTO = '';               // headshot file, if they have one
 let WINS = [];                // career wins as a head coach: [{sport_id, wins}]
 const OUR_CHANNEL = 'Maine Basketball Rankings';
@@ -608,6 +613,8 @@ function awardRank(a) {
   if (/Gatorade/.test(n)) return 2;
   if (/^All-America$/.test(n)) return 2.1;
   if (/(MSCA|USC State) Player of the Year/.test(n)) return 2.2;
+  if (/^Maine Coach of the Year$/.test(n)) return 1.9;
+  if (/^MABC Coach of the Year$/.test(n)) return 2.95;
   if (/^All-New England$/.test(n)) return 2.9;
   if (/All-(State|Maine)/.test(n)) return 3 + (/Second/.test(d) ? 0.2 : /Third/.test(d) ? 0.4 : 0);
   if (/HOF|Hall of Fame/.test(n)) return 5;
@@ -663,15 +670,16 @@ const winsTag = () => {
   }).join('');
 };
 function awardsHtml(list, showSchool) {
-  list = (list || []).filter(a => !isPts(a) && !isMark(a));
+  list = [...(list || []).filter(a => !isPts(a) && !isMark(a)), ...COACH_AW];
   if (!list.length) return '';
+  const coachAt = new Set([...COACHING, ...COACH_AW].map(c => c.school_name || c.school)).size > 1;
   const sorted = [...list].sort((x, y) => awardRank(x) - awardRank(y) || y.season_year - x.season_year);
   return `<div class="awards"><span class="lbl">Awards</span>${sorted.map(a => {
     const hof = awardRank(a) === 5;
     const name = hof ? 'Maine Basketball Hall of Fame' : a.award;
     const det = hof ? (a.detail && a.detail !== 'Player' ? a.detail : '') : (a.detail || '');
     const yr = hof ? `Class of ${a.season_year}` : seasonLabel(a.season_year);
-    const sch = showSchool && a.school ? ` · ${esc(a.school)}` : '';
+    const sch = (a.coach ? coachAt : showSchool) && a.school ? ` · ${esc(a.school)}` : '';
     // Conference and all-state teams exist in every sport, so say which one unless it's basketball or the award already implies it.
     const sp = a.sport_id && a.sport_id !== BASKETBALL_ID && !/Fitzpatrick|Winkin|Miss Softball/.test(a.award || '') ? SPORT_LABEL[SPORT_BY_ID[a.sport_id]] || '' : '';
     return `<span class="award ${awardClass(a)}">${esc(name)}${sp ? ` ${esc(sp)}` : ''}${det ? ` <span class="det">${esc(det)}</span>` : ''} <span class="yr">${yr}${sch}</span></span>`;
@@ -681,7 +689,7 @@ function awardsHtml(list, showSchool) {
 // Former player who's a head coach now (or was, if this season has no entry).
 function coachHtml() {
   const ad = AD_AT.length ? `<div class="p-prev p-coach">Now athletic director at ${AD_AT.map(n =>
-    `<a href="${SITE}/school/?school=${encodeURIComponent(n.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, ''))}" target="_blank" rel="noopener">${esc(n)}</a>`).join(', ')}</div>` : '';
+    `<a href="${SITE}/school/?school=${encodeURIComponent(n.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, ''))}" target="_blank" rel="noopener">${esc(n)}</a>`).join(', ')}</div>` : NOW_DOING ? `<div class="p-prev p-coach">Now ${esc(NOW_DOING)}</div>` : '';
   if (!COACHING.length) return ad;
   const last = Math.max(...COACHING.map(c => c.season_year));
   const list = COACHING.filter(c => c.season_year === last);

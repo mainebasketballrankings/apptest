@@ -25,7 +25,10 @@
 async function pointToPlainPage(teamId, school, gender, sport) {
   var url = 'https://app.mainebasketballrankings.com/team.html?team_id=' + encodeURIComponent(teamId);
   var path = '/teams/' + String(school || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-' + String(gender || '').toLowerCase() + '-' + sport + '.html';
-  try { if ((await fetch(path, { method: 'HEAD' })).ok) url = 'https://app.mainebasketballrankings.com' + path; } catch (e) {}
+  try {                                        // use whichever address the plain page itself claims (the main site's, once that exists)
+    const r = await fetch(path);
+    if (r.ok) url = ((await r.text()).match(/rel="canonical" href="([^"]+)"/) || [])[1] || 'https://app.mainebasketballrankings.com' + path;
+  } catch (e) {}
   var link = document.querySelector('link[rel=canonical]') || document.head.appendChild(document.createElement('link'));
   link.rel = 'canonical'; link.href = url;
 }

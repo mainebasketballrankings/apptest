@@ -23,7 +23,7 @@ concurrency:
 jobs:
   site:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -43,12 +43,26 @@ jobs:
           # The public, read-only key every page on the site already uses.
           SUPABASE_SERVICE_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ0d3VwZW5xaWVlc29rdG9uYnpnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI0MTA0MzgsImV4cCI6MjA4Nzk4NjQzOH0.OqkqF7NXr5LBQsQ0sl6S2o-kzQqbtBlRCLFszRnUoHA
           SEO_OUTPUT_ROOT: ${{ runner.temp }}/pages
+          GHOST_DATA_FILE: ${{ runner.temp }}/ghost.json
           TZ: America/New_York
         run: |
           python -m pip install --quiet requests
           mkdir -p "$SEO_OUTPUT_ROOT"
           python seo-build/generate_seo_pages.py
           cp -r "$SEO_OUTPUT_ROOT"/. .
+
+      # Real pages on mainebasketballrankings.com for the teams in seo-build/ghost_teams.txt.
+      # Does nothing until the GHOST_ADMIN_KEY secret exists.
+      - name: Update the team pages on the main site
+        id: ghost
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          GHOST_ADMIN_KEY: ${{ secrets.GHOST_ADMIN_KEY }}
+          GHOST_DATA_FILE: ${{ runner.temp }}/ghost.json
+          SITE_DIR: .
+        run: python seo-build/ghost_pages.py
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
@@ -59,7 +73,7 @@ jobs:
 
       # The site is already online by now. This only turns the run red so a broken build gets noticed.
       - name: Say so if the pages didn't build
-        if: steps.build.outcome == 'failure'
+        if: steps.build.outcome == 'failure' || steps.ghost.outcome == 'failure'
         run: |
-          echo "::error::The site is online, but the team and player pages were not rebuilt. See the build step."
+          echo "::error::The site is online, but some team or player pages were not updated. See the steps above."
           exit 1

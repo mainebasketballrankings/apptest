@@ -184,6 +184,7 @@ SPORTS = [
 ]
 
 
+GHOST_DATA = []
 ONE_GENDER = {"Baseball", "Softball", "Football", "Field Hockey", "Volleyball"}
 
 
@@ -714,6 +715,13 @@ def build_team_page(sport_config, team_id, team, class_name, region, snapshot, s
         roster_section=build_roster_section(team_id, players, seo_players), more_section=more,
         json_ld=json.dumps(ld, indent=2).replace("</", "<\\/"), team_id=team_id,
     )
+    if sport_config["key"] == "basketball":        # ghost_pages.py turns these into pages on the main site
+        GHOST_DATA.append({
+            "slug": slug, "team_id": team_id, "title": title, "description": description, "heading": f"{full} {label}",
+            "intro": escape(intro), "meta": meta, "season": SEASON_LONG, "ld": ld, "more": more,
+            "schedule": build_schedule_rows(schedule, team_page_slugs_by_id),
+            "roster": build_roster_section(team_id, players, seo_players), "plays": bool(schedule),
+        })
     return slug, html, (done[-1]["date"] if done else None)
 
 
@@ -926,6 +934,10 @@ def main():
     with open(os.path.join(OUTPUT_ROOT, "sitemap.xml"), "w") as f:
         f.write(sitemap_xml)
     print("wrote sitemap.xml")
+
+    if os.environ.get("GHOST_DATA_FILE"):
+        with open(os.environ["GHOST_DATA_FILE"], "w") as f:
+            json.dump(GHOST_DATA, f)
 
     print(f"\nTotal: {len(all_divisions)} rankings pages, {total_team_pages} team pages, {len(player_urls)} player pages")
     print(f"Written into: {OUTPUT_ROOT}")

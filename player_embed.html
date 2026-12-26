@@ -368,7 +368,7 @@ async function load() {
     return;
   }
 
-  const [ath, rows, awards, vids, titles, coaching, wins, adAt, photo, recT, recR, recG, coachAw] = await Promise.all([
+  const [ath, rows, awards, vids, titles, coaching, wins, adAt, photo, recT, recR, recG, coachAw, career] = await Promise.all([
     sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year,placeholder,slug,played_at,now_doing`),
     sb(`players?athlete_id=eq.${aid}&select=${PLAYER_COLS},teams(id,school_name,gender,logo_url,team_class,team_region)&order=season_year.desc`),
     sb(`athlete_awards?athlete_id=eq.${aid}&select=season_year,award,detail,school,sport_id&order=season_year.desc,award.asc`).catch(() => []),
@@ -382,7 +382,9 @@ async function load() {
     sb(`regular_records?athlete_id=eq.${aid}&rank=eq.1&select=category,school,season_year,value,opponent,gender`).catch(() => []),
     sb(`single_game_points?athlete_id=eq.${aid}&order=value.desc&limit=1&select=school,season_year,value,rank,opponent,date_text,gender`).catch(() => []),
     sb(`coach_awards?athlete_id=eq.${aid}&select=season_year,award,detail,school,sport_id,gender`).catch(() => []),
+    sb(`athlete_career?athlete_id=eq.${aid}&select=id,kind,place,role,sport,current,url&order=from_year.asc.nullsfirst,created_at.asc`).catch(() => []),
   ]);
+  CAREER = Array.isArray(career) ? career : [];
   TITLES = titles;
   RECORDS = { tourney: recT || [], regular: recR || [], big: recG || [] };
   PHOTO = photo && photo[0] ? photo[0].path : '';
@@ -548,11 +550,11 @@ async function updateLink(ath, rows) {
   const [btn, box] = wrap.children;
   const open = () => { btn.hidden = true; MBRPageUpdate(box, { url: SB_URL, key: SB_KEY, id: ath.id, name: ath.name, gender: ath.gender, gradYear: ath.grad_year, cur: CUR,
     rows: rows.filter(r => r.team.team_region !== 'Lobster Bowl' && r.team.team_class !== 'ALL').map(r => ({ id: r.id, season_year: r.season_year, school: r.team.school_name, sport: SPORT_LABEL[r.sport] || '', number: r.number, height: r.height, position: r.position })),
-    sports: Object.entries(SPORT_IDS).map(([k, id]) => [id, k, SPORT_LABEL[k]]), onClose: () => { box.innerHTML = ''; btn.hidden = false; btn.focus(); } }); };
+    sports: Object.entries(SPORT_IDS).map(([k, id]) => [id, k, SPORT_LABEL[k]]), career: CAREER, onClose: () => { box.innerHTML = ''; btn.hidden = false; btn.focus(); } }); };
   btn.onclick = () => {
     if (window.MBRPageUpdate) return open();
     btn.disabled = true;
-    const sc = document.createElement('script'); sc.src = 'mbr-page-update.js?v=1';
+    const sc = document.createElement('script'); sc.src = 'mbr-page-update.js?v=2';
     sc.onload = () => { btn.disabled = false; open(); };
     sc.onerror = () => { btn.disabled = false; btn.textContent = "Couldn't open the form. Tap to try again"; sc.remove(); };
     document.head.appendChild(sc);
@@ -613,7 +615,8 @@ function awardRank(a) {
   if (/Gatorade/.test(n)) return 2;
   if (/^All-America$/.test(n)) return 2.1;
   if (/(MSCA|USC State) Player of the Year/.test(n)) return 2.2;
-  if (/^Wooden Award|^(Maine|USC Region 1) Coach of the Year$/.test(n)) return 1.9;
+  if (/^USC National Coach of the Year$/.test(n)) return 1.8;
+  if (/^Wooden Award|^(Maine|USC Region 1|NFHS Section 1) Coach of the Year$/.test(n)) return 1.9;
   if (/^(MABC|MSCA) Coach of the Year$/.test(n)) return 2.95;
   if (/^All-New England$/.test(n)) return 2.9;
   if (/All-(State|Maine)/.test(n)) return 3 + (/Second/.test(d) ? 0.2 : /Third/.test(d) ? 0.4 : 0);
@@ -686,8 +689,22 @@ function awardsHtml(list, showSchool) {
   }).join('')}</div>`;
 }
 
+// After high school: "Now playing at USM", "Now women's basketball head coach at UMaine", "Played at Duke".
+let CAREER = [];
+function careerHtml(past) {
+  const place = c => c.url && /^https:\/\//.test(c.url) ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.place)}</a>` : esc(c.place);
+  const sport = c => c.sport && c.sport !== 'Basketball' ? ` ${esc(c.sport.toLowerCase())}` : '';
+  const now = CAREER.filter(c => c.current).map(c => c.kind === 'college' ? `playing${sport(c)} at ${place(c)}` : c.kind === 'pro' ? `playing${sport(c)} for ${place(c)}` : c.role ? `${esc(c.role)} at ${place(c)}` : `coaching${sport(c)} at ${place(c)}`);
+  const list = (kind, verb, prep) => {   // one line per sport
+    const rows = CAREER.filter(c => !c.current && c.kind === kind);
+    return [...new Set(rows.map(c => c.sport))].map(s => { const r = rows.filter(c => c.sport === s); return `${verb}${sport(r[0])} ${prep} ${r.map(place).join(', ')}`; });
+  };
+  return (past ? [...list('pro', 'Played', 'for'), ...list('college', 'Played', 'at'), ...list('coach', 'Coached', 'at')] : now.map(t => `Now ${t}`)).map(t => `<div class="p-prev p-coach">${t}</div>`).join('');
+}
+
 // Former player who's a head coach now (or was, if this season has no entry).
-function coachHtml() {
+function coachHtml() { return careerHtml() + hsCoachHtml() + careerHtml(true); }
+function hsCoachHtml() {
   const ad = AD_AT.length ? `<div class="p-prev p-coach">Now athletic director at ${AD_AT.map(n =>
     `<a href="${SITE}/school/?school=${encodeURIComponent(n.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, ''))}" target="_blank" rel="noopener">${esc(n)}</a>`).join(', ')}</div>` : NOW_DOING ? `<div class="p-prev p-coach">Now ${esc(NOW_DOING)}</div>` : '';
   if (!COACHING.length) return ad;

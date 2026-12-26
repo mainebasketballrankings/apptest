@@ -29,7 +29,9 @@
     box.innerHTML = `<form class="pu" novalidate><h2>Update this page</h2><p class="sm">Tell us what's missing or wrong for ${esc(o.name)}. We check everything before it goes on the page.</p>
       ${rows.length ? `<h3>Seasons on this page</h3>${rows.map(r => `<div class="r" data-k="season" data-pid="${esc(r.id)}"><div class="w t">${season(r.season_year)} ${esc(r.school)} ${esc(r.sport)}</div>${details(r)}</div>`).join('')}` : ''}
       <h3>Other seasons played</h3><div data-list="play"></div><button type="button" data-add="play">Add seasons played</button>
-      <h3>Head coaching</h3><div data-list="coach"></div><button type="button" data-add="coach">Add a coaching job</button>
+      <h3>After high school</h3>${(o.career || []).filter(c => c.current).map(c => `<div class="r" data-k="left" data-cid="${esc(c.id)}"><div class="w t">${esc(c.role || (c.kind === 'coach' ? 'Coaching' : 'Playing'))}, ${esc(c.place)}</div><label><span>Still there?</span><select name="still"><option>Yes</option><option>No</option></select></label></div>`).join('')}
+      <div data-list="after"></div><button type="button" data-add="after">Add college, pro or a job</button>
+      <h3>High school head coaching</h3><div data-list="coach"></div><button type="button" data-add="coach">Add a coaching job</button>
       <h3>Anything else</h3><div class="r" style="border:0;padding-top:0">${f('Graduation year', 'grad', 'inputmode="numeric" maxlength="4" autocomplete="off"', o.gradYear)}
         <label class="w"><span>Something else we should fix</span><textarea name="other" rows="3" maxlength="600"></textarea></label></div>
       <h3>About you</h3><div class="r" style="border:0;padding-top:0">${f('Your name', 'who', 'autocomplete="name" maxlength="100"')}${f('Your email', 'mail', 'type="email" autocomplete="email" maxlength="200"')}
@@ -42,6 +44,17 @@
 
     const add = k => {
       const d = document.createElement('div'); d.className = 'r'; d.dataset.k = k;
+      if (k === 'after') {
+        d.innerHTML = `<div class="w t"><span>After high school</span><button type="button" class="x" data-x>Remove</button></div>
+          <label><span>What</span><select name="kind"><option value="">Choose</option><option value="college">Played in college</option><option value="pro">Played pro</option><option value="coach">College or pro coach</option><option value="work">Other job</option></select></label>
+          <label><span>Now or in the past?</span><select name="now"><option value="">Choose</option><option value="1">Now</option><option value="0">In the past</option></select></label>
+          <label class="w"><span>College, team or employer</span><input name="place" maxlength="80" autocomplete="off"></label>
+          <label data-s><span>Sport</span><select name="sport">${sports}</select></label>
+          <label data-t hidden><span>Job title</span><input name="role" maxlength="80" autocomplete="off"></label>
+          <label class="w"><span>Link to a roster, stats or bio (optional)</span><input name="url" type="url" maxlength="400" placeholder="https://" autocomplete="off"></label>`;
+        form.querySelector('[data-list="after"]').appendChild(d); d.querySelector('select').focus();
+        return;
+      }
       d.innerHTML = `<div class="w t"><span>${k === 'play' ? 'Played' : 'Coached'}</span><button type="button" class="x" data-x>Remove</button></div>
         <label class="w"><span>School</span><input name="school" list="pu-schools" maxlength="60" autocomplete="off"></label>
         <label><span>Sport</span><select name="sport">${sports}</select></label>${k === 'coach' || !o.gender ? '<label data-g hidden><span>Team</span><select name="gender"><option value="">Choose</option><option>Boys</option><option>Girls</option></select></label>' : ''}
@@ -55,6 +68,7 @@
       if ('cancel' in b.dataset) o.onClose();
     });
     form.addEventListener('change', e => {
+      if (e.target.name === 'kind') { const r = e.target.closest('.r'), v = e.target.value; r.querySelector('[data-s]').hidden = v === 'work'; r.querySelector('[data-t]').hidden = v !== 'coach' && v !== 'work'; return; }
       if (e.target.name !== 'sport') return;
       const g = e.target.closest('.r').querySelector('[data-g]'); if (g) g.hidden = !e.target.selectedOptions[0].dataset.two;
     });
@@ -65,6 +79,16 @@
       const items = [];
       form.querySelectorAll('[data-k]').forEach(d => {
         const v = n => { const x = d.querySelector(`[name="${n}"]`); return x ? x.value.trim() : ''; }, k = d.dataset.k;
+        if (k === 'left') { if (v('still') === 'No') items.push({ k, cid: d.dataset.cid }); return; }
+        if (k === 'after') {
+          if (![...d.querySelectorAll('input,select')].some(x => x.value.trim())) return;
+          const kind = v('kind'), url = v('url') && !/^[a-z]+:/i.test(v('url')) ? `https://${v('url')}` : v('url').replace(/^http:/i, 'https:');
+          if (!kind || !v('now') || !v('place')) throw new Error("Please say what they did, where, and if it's now or in the past");
+          if (kind !== 'work' && !v('sport')) throw new Error('Please choose the sport');
+          if (kind === 'work' && !v('role')) throw new Error('Please add the job title');
+          items.push(Object.assign({ k, kind, place: v('place'), now: v('now') === '1' }, kind !== 'work' ? { sport_id: v('sport') } : {}, (kind === 'coach' || kind === 'work') && v('role') ? { role: v('role') } : {}, url ? { url } : {}));
+          return;
+        }
         if (k === 'season') {
           const r = rows.find(x => x.id === d.dataset.pid), it = { k, pid: r.id };
           if (v('number') !== String(r.number == null ? '' : r.number).trim() && v('number')) it.number = number(v('number'));

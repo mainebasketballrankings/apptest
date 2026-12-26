@@ -70,6 +70,7 @@
   .matchup{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;margin-top:6px;}
   .team{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;min-width:0;}
   .crest{width:52px;height:52px;border-radius:50%;object-fit:contain;background:#f3f1ea;border:1px solid var(--line);display:grid;place-items:center;font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:17px;color:var(--ink-soft);overflow:hidden;}
+  .crest.has-img{border:0;border-radius:0;background:none;overflow:visible;}
   .team .tn{font-family:'Playfair Display',serif;font-weight:700;font-size:15px;line-height:1.15;}
   .team .sc{font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:34px;line-height:.9;}
   .team.h .sc{color:var(--home);} .team.a .sc{color:var(--away);}
@@ -204,8 +205,8 @@ function initials(n){return (n||'').split(/\s+/).map(w=>w[0]).join('').slice(0,3
 function gLabel(t){const g=(t&&t.gender)||'';return /girl/i.test(g)?' Girls':/boy/i.test(g)?' Boys':'';}
 function teamName(t){return (t&&t.school_name?t.school_name:'')+gLabel(t);}
 function crest(el,url,name){
-  el.textContent=initials(name);
-  if(url){const img=new Image();img.onload=()=>{el.innerHTML='';img.style.cssText='width:100%;height:100%;object-fit:contain;';el.appendChild(img);};img.onerror=()=>{};img.src=url;}
+  el.textContent=initials(name);el.classList.remove('has-img');
+  if(url){const img=new Image();img.onload=()=>{el.innerHTML='';el.classList.add('has-img');img.style.cssText='width:100%;height:100%;object-fit:contain;';el.appendChild(img);};img.onerror=()=>{};img.src=url;}
 }
 function localDate(d){d=d||new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
 function addDays(iso,n){const d=new Date(iso+'T12:00:00');d.setDate(d.getDate()+n);return localDate(d);}

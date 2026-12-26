@@ -190,7 +190,7 @@ const SPORT_LABEL = { basketball: 'Basketball', football: 'Football', baseball: 
   soccer: 'Soccer', field_hockey: 'Field Hockey', lacrosse: 'Lacrosse', volleyball: 'Volleyball' };
 const SPORT_ORDER = ['basketball', 'football', 'soccer', 'field_hockey', 'volleyball', 'baseball', 'softball', 'lacrosse'];
 const CUR = window.MBR_SEASON ? MBR_SEASON.current() : (new Date().getMonth() >= 6 ? new Date().getFullYear() + 1 : new Date().getFullYear());
-const seasonLabel = y => window.MBR_SEASON ? MBR_SEASON.label(y) : `${String((y - 1) % 100).padStart(2, '0')}-${String(y % 100).padStart(2, '0')}`;
+const seasonLabel = y => y < 1950 ? `${y - 1}-${String(y % 100).padStart(2, '0')}` : window.MBR_SEASON ? MBR_SEASON.label(y) : `${String((y - 1) % 100).padStart(2, '0')}-${String(y % 100).padStart(2, '0')}`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const qp = n => new URLSearchParams(location.search).get(n);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -362,7 +362,7 @@ async function load() {
     return;
   }
 
-  const [ath, rows, awards, vids, titles, coaching, wins, adAt, photo, recT, recR] = await Promise.all([
+  const [ath, rows, awards, vids, titles, coaching, wins, adAt, photo, recT, recR, recG] = await Promise.all([
     sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year,placeholder,slug,played_at`),
     sb(`players?athlete_id=eq.${aid}&select=${PLAYER_COLS},teams(id,school_name,gender,logo_url,team_class,team_region)&order=season_year.desc`),
     sb(`athlete_awards?athlete_id=eq.${aid}&select=season_year,award,detail,school,sport_id&order=season_year.desc,award.asc`).catch(() => []),
@@ -374,9 +374,10 @@ async function load() {
     sb(`athlete_photos?athlete_id=eq.${aid}&select=path`).catch(() => []),
     sb(`tourney_records_all?athlete_id=eq.${aid}&is_current=is.true&select=region,class,category,school,season_year,value,gender`).catch(() => []),
     sb(`regular_records?athlete_id=eq.${aid}&rank=eq.1&select=category,school,season_year,value,opponent,gender`).catch(() => []),
+    sb(`single_game_points?athlete_id=eq.${aid}&order=value.desc&limit=1&select=school,season_year,value,rank,opponent,date_text,gender`).catch(() => []),
   ]);
   TITLES = titles;
-  RECORDS = { tourney: recT || [], regular: recR || [] };
+  RECORDS = { tourney: recT || [], regular: recR || [], big: recG || [] };
   PHOTO = photo && photo[0] ? photo[0].path : '';
   // Link a school they played for only if it has a page (Milo, Williams and others don't).
   const played = (ath[0] && ath[0].played_at) || [];
@@ -396,7 +397,7 @@ async function load() {
       const t = (await sb(`teams?id=eq.${now.team_id}&select=logo_url`).catch(() => []))[0];
       COACH_LOGO = t && t.logo_url ? (window.MBREmbed ? MBREmbed.normalizeLogoUrl(t.logo_url) : t.logo_url) : '';
     }
-    if (ath[0] && ((awards && awards.length) || COACHING.length || RECORDS.tourney.length)) { renderHistorical(ath[0], awards || []); return; }
+    if (ath[0] && ((awards && awards.length) || COACHING.length || RECORDS.tourney.length || RECORDS.big.length)) { renderHistorical(ath[0], awards || []); return; }
     document.getElementById('app').innerHTML = `<div class="empty-state">We couldn't find that player.</div>`; return;
   }
   rows.forEach(r => { r.sport = SPORT_BY_ID[r.sport_id] || 'other'; r.team = r.teams || {}; });
@@ -479,7 +480,7 @@ async function load() {
 let STATE = null;
 let VIDEOS = [];
 let TITLES = [];
-let RECORDS = { tourney: [], regular: [] };   // records this player holds right now
+let RECORDS = { tourney: [], regular: [], big: [] };   // records this player holds right now
 // "Boys Basketball", but just "Football": some sports only have one side.
 const teamName = c => { const s = SPORT_BY_ID[c.sport_id]; return esc(`${/football|baseball|softball|field/.test(s) ? '' : `${c.gender} `}${SPORT_LABEL[s] || ''}`); };
 let COACHING = [];
@@ -757,16 +758,19 @@ function recordsHtml() {
   out.sort((a, b) => a[0] - b[0]);
   RECORDS.regular.forEach(r => {
     if (seen.has(r.category)) return; seen.add(r.category);
-    out.push([2, chip(`view=regular&gender=${r.gender}`, r.value, `${noun[r.category]}, reg. season game`, `${seasonLabel(r.season_year)}`, `Most in a regular season game in the box scores on this site, vs. ${r.opponent}`)]);
+    out.push([2, chip(`view=regular&gender=${r.gender}`, r.value, `${noun[r.category]}, reg. season game`, seasonLabel(r.season_year), `Most on file in a regular season game${r.opponent ? ', vs. ' + r.opponent : ''}`)]);
   });
+  // Best 45-point game, unless a points record above already says it
+  const g = RECORDS.big[0];
+  if (g && !RECORDS.regular.some(r => r.category === 'Points') && !RECORDS.tourney.some(r => r.category === 'Points, game' && r.value === g.value)) out.push([3, chip(`view=big&gender=${g.gender}`, g.value, 'points in a game', `No. ${g.rank} all time`, `One of the biggest scoring games on file${g.opponent ? ', vs. ' + g.opponent : ''}${g.date_text ? ', ' + g.date_text : ''}`)]);
   return out.length ? `<div class="records"><span class="lbl">Records</span>${out.map(x => x[1]).join('')}</div>` : '';
 }
 
 // A kid we only know from award lists (BDN All-Maine, Mr./Miss, HOF) — no roster yet.
 function renderHistorical(ath, awards) {
-  const heldAt = RECORDS.tourney.map(x => ({ school: x.school, season_year: x.season_year }));
+  const heldAt = [...RECORDS.tourney, ...RECORDS.big].map(x => ({ school: x.school, season_year: x.season_year }));
   const schools = [...new Set([...awards, ...heldAt].filter(a => a.school).sort((x, y) => x.season_year - y.season_year).map(a => a.school))];
-  const playing = [...awards.filter(a => awardRank(a) !== 5), ...heldAt].map(a => a.season_year);
+  const playing = [...awards.filter(a => awardRank(a) !== 5), ...heldAt].map(a => a.season_year).filter(Boolean);
   const span = playing.length ? (Math.min(...playing) === Math.max(...playing) ? seasonLabel(playing[0]) : `${seasonLabel(Math.min(...playing))} to ${seasonLabel(Math.max(...playing))}`) : '';
   const initials = ath.name.replace(/[“”"]/g, '').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
   document.title = `${ath.name} — Maine Basketball Rankings`;

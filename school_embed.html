@@ -78,9 +78,14 @@
     .hof { border: 1px solid var(--border); border-radius: 10px; }
     .hof-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; align-items: baseline; padding: 10px 16px; border-bottom: 1px solid #f0f0f0; }
     .hof-row:last-child { border-bottom: none; }
+    .hof-row[hidden] { display: none; }
     .hof-row b { font-weight: 600; font-size: 15px; }
     .hof-row .how { grid-column: 1; font-size: 14px; color: var(--gray); }
     .hof-row .yr { grid-row: 1; grid-column: 2; font-size: 14px; color: var(--gray); white-space: nowrap; }
+
+    .more { display: block; width: 100%; font: 600 14px 'Barlow', sans-serif; color: var(--green); background: none; border: 0; border-radius: 0 0 10px 10px; padding: 11px 16px; text-align: left; cursor: pointer; }
+    .more:hover { background: #f0faf5; }
+    .more:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
 
     /* Teams */
     .teams { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
@@ -278,6 +283,33 @@ function teamHtml(t) {
 }
 function clock(t) { const m = String(t).match(/^(\d{1,2}):(\d{2})/); if (!m) return t; const h = +m[1]; return /[ap]m/i.test(t) ? t : `${h % 12 || 12}:${m[2]} ${h < 12 ? 'AM' : 'PM'}`; }
 
+// ── Top players ─────────────────────────────────────────────────────────────
+// Statewide award winners (winners only, not finalists) and career milestones.
+const TOP = ['Mr. Basketball', 'Miss Basketball', 'Fitzpatrick Trophy', 'Miss Softball', 'John Winkin Award', 'Gatorade POTY', '2,000 Points', '1,000 Points', '100 Goals'];
+const TROPHY = TOP.slice(0, 5), TOP_SHOWN = 8;
+function topHtml(name, rows) {
+  const by = {};
+  rows.filter(r => r.athletes && TOP.includes(r.award) && !(TROPHY.includes(r.award) && r.detail)).forEach(r => (by[r.athlete_id] = by[r.athlete_id] || { id: r.athlete_id, n: r.athletes.name, a: [] }).a.push(r));
+  const list = Object.values(by).map(x => {
+    const has = {};
+    x.a.forEach(r => { const k = r.award + (r.award === 'Gatorade POTY' ? '|' + r.sport_id : ''); (has[k] = has[k] || []).push(r); });
+    if (has['2,000 Points']) delete has['1,000 Points'];
+    const keys = Object.keys(has).sort((a, b) => TOP.indexOf(a.split('|')[0]) - TOP.indexOf(b.split('|')[0]));
+    const what = keys.map(k => {
+      const w = k.split('|')[0], l = has[k], num = l.map(r => r.detail).find(d => /^[\d,]+$/.test(d || ''));
+      if (/ Points$/.test(w)) return `${num || w.split(' ')[0]} career points`;
+      if (w === '100 Goals') return `${num || 100} career goals`;
+      const n = new Set(l.map(r => r.season_year)).size;
+      return (w === 'Gatorade POTY' ? `Gatorade Player of the Year${SPORTS[l[0].sport_id] ? ` in ${SPORTS[l[0].sport_id][1].toLowerCase()}` : ''}` : w) + (n > 1 ? ` (${n} times)` : '');
+    });
+    const at = [...new Set(x.a.map(r => r.school))].filter(n => n !== name), yrs = [...new Set(x.a.map(r => r.season_year))].sort((a, b) => a - b);
+    return { x, what: what.join(', ') + (at.length ? ` at ${at.join(', ')}` : ''), yr: yrs[yrs.length - 1], rank: Math.min(...keys.map(k => { const i = TOP.indexOf(k.split('|')[0]); return i < 6 ? 0 : i === 6 ? 1 : 2; })) };
+  }).sort((a, b) => a.rank - b.rank || b.yr - a.yr || a.x.n.localeCompare(b.x.n));
+  if (!list.length) return '';
+  return `<section><h2>Top players</h2><div class="hof">${list.map((t, i) => `<div class="hof-row"${i >= TOP_SHOWN ? ' hidden' : ''}><b>${personLink(t.x.id, t.x.n)}</b><span class="how">${esc(t.what)}</span><span class="yr">${label2(t.yr)}</span></div>`).join('')}${list.length > TOP_SHOWN ? `<button type="button" class="more" id="top-more">Show all ${list.length}</button>` : ''}</div></section>`;
+}
+document.addEventListener('click', e => { if (e.target.id !== 'top-more') return; e.target.parentNode.querySelectorAll('.hof-row[hidden]').forEach(x => { x.hidden = false; }); e.target.remove(); });
+
 async function load() {
   const slug = slugOf(new URLSearchParams(location.search).get('school') || '');
   if (!slug) return everySchool();
@@ -297,12 +329,13 @@ async function load() {
     soft(sb(`team_coaches?team_id=in.${idl}&season_year=in.(${LAST},${CUR})&select=team_id,season_year,head_coach`)),
   ]);
   const s = info[0] || null, prev = (s && s.predecessors) || [];
-  const [gold, prevTeams, hof, hofTeams, people] = await Promise.all([
+  const [gold, prevTeams, hof, hofTeams, people, stars] = await Promise.all([
     soft(sb(`state_champions?school_name=in.${inList([name, ...prev])}&select=school_name,sport_id,gender,season_year&limit=1000`)),
     prev.length ? soft(sb(`teams?school_name=in.${inList(prev)}&owner_id=is.null&is_hidden=is.false&select=school_name`)) : [],
     soft(sb(`hall_of_fame?schools=ov.${encodeURIComponent('{' + [name, ...prev].map(n => `"${n}"`).join(',') + '}')}&select=name,class_year,category,roles,athlete_id`)),
     soft(sb(`hall_of_fame_teams?school_name=in.${inList([name, ...prev])}&select=school_name,sport_id,gender,season_year,class_year`)),
     soft(sb(`athlete_coaching?team_id=in.${idl}&season_year=in.(${LAST},${CUR})&select=athlete_id,team_id,season_year,coach_name`)),
+    soft(sb(`athlete_awards?school=in.${inList([name, ...prev])}&award=in.${inList(TOP)}&select=athlete_id,award,detail,season_year,school,sport_id,athletes(name)&limit=1000`)),
   ]);
   PAST_TEAMS = new Set(prevTeams.map(t => t.school_name));
   if (s && /^#[0-9a-f]{6}$/i.test(s.display_color || '')) document.documentElement.style.setProperty('--school', s.display_color);
@@ -335,6 +368,7 @@ async function load() {
     + group(`In season, ${label(CUR)}`, now)
     + goldHtml(name, prev, gold)
     + hofHtml([name, ...prev.filter(p => !PAST_TEAMS.has(p))], hof, hofTeams, teams)
+    + topHtml(name, stars.filter(r => !PAST_TEAMS.has(r.school)))
     + group(`Finished, ${label(CUR)}`, over)
     + group(wait.every(c => c.s[2] === 'spring') ? `Spring sports, last season` : `Last season`, wait)
     + (old.length ? `<section class="past"><h2>${cards.length ? 'Past teams' : 'Teams'}</h2>${old.map(t => `<a href="${teamUrl(t.id, lastYears[t.id])}" target="_top">${sportName(SPORTS[t.sport_id], t.gender)} (last season ${label2(lastYears[t.id])})</a>`).join('')}</section>` : '');
@@ -344,13 +378,14 @@ async function load() {
 load().catch(e => { console.error(e); app.innerHTML = '<div class="state">Something went wrong loading this school. Try refreshing.</div>'; });
 
 // ── Find a school ───────────────────────────────────────────────────────────
-// Matches the school's name, town, mascot or the schools it replaced.
+// Matches the school's name, town, mascot or the schools it replaced. A closed
+// school comes up as itself and as the school it's part of now.
 (function () {
   const input = document.getElementById('find'), box = document.getElementById('find-list');
   const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\bmt\b/g, 'mount').replace(/\bsaint\b/g, 'st').replace(/\s+/g, ' ').trim();
   const starts = (t, q) => t.startsWith(q) || t.includes(' ' + q);
   let list = null, sel = -1;
-  const get = () => list = list || sb('schools?select=school_name,mascot,town,predecessors&order=school_name.asc').catch(e => { list = null; throw e; });
+  const get = () => list = list || sb('school_search?select=school_name,mascot,town,predecessors,now_part_of&order=school_name.asc').catch(e => { list = null; throw e; });
   const open = on => { box.classList.toggle('open', on); input.setAttribute('aria-expanded', on); sel = -1; };
   async function run() {
     const q = norm(input.value);
@@ -361,8 +396,8 @@ load().catch(e => { console.error(e); app.innerHTML = '<div class="state">Someth
     const hits = [];
     rows.forEach(r => {
       const n = norm(r.school_name), old = (r.predecessors || []).find(p => starts(norm(p), q));
-      const rank = n.startsWith(q) ? 0 : starts(n, q) ? 1 : old ? 2 : starts(norm(r.town), q) ? 3 : starts(norm(r.mascot), q) ? 4 : q.length > 2 && n.includes(q) ? 5 : -1;
-      if (rank >= 0) hits.push({ r, rank, note: rank === 2 ? `Formerly ${old}` : [r.mascot, r.town].filter(Boolean).join(' · ') });
+      const rank = n.startsWith(q) ? 0 : starts(n, q) ? 1 : old || starts(norm(r.now_part_of), q) ? 2 : starts(norm(r.town), q) ? 3 : starts(norm(r.mascot), q) ? 4 : q.length > 2 && n.includes(q) ? 5 : -1;
+      if (rank >= 0) hits.push({ r, rank, note: r.now_part_of ? `Now part of ${r.now_part_of}` : rank === 2 ? `Formerly ${old}` : [r.mascot, r.town].filter(Boolean).join(' · ') });
     });
     hits.sort((a, b) => a.rank - b.rank || a.r.school_name.localeCompare(b.r.school_name));
     box.innerHTML = hits.slice(0, 8).map(h => `<a role="option" target="_top" href="${SITE}/school/?school=${slugOf(h.r.school_name)}"><b>${esc(h.r.school_name)}</b><span>${esc(h.note)}</span></a>`).join('') || '<p>No schools found.</p>';

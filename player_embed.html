@@ -106,6 +106,8 @@
     .vid-ttl { font-size: 14px; line-height: 1.3; margin-top: 6px; }
     .vid-dt { font-size: 12px; color: var(--lgray); margin-top: 2px; }
     .vids-more { margin-top: 10px; padding: 6px 14px; border: 1px solid #ccc; border-radius: 6px; background: #fff; font: inherit; font-size: 13px; cursor: pointer; }
+    .pu-link { margin-top: 26px; font: 600 14px 'Barlow', sans-serif; color: var(--green); background: none; border: 0; padding: 6px 0; cursor: pointer; }
+    .pu-link:hover { text-decoration: underline; }
     .hist-note { margin-top: 18px; color: var(--lgray); font-size: 14px; }
     .sport-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 16px; }
     .sport-tab { font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 13px; letter-spacing: .4px; text-transform: uppercase; padding: 5px 14px; border-radius: 20px; border: 1.5px solid var(--green); color: var(--green); background: #fff; cursor: pointer; }
@@ -519,11 +521,37 @@ function render(ath, rows, log, oppName, awards) {
   if (sports.length > 1) html += `<div class="sport-tabs">${sports.map(s => `<button class="sport-tab${s === sport ? ' on' : ''}" data-sport="${s}">${SPORT_LABEL[s]}</button>`).join('')}</div>`;
   html += `<div id="sportBody">${sportBody(sport)}</div>${coachSeasonsHtml()}`;
   document.getElementById('app').innerHTML = html;
+  updateLink(ath, rows);
   document.querySelectorAll('.sport-tab').forEach(b => b.addEventListener('click', () => {
     document.querySelectorAll('.sport-tab').forEach(x => x.classList.toggle('on', x === b));
     document.getElementById('pHead').innerHTML = headHtml(b.dataset.sport);
     document.getElementById('sportBody').innerHTML = sportBody(b.dataset.sport);
   }));
+}
+
+// "Update this page", for former players and coaches. Current players go through
+// their coach, so they don't get the link. The form itself loads only when it's tapped.
+async function updateLink(ath, rows) {
+  if (!ath.id || (ath.grad_year && ath.grad_year >= CUR) || rows.some(r => r.season_year >= CUR)) return;
+  try {
+    const r = await fetch(`${SB_URL}/rest/v1/rpc/page_update_ok`, { method: 'POST', headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_athlete: ath.id }) });
+    if (!r.ok || (await r.json()) !== true) return;
+  } catch (e) { return; }
+  const wrap = document.createElement('div');
+  wrap.innerHTML = '<button type="button" class="pu-link">Is this you? Update this page</button><div></div>';
+  document.getElementById('app').appendChild(wrap);
+  const [btn, box] = wrap.children;
+  const open = () => { btn.hidden = true; MBRPageUpdate(box, { url: SB_URL, key: SB_KEY, id: ath.id, name: ath.name, gender: ath.gender, gradYear: ath.grad_year, cur: CUR,
+    rows: rows.filter(r => r.team.team_region !== 'Lobster Bowl' && r.team.team_class !== 'ALL').map(r => ({ id: r.id, season_year: r.season_year, school: r.team.school_name, sport: SPORT_LABEL[r.sport] || '', number: r.number, height: r.height, position: r.position })),
+    sports: Object.entries(SPORT_IDS).map(([k, id]) => [id, k, SPORT_LABEL[k]]), onClose: () => { box.innerHTML = ''; btn.hidden = false; btn.focus(); } }); };
+  btn.onclick = () => {
+    if (window.MBRPageUpdate) return open();
+    btn.disabled = true;
+    const sc = document.createElement('script'); sc.src = 'mbr-page-update.js?v=1';
+    sc.onload = () => { btn.disabled = false; open(); };
+    sc.onerror = () => { btn.disabled = false; btn.textContent = "Couldn't open the form. Tap to try again"; sc.remove(); };
+    document.head.appendChild(sc);
+  };
 }
 
 // Header for one sport: that sport's school, number, position and height.
@@ -802,6 +830,7 @@ function renderHistorical(ath, awards) {
   </div>
   ${videosHtml()}
   ${coachSeasonsHtml() || '<div class="hist-note">No game stats on file for this player yet.</div>'}`;
+  updateLink(ath, []);
 }
 
 function sportBody(sport) {

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>Page updates | Maine Basketball Rankings</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--green:#1a7a4a;--red:#c0392b;--amber:#a15c00;--gray:#555;--line:#e2e2e2;--bg:#f3f3f3}
+body{font-family:'Barlow',sans-serif;background:var(--bg);color:#111;font-size:15px;line-height:1.45}
+.page{max-width:1000px;margin:0 auto;padding:22px 16px 90px}
+h1{font:800 28px 'Barlow Condensed',sans-serif}
+h2{font:800 19px 'Barlow Condensed',sans-serif}
+.sub{color:var(--gray);margin:2px 0 18px}
+.box{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.box>h2{margin-bottom:10px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+input[type=text],input[type=email],select{font:500 16px 'Barlow',sans-serif;border:1px solid #ccc;border-radius:6px;padding:9px 10px;background:#fff;max-width:100%}
+button{font:700 15px 'Barlow Condensed',sans-serif;border:1px solid #ccc;background:#fff;border-radius:6px;padding:9px 14px;cursor:pointer;color:#111}
+button.go{background:var(--green);border-color:var(--green);color:#fff}
+button.bad{color:var(--red)}
+button.small{padding:6px 10px;font-size:14px}
+button:disabled{opacity:.5;cursor:default}
+.note{font-size:14px;color:var(--gray)}
+.msg{margin-top:10px;font-weight:600}
+.msg.ok{color:var(--green)}.msg.err{color:var(--red)}
+.up a{color:var(--green)}
+.up h2 a{color:inherit}
+.it{display:flex;gap:12px;align-items:flex-start;padding:11px 0;border-top:1px solid #eee;cursor:pointer}
+.it input{width:20px;height:20px;margin-top:1px;flex-shrink:0}
+.it b{font-weight:600}
+.it .was{color:var(--gray)}
+.it .warn{display:block;color:var(--amber);font-weight:600;font-size:14px}
+.items{margin:12px 0 14px;border-bottom:1px solid #eee}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="page" style="max-width:760px">
+  <h1>Page updates</h1>
+  <div class="sub" id="sub"></div>
+  <div id="app"></div>
+</div>
+<script>
+// What people sent with "Update this page" on player and coach pages. Same sign-in as photos.html.
+const SB_URL = 'https://vtwupenqieesoktonbzg.supabase.co';
+const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ0d3VwZW5xaWVlc29rdG9uYnpnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI0MTA0MzgsImV4cCI6MjA4Nzk4NjQzOH0.OqkqF7NXr5LBQsQ0sl6S2o-kzQqbtBlRCLFszRnUoHA';
+const sb = supabase.createClient(SB_URL, SB_KEY);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const season = y => `${y - 1}-${String(y % 100).padStart(2, '0')}`;
+const span = i => i.from === i.to ? season(i.from) : `${season(i.from)} to ${season(i.to)}`;
+function say(el, text, bad) { if (!el) return; el.textContent = text; el.className = `msg ${bad ? 'err' : 'ok'}`; }
+async function must(q) { const { data, error } = await q; if (error) throw new Error(error.message); return data; }
+
+function signIn() {
+  $('sub').textContent = 'Sign in to approve page updates.';
+  $('app').innerHTML = `<div class="box" style="max-width:420px"><div class="row"><input type="email" id="em" placeholder="Email" autocomplete="email" aria-label="Email" style="flex:1"><button class="go" id="send">Send code</button></div>
+    <div class="row" id="codeRow" hidden style="margin-top:10px"><input type="text" id="code" inputmode="numeric" autocomplete="one-time-code" placeholder="Code from the email" aria-label="Code" style="flex:1"><button class="go" id="verify">Sign in</button></div><div class="msg" id="inMsg" role="status"></div></div>`;
+  $('send').onclick = async () => {
+    const { error } = await sb.auth.signInWithOtp({ email: $('em').value.trim(), options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+    if (error) return say($('inMsg'), error.message, true);
+    $('codeRow').hidden = false; say($('inMsg'), 'Check your email for a code.'); $('code').focus();
+  };
+  $('verify').onclick = async () => {
+    const { error } = await sb.auth.verifyOtp({ email: $('em').value.trim(), token: $('code').value.trim(), type: 'email' });
+    if (error) return say($('inMsg'), 'That code is wrong or expired.', true); start();
+  };
+}
+
+// One line per change: what it says now and what they want. ok=false can't be applied for you.
+function line(i, name) {
+  const f = { number: 'Number', height: 'Height', position: 'Position' };
+  const extra = Object.keys(f).filter(k => i[k]).map(k => `${f[k].toLowerCase()} ${esc(i[k])}`).join(', ');
+  if (i.k === 'season') return i.gone ? { h: 'A season that has since changed', ok: false, warn: 'This season is no longer on the page.' } :
+    { h: `<b>${season(i.season)} ${esc(i.school)} ${esc(i.sport)}</b><br>${Object.keys(f).filter(k => i[k]).map(k => `${f[k]}: ${esc(i[k])} <span class="was">(${i.now[k] ? `now ${esc(i.now[k])}` : 'blank now'})</span>`).join('<br>')}`, ok: true };
+  if (i.k === 'grad') return { h: `<b>Class of ${esc(i.v)}</b> <span class="was">(${i.now ? `now ${esc(i.now)}` : 'blank now'})</span>`, ok: true };
+  if (i.k === 'other') return { h: `<b>Note</b><br>${esc(i.v)}`, ok: false, warn: 'You\'d need to make this change yourself.' };
+  const h = `<b>${i.k === 'play' ? 'Played' : 'Coached'}: ${esc(i.school)} ${esc(i.gender || '')} ${esc(i.sport)}</b>, ${span(i)}${extra ? `<br>${extra}` : ''}`;
+  if (!i.team) return { h, ok: false, warn: `There's no team called ${esc(i.school)} for this sport, so you'd need to add it yourself.` };
+  if (i.k === 'play') return { h, ok: true, note: i.have ? `Already has ${i.have.map(season).join(', ')}. Those only get the new details.` : '' };
+  const other = (i.listed || []).filter(l => !l[1].toLowerCase().includes(name.toLowerCase()));
+  return { h, ok: true, off: other.length > 0, warn: other.length ? `Someone else is listed for ${other.map(l => `${season(l[0])} (${esc(l[1])})`).join(', ')}. Those seasons won't change.` : '' };
+}
+async function draw(done) {
+  const list = await must(sb.rpc('page_update_list'));
+  $('app').innerHTML = `${done || ''}${list.length ? list.map(u => `<div class="box up" data-u="${u.id}">
+    <h2><a href="https://www.mainebasketballrankings.com/player/?athlete=${u.athlete_id}" target="_blank" rel="noopener">${esc(u.name)}</a></h2>
+    <div class="note">${u.schools ? `${esc(u.schools)}<br>` : ''}From ${esc(u.sender_name)} (${esc(u.relation)}), <a href="mailto:${esc(u.sender_email)}">${esc(u.sender_email)}</a>, ${new Date(u.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</div>
+    <div class="items">${u.items.map((i, n) => { const l = line(i, u.name); return `<label class="it"><input type="checkbox" value="${n + 1}"${l.ok ? (l.off ? '' : ' checked') : ' disabled'}><span>${l.h}${l.warn ? `<span class="warn">${l.warn}</span>` : ''}${l.note ? `<span class="note" style="display:block">${l.note}</span>` : ''}</span></label>`; }).join('')}</div>
+    <div class="row"><button class="go" data-yes>Approve checked</button><button class="bad" data-no>Reject all</button></div><div class="msg" role="status"></div></div>`).join('') : '<div class="box">Nothing waiting for you.</div>'}`;
+}
+async function adminPage() {
+  $('sub').innerHTML = 'Signed in. <button class="small" id="out">Sign out</button>';
+  $('out').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+  $('app').onclick = async e => {
+    const card = e.target.closest('[data-u]'), yes = 'yes' in e.target.dataset, no = 'no' in e.target.dataset;
+    if (!card || (!yes && !no)) return;
+    const take = yes ? [...card.querySelectorAll('input:checked')].map(x => +x.value) : [], name = card.querySelector('h2').textContent;
+    if (yes && !take.length) return say(card.querySelector('.msg'), card.querySelector('input:not(:disabled)') ? 'Check at least one change first.' : 'None of these can be made for you. Make the change yourself, then tap Reject all to clear it.', true);
+    if (no && !confirm(`Throw out everything sent for ${name}?`)) return;
+    card.querySelectorAll('button').forEach(b => b.disabled = true);
+    try {
+      const m = await must(sb.rpc('page_update_decide', { p_id: card.dataset.u, p_take: take }));
+      await draw(`<div class="box" role="status"><b>${esc(name)}: ${yes ? 'updated' : 'rejected'}.</b>${(m || []).map(x => `<br>${esc(x)}`).join('')}</div>`); scrollTo(0, 0);
+    } catch (x) { card.querySelectorAll('button').forEach(b => b.disabled = false); say(card.querySelector('.msg'), x.message, true); }
+  };
+  try { await draw(); } catch (e) { $('app').innerHTML = `<div class="box">Couldn't load the updates: ${esc(e.message)}</div>`; }
+}
+async function start() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return signIn();
+  let ok = false;
+  try { ok = await must(sb.rpc('is_photo_admin')); } catch (e) { $('app').innerHTML = `<div class="box">Couldn't load this page: ${esc(e.message)}</div>`; return; }
+  if (!ok) { $('app').innerHTML = `<div class="box">${esc(session.user.email)} can't approve updates. <button class="small" id="out">Use another email</button></div>`; $('out').onclick = async () => { await sb.auth.signOut(); location.reload(); }; return; }
+  adminPage();
+}
+start();
+</script>
+</body>
+</html>

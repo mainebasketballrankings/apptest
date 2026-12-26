@@ -290,6 +290,42 @@
     return '<span class="gold-ball" tabindex="0" role="img" aria-label="' + t + '" data-tip="' + t + '"><svg viewBox="0 0 32 32" width="' + px + '" height="' + px + '" aria-hidden="true">' + GOLD_ART[sport] + '</svg></span>';
   }
 
+  // ── Team links → the plain team pages ─────────────────────────────────────
+  // Links are written as /team/?id=<uuid>. Teams with a page of their own
+  // (/woodland-boys-basketball/) are listed in /teams/links.json, which the
+  // site build writes. Anything not on the list keeps its old link, which
+  // still works.
+  var teamPages = null;
+  var TEAM_LINK = /^https:\/\/(?:www\.)?mainebasketballrankings\.com\/team\/?\?id=([0-9a-f-]{36})(?:&(.*))?$/i;
+  function teamPageUrl(url) {
+    var m = teamPages && TEAM_LINK.exec(String(url || ''));
+    var slug = m && teamPages[m[1].toLowerCase()];
+    return slug ? 'https://www.mainebasketballrankings.com/' + slug + '/' + (m[2] ? '?' + m[2] : '') : url;
+  }
+  function fixTeamLinks() {
+    Array.prototype.forEach.call(document.querySelectorAll('a[href*="/team/?id="]'), function (a) {
+      var now = a.getAttribute('href'), to = teamPageUrl(now);
+      if (to !== now) a.setAttribute('href', to);
+    });
+  }
+  function startTeamLinks() {
+    fetch('/teams/links.json').then(function (r) { return r.ok ? r.json() : null; }).then(function (list) {
+      if (!list) return;
+      teamPages = list;
+      var open = global.open;
+      global.open = function (url) {
+        var args = Array.prototype.slice.call(arguments);
+        if (args.length) args[0] = teamPageUrl(url);
+        return open.apply(global, args);
+      };
+      fixTeamLinks();
+      var t = null;
+      new MutationObserver(function () { clearTimeout(t); t = setTimeout(fixTeamLinks, 60); })
+        .observe(document.documentElement, { childList: true, subtree: true });
+    }).catch(function () {});
+  }
+  if (global.fetch && global.MutationObserver) startTeamLinks();
+
   global.MBREmbed = {
     goldBall: goldBall,
     tagMilestones: tagMilestones,

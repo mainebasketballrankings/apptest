@@ -573,13 +573,15 @@ def build_roster_section(team_id, players, seo_players):
         avg = next((x for x in sp["data"]["s"] if x[0] == SEASON_YEAR and x[1] == team_id), None) if sp else None
         any_stats = any_stats or bool(avg)
         num = format_jersey_number(p.get("number"))
-        rows.append((num, p.get("name") or "Unknown", avg, f"/players/{sp['slug']}.html" if sp and sp["page"] else None))
+        # Enough games for a page of their own -> that page. Everyone else -> the player card on the main site.
+        link = f'href="/players/{sp["slug"]}.html"' if sp and sp["page"] else f'rel="nofollow" href="https://www.mainebasketballrankings.com/player/?id={p["id"]}"'
+        rows.append((num, p.get("name") or "Unknown", avg, link))
     n = lambda x: int(x[0]) if x[0].isdigit() else 999
     rows.sort(key=(lambda x: (-(float(x[2][4] or 0)) if x[2] else 1, n(x), x[1])) if any_stats else (lambda x: (n(x), x[1])))
     f1 = lambda v: "\u2014" if v is None else f"{float(v):.1f}"
     out = []
     for num, name, avg, href in rows:
-        nm = f'<a href="{href}">{escape(name)}</a>' if href else escape(name)
+        nm = f'<a {href}>{escape(name)}</a>'
         cells = f"<td>{escape(num)}</td><td>{nm}</td>"
         if any_stats:
             cells += "".join(f"<td>{c}</td>" for c in ([avg[3], f1(avg[4]), f1(avg[5]), f1(avg[6])] if avg else ["\u2014"] * 4))
@@ -720,7 +722,7 @@ def build_team_page(sport_config, team_id, team, class_name, region, snapshot, s
             "slug": slug, "team_id": team_id, "title": title, "description": description, "heading": f"{full} {label}",
             "intro": escape(intro), "meta": meta, "season": SEASON_LONG, "ld": ld, "more": more,
             "schedule": build_schedule_rows(schedule, team_page_slugs_by_id),
-            "roster": build_roster_section(team_id, players, seo_players), "plays": bool(schedule),
+            "roster": build_roster_section(team_id, players, seo_players), "plays": bool(schedule), "school": school_name, "gender": gender, "division": division or "Unclassified",
         })
     return slug, html, (done[-1]["date"] if done else None)
 

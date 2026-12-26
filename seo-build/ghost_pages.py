@@ -128,8 +128,56 @@ def build(d, on_site):
     }
 
 
-def hand_off(site, live):
-    """The app copies now say the main site's page is the real one."""
+def build_directory(data):
+    """/teams/: the team search, with every team listed under it so Google can walk to each page."""
+    cols = []
+    for gender in ("Boys", "Girls"):
+        groups = {}
+        for d in data.values():
+            if d["gender"] == gender:
+                groups.setdefault(d["division"], []).append((d["school"], d["slug"]))
+        cols.append(f"<h2>{gender} Basketball Teams</h2>" + "".join(
+            f"<h3>{div}</h3><p>" + " &middot; ".join(f'<a href="{WWW}/{slug}/">{name}</a>' for name, slug in sorted(v)) + "</p>"
+            for div, v in sorted(groups.items(), key=lambda x: (x[0] == "Unclassified", x[0]))))
+    body = f"""<style>
+  :root {{ --content-width: 1500px; }}
+  .gh-main {{ padding-top: 0 !important; }}
+  .gh-article-header, .page .article-title {{ display: none !important; }}
+  .gh-article, .gh-content {{ padding: 0 !important; margin-top: 0 !important; }}
+  .gh-content {{ max-width: 100% !important; }}
+  .tp {{ max-width: 1000px; margin: 0 auto; padding: 8px 20px 32px; }}
+  .tp h1 {{ font-size: 24px; margin: 0 0 6px; }}
+  .tp h2 {{ font-size: 20px; margin: 24px 0 4px; }}
+  .tp h3 {{ font-size: 15px; margin: 14px 0 2px; }}
+  .tp p {{ font-size: 15px; line-height: 1.8; margin: 0; }}
+  .tp a {{ color: #ee6730; text-decoration: none; }}
+  #team-frame {{ width: 100%; border: none; display: block; min-height: 460px; }}
+</style>
+<iframe id="team-frame" src="{APP}/team_embed.html" scrolling="no" frameborder="0" title="Team search"></iframe>
+<div class="tp"><h1>Maine High School Basketball Teams</h1><p>Schedules, scores, rosters and rankings for every high school basketball team in Maine.</p>
+{''.join(cols)}</div>
+<script>
+addEventListener('message', function (e) {{
+  var f = document.getElementById('team-frame');
+  if (e.data && e.source === f.contentWindow && e.data.type === 'mbr-embed-resize') f.style.height = Math.max(460, e.data.height) + 'px';
+}});
+</script>"""
+    title = "Maine High School Basketball Teams: Schedules, Scores & Rosters"
+    mark = hashlib.md5((body + title).encode()).hexdigest()
+    return mark, {
+        "title": "Maine High School Basketball Teams", "slug": "teams", "status": "published", "visibility": "public",
+        "html": f"<!--kg-card-begin: html-->\n<!-- team-page {mark} -->\n{body}\n<!--kg-card-end: html-->",
+        "tags": [{"name": TAG}], "meta_title": title, "show_title_and_feature_image": False,
+        "meta_description": f"Find any of Maine's {len(data)} boys and girls high school basketball teams: schedule, scores, roster, record and ranking.",
+    }
+
+
+def hand_off(site, live, data):
+    """The app copies now say the main site's page is the real one, and the
+    embeds get the list they need to link straight to these pages."""
+    if os.path.isdir(os.path.join(site, "teams")):
+        with open(os.path.join(site, "teams", "links.json"), "w") as f:
+            json.dump({data[s]["team_id"]: s for s in sorted(live)}, f, separators=(",", ":"))
     for slug in live:
         p = os.path.join(site, "teams", f"{slug}.html")
         if os.path.exists(p):
@@ -157,8 +205,8 @@ def main():
     on_site = set(want) | set(have)
     made = changed = same = 0
     trouble = []
-    for slug in want:
-        mark, page = build(data[slug], on_site)
+    for slug in want + (["teams"] if names == ["all"] else []):
+        mark, page = build_directory(data) if slug == "teams" else build(data[slug], on_site)
         old = have.get(slug)
         if old and mark in (old.get("html") or "") and old.get("visibility") == "public":
             same += 1
@@ -186,7 +234,7 @@ def main():
             trouble.append(f"{slug}: {e}")
             if len(trouble) >= 5:
                 break
-    hand_off(os.environ.get("SITE_DIR", "."), {s for s, p in have.items() if p.get("status") == "published" and s in data})
+    hand_off(os.environ.get("SITE_DIR", "."), {s for s, p in have.items() if p.get("status") == "published" and s in data}, data)
     print(f"Main site team pages: {made} new, {changed} updated, {same} unchanged")
     if trouble:
         print("\n".join(trouble))

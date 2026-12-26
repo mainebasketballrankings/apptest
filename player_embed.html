@@ -621,7 +621,7 @@ function awardRank(a) {
   if (/^Wooden Award|^(Maine|USC Region 1|NFHS Section 1) Coach of the Year$/.test(n)) return 1.9;
   if (/^(MABC|MSCA) Coach of the Year$/.test(n)) return 2.95;
   if (/^All-New England$/.test(n)) return 2.9;
-  if (/All-(State|Maine)/.test(n)) return 3 + (/Second/.test(d) ? 0.2 : /Third/.test(d) ? 0.4 : 0);
+  if (/All-(State|Maine)/.test(n)) return 3 + (/Second/.test(d) ? 0.2 : /Third/.test(d) ? 0.4 : /^Honorable Mention/i.test(d) ? 0.6 : 0);
   if (/HOF|Hall of Fame/.test(n)) return 5;
   if (/^Honorable Mention/i.test(d)) return 4.5;            // all-conference honorable mention, after the teams
   return 4;
@@ -630,7 +630,7 @@ function awardClass(a) {
   const r = awardRank(a);
   if (r <= 2) return 'top';
   if (r === 5) return 'hof';
-  if (r === 4.5) return 'hm';
+  if (r === 4.5 || /^Honorable Mention/i.test(a.detail || '')) return 'hm';
   // Gold / silver / bronze: First-Second-Third Team, or winner-finalist-semifinalist.
   if (/Semi-?finalist/i.test(a.detail || '')) return 'bronze';
   if (/Finalist/i.test(a.detail || '')) return 'silver';

@@ -731,7 +731,7 @@ const ROUND = { prelim: 'Lost in the prelims', quarterfinal: 'Quarterfinals', se
 const classOf = c => !c ? '' : /^8/.test(c) ? '8-Man' : `Class ${c}`;
 function coachSeasonsHtml() {
   if (!COACHING.length) return '';
-  const fin = (p, c) => c.season_year === 2021 && SPORT_BY_ID[c.sport_id] === 'basketball' ? '<span class="fin">COVID season</span>' : !p || !p.level ? '' : p.level === 'gold' ? `<span class="fin gold">${classOf(p.class)} State Champions</span>`
+  const fin = (p, c) => c.season_year === 2021 && SPORT_BY_ID[c.sport_id] === 'basketball' ? `<span class="fin${p && p.covid_cup ? ' region">COVID Cup Champions' : '">COVID season'}</span>` : !p || !p.level ? '' : p.level === 'gold' ? `<span class="fin gold">${classOf(p.class)} State Champions</span>`
     : p.level === 'region' ? `<span class="fin region">${p.region ? `${esc(p.class)} ${esc(p.region)}` : 'Regional'} Champions</span>${p.round === 'state_final' ? '<span class="fin">State runner-up</span>' : ''}`
     : p.level === 'vacated' ? '<span class="fin">Gold Ball vacated</span>' : `<span class="fin">${ROUND[p.round] || 'Made the playoffs'}</span>`;
   // One section per sport, the most recent first; data-cs keeps each season's place in the full list.

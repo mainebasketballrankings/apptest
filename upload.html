@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Send files | Maine Basketball Rankings</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/tus-js-client@4.3.1/dist/tus.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--green:#1a7a4a;--red:#c0392b;--amber:#a15c00;--gray:#555;--line:#e2e2e2;--bg:#f3f3f3}
+body{font-family:'Barlow',sans-serif;background:var(--bg);color:#111;font-size:15px;line-height:1.45}
+.page{max-width:1000px;margin:0 auto;padding:22px 16px 90px}
+h1{font:800 28px 'Barlow Condensed',sans-serif}
+h2{font:800 19px 'Barlow Condensed',sans-serif}
+.sub{color:var(--gray);margin:2px 0 18px}
+.box{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.box>h2{margin-bottom:10px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+input[type=text],input[type=email],select{font:500 16px 'Barlow',sans-serif;border:1px solid #ccc;border-radius:6px;padding:9px 10px;background:#fff;max-width:100%}
+button{font:700 15px 'Barlow Condensed',sans-serif;border:1px solid #ccc;background:#fff;border-radius:6px;padding:9px 14px;cursor:pointer;color:#111}
+button.go{background:var(--green);border-color:var(--green);color:#fff}
+button.bad{color:var(--red)}
+button.small{padding:6px 10px;font-size:14px}
+button:disabled{opacity:.5;cursor:default}
+.drop{border:2px dashed #bbb;border-radius:10px;padding:26px 16px;text-align:center;background:#fafafa;cursor:pointer;display:block}
+.drop.over{border-color:var(--green);background:#eef8f2}
+.drop strong{display:block;font:700 18px 'Barlow Condensed',sans-serif}
+.drop input{display:none}
+.note{font-size:14px;color:var(--gray)}
+.page{max-width:720px}
+.msg{margin-top:10px;font-weight:600}
+.msg.ok{color:var(--green)}.msg.err{color:var(--red)}
+.link{word-break:break-all;font-size:14px;background:#f7f7f7;border-radius:6px;padding:8px 10px;flex:1;min-width:200px}
+.fld{display:block;margin-bottom:12px;font-weight:600}
+.fld input,.fld textarea{display:block;width:100%;margin-top:4px;font:500 16px 'Barlow',sans-serif;border:1px solid #ccc;border-radius:6px;padding:9px 10px}
+.fld textarea{min-height:76px;resize:vertical}
+.f{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #eee}
+.f:last-child{border:0}
+.f .nm{flex:1;min-width:0}
+.f .nm b{display:block;font-weight:600;overflow-wrap:anywhere}
+.f .nm span{font-size:13px;color:var(--gray)}
+.bar{height:6px;border-radius:3px;background:#e8e8e8;margin-top:6px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--green)}
+.batch{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+.batch:first-of-type{border:0;margin-top:0;padding-top:0}
+.said{white-space:pre-wrap;border-left:3px solid #ddd;padding-left:10px;margin:8px 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="page">
+  <h1 id="title">Send files</h1>
+  <div class="sub" id="sub"></div>
+  <div id="app"></div>
+</div>
+<script>
+const SB_URL = 'https://vtwupenqieesoktonbzg.supabase.co';
+const UP_URL = 'https://vtwupenqieesoktonbzg.storage.supabase.co/storage/v1/upload/resumable';   // faster host for big files
+const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ0d3VwZW5xaWVlc29rdG9uYnpnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI0MTA0MzgsImV4cCI6MjA4Nzk4NjQzOH0.OqkqF7NXr5LBQsQ0sl6S2o-kzQqbtBlRCLFszRnUoHA';
+const sb = supabase.createClient(SB_URL, SB_KEY);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const TOKEN = new URLSearchParams(location.search).get('k');
+const BUCKET = 'data-inbox', MAX = 5 * 1024 ** 3;
+const size = b => b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GB` : b >= 1024 ** 2 ? `${Math.round(b / 1024 ** 2)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
+function say(el, text, bad) { if (!el) return; el.textContent = text; el.className = `msg ${bad ? 'err' : 'ok'}`; }
+async function must(q) { const { data, error } = await q; if (error) throw new Error(error.message); return data; }
+
+// ── Someone sending files ──
+let FILES = [], nextId = 1, BUSY = false;
+function drawFiles() {
+  $('list').innerHTML = FILES.map(f => `<div class="f" data-f="${f.id}"><div class="nm"><b>${esc(f.file.name)}</b><span data-s>${f.sent ? 'Sent' : esc(f.err || size(f.file.size))}</span><div class="bar"${f.pct || f.sent ? '' : ' hidden'}><i style="width:${f.sent ? 100 : f.pct || 0}%"></i></div></div>${BUSY || f.sent ? '' : '<button class="small bad" data-x>Remove</button>'}</div>`).join('');
+  const left = FILES.filter(f => !f.sent);
+  $('send').disabled = BUSY || !left.length;
+  $('send').textContent = BUSY ? 'Sending' : left.length ? `Send ${left.length} file${left.length === 1 ? '' : 's'} (${size(left.reduce((a, f) => a + f.file.size, 0))})` : 'Send';
+  $('files').disabled = BUSY;
+}
+function progress(f, pct) {
+  f.pct = pct; const el = document.querySelector(`[data-f="${f.id}"]`); if (!el) return;
+  el.querySelector('.bar').hidden = false; el.querySelector('.bar i').style.width = `${pct}%`; el.querySelector('[data-s]').textContent = `${Math.floor(pct)}% of ${size(f.file.size)}`;
+}
+function addFiles(list) {
+  if (BUSY) return;
+  const bad = [];
+  for (const file of list) {
+    if (file.size > MAX) bad.push(`${file.name} is over 5 GB`);
+    else if (!file.size) bad.push(`${file.name} is empty, or is a folder (zip folders first)`);
+    else if (!FILES.some(f => !f.sent && f.file.name === file.name && f.file.size === file.size)) FILES.push({ id: nextId++, file });
+  }
+  say($('msg'), bad.join('. '), true); drawFiles();
+}
+// Sends in 6 MB pieces. A dropped connection picks up where it left off.
+function sendOne(f) {
+  return new Promise((ok, no) => {
+    f.up ||= new tus.Upload(f.file, {
+      endpoint: UP_URL, chunkSize: 6 * 1024 * 1024, retryDelays: [0, 2000, 5000, 10000, 20000, 40000],
+      headers: { authorization: `Bearer ${SB_KEY}`, apikey: SB_KEY }, uploadDataDuringCreation: true, storeFingerprintForResuming: false,
+      metadata: { bucketName: BUCKET, objectName: f.path, contentType: f.file.type || 'application/octet-stream', cacheControl: '3600' },
+    });
+    f.up.options.onProgress = (a, b) => progress(f, a / b * 100);
+    f.up.options.onSuccess = ok;
+    f.up.options.onError = e => {
+      const st = e.originalResponse && e.originalResponse.getStatus();
+      no(new Error(st === 413 ? 'Too big for this page right now' : st === 403 || st === 400 ? 'This link stopped accepting files' : "Didn't go through"));
+    };
+    f.up.start();
+  });
+}
+async function sendPage() {
+  let label = null;
+  try { label = await must(sb.rpc('data_link_label', { p_token: TOKEN })); } catch (e) { $('app').innerHTML = `<div class="box">Couldn't load this page. Check your connection and refresh.</div>`; return; }
+  if (!label) { $('app').innerHTML = `<div class="box">This link has expired. Ask Maine Basketball Rankings for a new one.</div>`; return; }
+  $('sub').textContent = 'Stats, scorebooks, rosters, photos, video: anything too big to email. Goes straight to Maine Basketball Rankings.';
+  $('app').innerHTML = `<div class="box">
+    <label class="drop" id="drop"><strong>Choose files</strong><span class="note">Any kind of file, up to 5 GB each. Zip a folder before you add it.</span><input type="file" id="files" multiple></label>
+    <div id="list" style="margin:8px 0 14px"></div>
+    <label class="fld">Your name<input type="text" id="who" autocomplete="name"></label>
+    <label class="fld">Your email<input type="email" id="mail" autocomplete="email"></label>
+    <label class="fld">What are you sending?<textarea id="note" maxlength="2000" placeholder="Girls basketball box scores, 2015 to 2019"></textarea></label>
+    <button class="go" id="send" disabled>Send</button>
+    <div class="msg" id="msg" role="status"></div></div>
+    <div class="note">Only Maine Basketball Rankings can open what you send.</div>`;
+  const d = $('drop');
+  $('files').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+  ['dragover', 'dragenter'].forEach(v => d.addEventListener(v, e => { e.preventDefault(); d.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(v => d.addEventListener(v, e => { e.preventDefault(); d.classList.remove('over'); }));
+  d.addEventListener('drop', e => addFiles(e.dataTransfer.files));
+  $('list').onclick = e => { if (!e.target.matches('[data-x]')) return; const id = +e.target.closest('[data-f]').dataset.f; FILES = FILES.filter(f => f.id !== id); drawFiles(); };
+  $('send').onclick = send;
+}
+async function send() {
+  const who = $('who').value.trim(), mail = $('mail').value.trim(), msg = $('msg');
+  if (who.length < 2 || !/^\S+@\S+\.\S+$/.test(mail)) return say(msg, 'Please add your name and email.', true);
+  const list = FILES.filter(f => !f.sent); if (!list.length) return;
+  BUSY = true; list.forEach(f => { f.err = ''; }); drawFiles(); say(msg, 'Keep this page open until it finishes.');
+  let lock = null; try { lock = await navigator.wakeLock.request('screen'); } catch (e) {}   // keeps a phone awake
+  let bad = 0;
+  try {
+    const fresh = list.filter(f => !f.path);
+    for (let i = 0; i < fresh.length; i += 200) {
+      const part = fresh.slice(i, i + 200);
+      const r = await must(sb.rpc('data_upload_start', { p_token: TOKEN, p_name: who, p_email: mail, p_note: $('note').value, p_files: part.map(f => ({ filename: f.file.name, size: f.file.size })) }));
+      const open = [...r.files];
+      part.forEach(f => { const k = open.findIndex(x => x.size === f.file.size && x.filename === f.file.name.trim().slice(0, 200)); f.path = open.splice(k < 0 ? 0 : k, 1)[0].path; f.batch = r.batch; });
+    }
+    let i = 0;
+    await Promise.all([0, 1].map(async () => { while (i < list.length) { const f = list[i++]; try { await sendOne(f); f.sent = true; } catch (e) { bad++; f.err = e.message; f.pct = 0; if (e.message !== "Didn't go through") f.up = null; } drawFiles(); } }));
+    for (const b of new Set(list.filter(f => f.sent).map(f => f.batch))) await must(sb.rpc('data_upload_done', { p_token: TOKEN, p_batch: b })).catch(() => {});
+    say(msg, bad ? `${bad} file${bad === 1 ? '' : 's'} didn't go through. Press Send to try again.` : 'All sent. Thank you!', bad);
+  } catch (e) { say(msg, `That didn't go through: ${e.message}.`, true); }
+  BUSY = false; drawFiles(); if (lock) lock.release().catch(() => {});
+}
+addEventListener('beforeunload', e => { if (BUSY) e.preventDefault(); });
+
+// ── Admin ──
+function signIn() {
+  $('sub').textContent = 'Sign in to see your files and make links.';
+  $('app').innerHTML = `<div class="box" style="max-width:420px"><div class="row"><input type="email" id="em" placeholder="Email" autocomplete="email" aria-label="Email" style="flex:1"><button class="go" id="send">Send code</button></div>
+    <div class="row" id="codeRow" hidden style="margin-top:10px"><input type="text" id="code" inputmode="numeric" autocomplete="one-time-code" placeholder="Code from the email" aria-label="Code" style="flex:1"><button class="go" id="verify">Sign in</button></div><div class="msg" id="inMsg" role="status"></div></div>`;
+  $('send').onclick = async () => {
+    const { error } = await sb.auth.signInWithOtp({ email: $('em').value.trim(), options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+    if (error) return say($('inMsg'), error.message, true);
+    $('codeRow').hidden = false; say($('inMsg'), 'Check your email for a code.'); $('code').focus();
+  };
+  $('verify').onclick = async () => {
+    const { error } = await sb.auth.verifyOtp({ email: $('em').value.trim(), token: $('code').value.trim(), type: 'email' });
+    if (error) return say($('inMsg'), 'That code is wrong or expired.', true); start();
+  };
+}
+async function adminPage() {
+  $('title').textContent = 'Files sent to you';
+  $('sub').innerHTML = `Signed in. <button class="small" id="out">Sign out</button>`;
+  $('out').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+  $('app').innerHTML = `<div class="box"><h2>Files</h2><div id="inbox"></div><div class="msg" id="inboxMsg" role="status"></div></div>
+    <div class="box"><h2>Upload links</h2><div class="note" style="margin-bottom:10px">Anyone with a link can send files. They can't see or download anything.</div>
+      <div class="row"><input type="text" id="lkName" maxlength="100" placeholder="Who it's for" aria-label="Who the link is for" style="flex:1"><select id="lkDays" aria-label="How long it lasts"><option value="30">30 days</option><option value="365">1 year</option></select><button class="go" id="mkLink">Make a link</button></div>
+      <div class="msg" id="lkMsg" role="status"></div><div id="links"></div></div>`;
+  $('mkLink').onclick = async () => {
+    const label = $('lkName').value.trim(); if (!label) return say($('lkMsg'), "Say who it's for first.", true);
+    $('mkLink').disabled = true;
+    try { await must(sb.from('data_links').insert({ label, expires_at: new Date(Date.now() + $('lkDays').value * 864e5).toISOString() })); $('lkName').value = ''; say($('lkMsg'), ''); await drawLinks(); } catch (e) { say($('lkMsg'), e.message, true); }
+    $('mkLink').disabled = false;
+  };
+  await Promise.all([drawLinks(), drawInbox()]);
+}
+async function drawLinks() {
+  const l = await must(sb.from('data_links').select('token,label,expires_at').eq('active', true).gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }));
+  $('links').innerHTML = l.map(x => { const u = `${location.origin}${location.pathname}?k=${x.token}`; return `<div class="row" style="margin-top:12px"><b>${esc(x.label)}</b><span class="note">until ${new Date(x.expires_at).toLocaleDateString()}</span><span class="link">${esc(u)}</span><button class="small" data-copy="${esc(u)}">Copy</button><button class="small bad" data-off="${x.token}">Turn off</button></div>`; }).join('');
+  $('links').onclick = async e => {
+    const c = e.target.dataset.copy, o = e.target.dataset.off;
+    try {
+      if (c) { await navigator.clipboard.writeText(c); e.target.textContent = 'Copied'; }
+      if (o && confirm('Turn this link off? Files already sent stay here.')) { await must(sb.from('data_links').update({ active: false }).eq('token', o)); drawLinks(); }
+    } catch (x) { say($('lkMsg'), x.message, true); }
+  };
+}
+async function drawInbox() {
+  const all = await must(sb.rpc('data_inbox_list')) || [], by = new Map();
+  all.forEach(f => by.set(f.batch, [...(by.get(f.batch) || []), f]));
+  $('inbox').innerHTML = [...by.values()].map(l => { const a = l[0]; return `<div class="batch"><b>${esc(a.name)}</b> <a href="mailto:${esc(a.email)}">${esc(a.email)}</a><div class="note">${new Date(a.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}, ${esc(a.label)} link</div>${a.note ? `<div class="said">${esc(a.note)}</div>` : ''}
+    ${l.map(f => `<div class="f"><div class="nm"><b>${esc(f.filename)}</b><span>${f.here ? size(f.size) : "Didn't finish uploading"}</span></div>${f.here ? `<button class="small go" data-get="${f.id}">Download</button>` : ''}<button class="small bad" data-del="${f.id}">Delete</button></div>`).join('')}</div>`; }).join('') || '<div class="note">Nothing yet.</div>';
+  $('inbox').onclick = async e => {
+    const id = e.target.dataset.get || e.target.dataset.del, f = all.find(x => x.id === id); if (!f) return;
+    try {
+      if (e.target.dataset.get) { const s = await must(sb.storage.from(BUCKET).createSignedUrl(f.path, 3600, { download: f.filename })); location.href = s.signedUrl; return; }
+      if (!confirm(`Delete ${f.filename}? This can't be undone.`)) return;
+      if (f.here) await must(sb.storage.from(BUCKET).remove([f.path]));
+      await must(sb.from('data_uploads').delete().eq('id', f.id)); drawInbox();
+    } catch (x) { say($('inboxMsg'), x.message, true); }
+  };
+}
+
+async function start() {
+  if (TOKEN) return sendPage();
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return signIn();
+  try {
+    if (await must(sb.rpc('is_photo_admin'))) return await adminPage();
+  } catch (e) { $('app').innerHTML = `<div class="box">Couldn't load this page: ${esc(e.message)}</div>`; return; }
+  $('app').innerHTML = `<div class="box">${esc(session.user.email)} can't see these files. <button class="small" id="out">Use another email</button></div>`; $('out').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+}
+start();
+</script>
+</body>
+</html>

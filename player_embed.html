@@ -694,12 +694,12 @@ let CAREER = [];
 function careerHtml(past) {
   const place = c => c.url && /^https:\/\//.test(c.url) ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.place)}</a>` : esc(c.place);
   const sport = c => c.sport && c.sport !== 'Basketball' ? ` ${esc(c.sport.toLowerCase())}` : '';
-  const now = CAREER.filter(c => c.current).map(c => c.kind === 'college' ? `playing${sport(c)} at ${place(c)}` : c.kind === 'pro' ? `playing${sport(c)} for ${place(c)}` : c.role ? `${esc(c.role)} at ${place(c)}` : `coaching${sport(c)} at ${place(c)}`);
-  const list = (kind, verb, prep) => {   // one line per sport
-    const rows = CAREER.filter(c => !c.current && c.kind === kind);
-    return [...new Set(rows.map(c => c.sport))].map(s => { const r = rows.filter(c => c.sport === s); return `${verb}${sport(r[0])} ${prep} ${r.map(place).join(', ')}`; });
+  const now = CAREER.filter(c => c.current).map(c => c.kind === 'college' ? `playing${sport(c)} at ${place(c)}` : c.kind === 'pro' ? `playing${sport(c)} for ${place(c)}` : c.role ? `${esc(c.role)} ${/^the /i.test(c.place) ? 'with' : 'at'} ${place(c)}` : `coaching${sport(c)} at ${place(c)}`);
+  const list = (kind, verb, prep, ok = () => true) => {   // one line per sport
+    const rows = CAREER.filter(c => !c.current && c.kind === kind && ok(c));
+    return [...new Set(rows.map(c => c.sport))].map(s => { const r = rows.filter(c => c.sport === s); return `${verb}${sport(r[0])}${prep && ` ${prep}`} ${r.map(place).join(', ')}`; });
   };
-  return (past ? [...list('pro', 'Played', 'for'), ...list('college', 'Played', 'at'), ...list('coach', 'Coached', 'at')] : now.map(t => `Now ${t}`)).map(t => `<div class="p-prev p-coach">${t}</div>`).join('');
+  return (past ? [...list('pro', 'Played', 'for'), ...list('college', 'Played', 'at'), ...list('coach', 'Coached', '', c => /^the /i.test(c.place)), ...list('coach', 'Coached', 'at', c => !/^the /i.test(c.place))] : now.map(t => `Now ${t}`)).map(t => `<div class="p-prev p-coach">${t}</div>`).join('');
 }
 
 // Former player who's a head coach now (or was, if this season has no entry).

@@ -1,0 +1,35 @@
+<!--
+  GHOST PAGE SETUP
+  ================
+  1. Create a new Ghost page with URL slug: "records"
+  2. Add an HTML card with the contents of this file
+  3. In page settings, hide the page title (toggle off "Show title")
+  4. Publish
+
+  Links look like:
+    https://www.mainebasketballrankings.com/records/?view=regular&gender=girls
+  With nothing after the ?, it opens on the boys tournament records.
+-->
+
+<style>
+  :root { --content-width: 1500px; }
+  .gh-main { padding-top: 0 !important; }
+  .gh-article-header { display: none !important; }
+  .gh-article { padding: 0 !important; }
+  .gh-content { padding: 0 !important; margin-top: 0 !important; max-width: 100% !important; }
+  .gh-content > *:first-child { margin-top: 0 !important; }
+  #records-frame { width: 100%; border: none; display: block; min-height: 600px; margin-top: 0 !important; }
+</style>
+
+<iframe id="records-frame" src="" scrolling="no" frameborder="0" title="Records"></iframe>
+
+<script>
+  (function () {
+    var frame = document.getElementById('records-frame');
+    frame.src = 'https://app.mainebasketballrankings.com/records_embed.html' + window.location.search;
+    window.addEventListener('message', function (e) {
+      if (!e.data || e.source !== frame.contentWindow) return;
+      if (e.data.type === 'mbr-embed-resize') frame.style.height = e.data.height + 'px';
+    });
+  })();
+</script>

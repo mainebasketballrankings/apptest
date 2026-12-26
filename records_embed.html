@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Records — Maine Basketball Rankings</title>
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-LMHHJT0QX2"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+    gtag('config', 'G-LMHHJT0QX2');
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="mbr-embed.js?v=5"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root { --green: #1a7a4a; --gray: #555; --lgray: #6b6b6b; --border: #e2e2e2; --black: #111; }
+    body { font-family: 'Barlow', sans-serif; background: #fff; color: var(--black); }
+    a { color: var(--green); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    a:focus-visible, button:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+    .wrap { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+    h1 { font-weight: 600; font-size: 34px; line-height: 1.05; margin-bottom: 16px; }
+    .views { display: flex; gap: 22px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+    .views button { font: 600 16px 'Barlow', sans-serif; color: var(--gray); background: none; border: 0; border-bottom: 3px solid transparent; padding: 8px 0 9px; cursor: pointer; }
+    .views button[aria-pressed="true"] { color: var(--black); border-color: var(--green); }
+    .picks { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+    .seg { display: inline-flex; border: 1px solid #c9c9c9; border-radius: 8px; overflow: hidden; }
+    .seg button { font: 500 15px 'Barlow', sans-serif; color: var(--black); background: #fff; border: 0; border-left: 1px solid #c9c9c9; padding: 8px 14px; cursor: pointer; }
+    .seg button:first-child { border-left: 0; }
+    .seg button[aria-pressed="true"] { background: var(--green); color: #fff; font-weight: 600; }
+    .about { font-size: 15px; color: var(--gray); line-height: 1.5; margin-bottom: 24px; max-width: 68ch; }
+    .state { padding: 48px 16px; text-align: center; color: var(--lgray); font-size: 15px; }
+    section { margin-bottom: 32px; }
+    h2 { font-weight: 600; font-size: 21px; margin-bottom: 10px; }
+    h3 { font-weight: 600; font-size: 15px; color: var(--gray); padding: 0 0 6px; border-bottom: 2px solid var(--black); }
+    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; }
+    .row { display: grid; grid-template-columns: 34px 46px 1fr; gap: 10px; align-items: baseline; padding: 9px 0; border-bottom: 1px solid #ececec; }
+    .c { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 18px; color: var(--gray); }
+    .v { font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 25px; line-height: 1; text-align: right; font-variant-numeric: tabular-nums; }
+    .who { font-size: 15px; line-height: 1.4; }
+    .who b { font-weight: 600; }
+    .who .sm { color: var(--gray); font-size: 14px; }
+    .who .old { display: block; color: var(--lgray); font-size: 13.5px; margin-top: 2px; }
+    .new { display: inline-block; font-size: 12.5px; font-weight: 600; background: #e8f1ea; color: #14613a; border-radius: 4px; padding: 0 6px; margin-left: 4px; }
+    .foot { font-size: 14px; color: var(--gray); line-height: 1.5; border-top: 1px solid var(--border); padding-top: 14px; max-width: 72ch; }
+    @media (max-width: 700px) {
+      h1 { font-size: 28px; }
+      .two { grid-template-columns: 1fr; gap: 20px; }
+      .views { gap: 18px; }
+      .views button { font-size: 15px; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Basketball records</h1>
+  <div class="views" id="views" role="group" aria-label="Kind of record"></div>
+  <div class="picks" id="picks"></div>
+  <div id="app"><div class="state">Loading records…</div></div>
+</div>
+<script>
+const SB_URL = (window.MBREmbed ? MBREmbed.config.SUPABASE_URL : 'https://vtwupenqieesoktonbzg.supabase.co');
+const SB_KEY = (window.MBREmbed ? MBREmbed.config.SUPABASE_KEY : 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ0d3VwZW5xaWVlc29rdG9uYnpnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI0MTA0MzgsImV4cCI6MjA4Nzk4NjQzOH0.OqkqF7NXr5LBQsQ0sl6S2o-kzQqbtBlRCLFszRnUoHA');
+const SITE = 'https://www.mainebasketballrankings.com';
+const app = document.getElementById('app');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const slugOf = n => String(n).toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
+const person = r => r.athlete_id ? `<a href="${SITE}/player/?athlete=${r.athlete_id}" target="_top"><b>${esc(r.person_name)}</b></a>` : `<b>${esc(r.person_name)}</b>`;
+const school = n => `<a href="${SITE}/school/?school=${slugOf(n)}" target="_top">${esc(n)}</a>`;
+const day = d => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const CLASSES = ['AA', 'A', 'B', 'C', 'D', 'S'];
+const CATS = ['Points', 'Field goals', 'Three-pointers', 'Free throws'];
+const REG = { player: ['Points', 'Three-pointers', 'Free throws', 'Field goals', 'Rebounds', 'Assists', 'Steals'], team: ['Points', 'Largest win'] };
+const VIEWS = [['tournament', 'Tournament'], ['regular', 'Regular season'], ['career', 'Career points']];
+const q = new URLSearchParams(location.search), pick = (k, ok, d) => ok.find(x => x.toLowerCase() === (q.get(k) || '').toLowerCase()) || d;
+const S = { view: pick('view', VIEWS.map(v => v[0]), 'tournament'), gender: pick('gender', ['Boys', 'Girls'], 'Boys'), scope: pick('for', ['player', 'team'], 'player'), region: pick('region', ['North', 'South'], 'North') };
+const cache = {};
+const sb = path => cache[path] = cache[path] || fetch(`${SB_URL}/rest/v1/${path}`, { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(e => { delete cache[path]; throw e; });
+
+const seg = (key, opts, name) => `<div class="seg" role="group" aria-label="${name}">${opts.map(([v, t]) => `<button type="button" data-k="${key}" data-v="${v}" aria-pressed="${S[key] === v}">${t}</button>`).join('')}</div>`;
+function controls() {
+  document.getElementById('views').innerHTML = VIEWS.map(([v, t]) => `<button type="button" data-k="view" data-v="${v}" aria-pressed="${S.view === v}">${t}</button>`).join('');
+  document.getElementById('picks').innerHTML = seg('gender', [['Boys', 'Boys'], ['Girls', 'Girls']], 'Boys or girls')
+    + (S.view === 'career' ? '' : seg('scope', [['player', 'Players'], ['team', 'Teams']], 'Players or teams'))
+    + (S.view === 'tournament' ? seg('region', [['North', 'North'], ['South', 'South']], 'Region') : '');
+}
+
+// ── Tournament ──────────────────────────────────────────────────────────────
+const holder = r => (r.scope === 'player' ? `${person(r)}, ` : '') + `${r.scope === 'player' ? school(r.school) : `<b>${school(r.school)}</b>`} <span class="sm">${r.season_year}</span>`;
+function classRow(cls, rows) {
+  const now = rows.filter(r => r.is_current), old = rows.filter(r => !r.is_current && r.value < Math.max(...now.map(x => x.value)));
+  const vals = [...new Set(now.map(r => r.value))];
+  const wasTop = Math.max(0, ...old.map(r => r.value));
+  return vals.map((v, i) => {
+    const at = now.filter(r => r.value === v).filter((r, k, a) => a.findIndex(x => x.season_year === r.season_year && x.school === r.school && x.person_name === r.person_name) === k), fresh = at.some(r => r.source !== 'MPA program') && cls !== 'S';
+    return `<div class="row"><span class="c">${i ? '' : cls}</span><span class="v">${v}${at.some(r => r.star) ? '*' : ''}</span><span class="who">${at.map(r => holder(r) + (now.filter(x => x.value === v && x.season_year === r.season_year && x.school === r.school && x.person_name === r.person_name).length > 1 ? ' <span class="sm">(twice)</span>' : '') + (r.source !== 'MPA program' && fresh && r.season_year > 2018 ? '<span class="new">since 2018</span>' : '')).join('<br>')}`
+      + (!i && old.length ? `<span class="old">Was ${wasTop}: ${old.filter(r => r.value === wasTop).map(r => `${esc(r.scope === 'player' ? r.person_name : r.school)} ${r.season_year}`).join(', ')}</span>` : '')
+      + (at.some(r => /misprint/.test(r.note || '')) ? '<span class="old">As printed; likely a misprint</span>' : '') + '</span></div>';
+  }).join('');
+}
+async function tournament() {
+  const all = await sb(`tourney_records_all?gender=eq.${S.gender}&region=eq.${S.region}&scope=eq.${S.scope}&order=value.desc,season_year.asc&limit=1000`);
+  const col = (cat, when) => {
+    const list = all.filter(r => r.category === `${cat}, ${when}`);
+    const body = CLASSES.map(c => { const l = list.filter(r => r.class === c); return l.some(r => r.is_current) ? classRow(c, l) : ''; }).join('');
+    return body ? `<div><h3>${when === 'game' ? 'One game' : 'Whole tournament'}</h3>${body}</div>` : '';
+  };
+  return `<p class="about">Regional tournament marks by class: quarterfinals, semifinals and regional finals. State finals and prelims don't count.</p>`
+    + CATS.map(c => `<section><h2>${c}</h2><div class="two">${col(c, 'game')}${col(c, 'tournament')}</div></section>`).join('')
+    + `<p class="foot">Records through 2018 were compiled by Robert E. Butler for the MPA tournament programs. Later ones come from the scores and box scores on this site and update on their own. Not every game has a box score, so a mark may be missing.${all.some(r => r.star && r.is_current) ? ' * Set under the old 50% rule, or in a game not played at the tournament site.' : ''}</p>`;
+}
+
+// ── Regular season ──────────────────────────────────────────────────────────
+async function regular() {
+  const all = await sb(`regular_records?gender=eq.${S.gender}&scope=eq.${S.scope}&order=rank.asc,game_date.asc&limit=500`);
+  const block = cat => {
+    let l = all.filter(r => r.category === cat);
+    // Long ties at the bottom say little; stop at the last full place that fits.
+    if (l.length > 6) { const cut = [...new Set(l.map(r => r.rank))].filter(k => l.filter(r => r.rank <= k).length <= 6).pop() || 1; l = l.filter(r => r.rank <= cut); }
+    return l.length ? `<section><h2>${cat}</h2><div>${l.map((r, i) => `<div class="row"><span class="c">${i && l[i - 1].rank === r.rank ? '' : r.rank}</span><span class="v">${r.value}</span><span class="who">${r.scope === 'player' ? `${person(r)}, ${school(r.school)}` : `<b>${school(r.school)}</b> ${r.pf}, ${esc(r.opponent)} ${r.pa}`}<br><span class="sm">${r.scope === 'player' ? `vs. ${esc(r.opponent)}, ` : ''}${day(r.game_date)}</span></span></div>`).join('')}</div></section>` : '';
+  };
+  return `<p class="about">${S.scope === 'player' ? 'The biggest single games in the box scores on this site, mostly since 2017-18. This is not an all-time list: older games may have been bigger.' : 'From the final scores on this site. Most games since 2016-17 are here, but only some before that.'}</p><div class="two">${REG[S.scope].map(block).join('')}</div>`;
+}
+
+// ── Career points ───────────────────────────────────────────────────────────
+async function career() {
+  const rows = await sb('athlete_awards?award=eq.2,000%20Points&sport_id=eq.b31ab283-b28e-4ba8-9684-b1cf30cea219&detail=not.is.null&select=athlete_id,season_year,school,detail,athletes(name,gender)&limit=1000');
+  const best = {};
+  rows.forEach(r => {
+    const n = +String(r.detail).replace(/[^0-9]/g, '');
+    if (!r.athletes || r.athletes.gender !== S.gender || !(n >= 2000 && n < 5000)) return;
+    if (!best[r.athlete_id] || best[r.athlete_id].value < n) best[r.athlete_id] = { athlete_id: r.athlete_id, person_name: r.athletes.name, school: r.school, season_year: r.season_year, value: n };
+  });
+  const l = Object.values(best).sort((a, b) => b.value - a.value).slice(0, 25);
+  return `<p class="about">Players with 2,000 or more career points. Scorers whose exact total we don't have aren't listed.</p><div>${l.map((r, i) => `<div class="row" style="grid-template-columns:34px 66px 1fr"><span class="c">${i && l[i - 1].value === r.value ? '' : i + 1}</span><span class="v">${r.value.toLocaleString('en-US')}</span><span class="who">${person(r)}, ${r.school ? school(r.school) : ''} <span class="sm">${r.season_year}</span></span></div>`).join('') || '<div class="state">No totals on file yet.</div>'}</div>`;
+}
+
+let seq = 0;
+async function draw() {
+  const my = ++seq;
+  controls();
+  try {
+    const html = await ({ tournament, regular, career })[S.view]();
+    if (my === seq) app.innerHTML = html;
+  } catch (e) { console.error(e); if (my === seq) app.innerHTML = '<div class="state">Something went wrong loading the records. Try refreshing.</div>'; }
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('button[data-k]');
+  if (!b || S[b.dataset.k] === b.dataset.v) return;
+  S[b.dataset.k] = b.dataset.v;
+  const k = b.dataset.k, v = b.dataset.v;
+  draw();
+  const again = document.querySelector(`button[data-k="${k}"][data-v="${v}"]`); if (again) again.focus({ preventScroll: true });
+});
+draw();
+</script>
+<script>
+(function(){
+  if (window.MBREmbed && MBREmbed.initResize) { MBREmbed.initResize(); return; }
+  function sendHeight(){ window.parent.postMessage({ type:"mbr-embed-resize", height: document.documentElement.scrollHeight }, "*"); }
+  window.addEventListener("load", sendHeight);
+  if (typeof ResizeObserver === "function") new ResizeObserver(sendHeight).observe(document.body);
+})();
+</script>
+</body>
+</html>

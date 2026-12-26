@@ -75,6 +75,14 @@
     .award { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 14px; background: #fff8e6; color: #7a5600; border: 1px solid #f0d48a; border-radius: 4px; padding: 2px 8px; }
     .award .yr { opacity: .75; font-weight: 500; }
     .award .det { font-weight: 500; }
+    /* Records sit in their own row and look nothing like the awards */
+    .records { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+    .records .lbl { font-size: 11px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; color: var(--lgray); margin-right: 4px; }
+    .rec { display: inline-flex; align-items: baseline; gap: 6px; font-size: 13.5px; background: #fff; color: #14613a; border: 1.5px solid #1a7a4a; border-radius: 14px; padding: 2px 10px 2px 8px; }
+    a.rec:hover { background: #f0faf5; text-decoration: none; }
+    .rec b { font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 16px; line-height: 1; }
+    .rec span { white-space: nowrap; }
+    .rec .in { color: #4b5b52; }
     .award.top { background: #d4a017; color: #2b1d00; border-color: #b8860b; }
     .award.silver { background: #f1f3f5; color: #444c55; border-color: #c4cad1; }
     .award.bronze { background: #fbefe6; color: #7a4520; border-color: #e0b48f; }
@@ -354,7 +362,7 @@ async function load() {
     return;
   }
 
-  const [ath, rows, awards, vids, titles, coaching, wins, adAt, photo] = await Promise.all([
+  const [ath, rows, awards, vids, titles, coaching, wins, adAt, photo, recT, recR] = await Promise.all([
     sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year,placeholder,slug,played_at`),
     sb(`players?athlete_id=eq.${aid}&select=${PLAYER_COLS},teams(id,school_name,gender,logo_url,team_class,team_region)&order=season_year.desc`),
     sb(`athlete_awards?athlete_id=eq.${aid}&select=season_year,award,detail,school,sport_id&order=season_year.desc,award.asc`).catch(() => []),
@@ -364,8 +372,11 @@ async function load() {
     sb(`rpc/mbr_coach_wins_by_sport?p_athlete=${aid}`).catch(() => null),
     sb(`schools?ad_athlete_id=eq.${aid}&select=school_name`).catch(() => []),
     sb(`athlete_photos?athlete_id=eq.${aid}&select=path`).catch(() => []),
+    sb(`tourney_records_all?athlete_id=eq.${aid}&is_current=is.true&select=region,class,category,school,season_year,value,gender`).catch(() => []),
+    sb(`regular_records?athlete_id=eq.${aid}&rank=eq.1&select=category,school,season_year,value,opponent,gender`).catch(() => []),
   ]);
   TITLES = titles;
+  RECORDS = { tourney: recT || [], regular: recR || [] };
   PHOTO = photo && photo[0] ? photo[0].path : '';
   // Link a school they played for only if it has a page (Milo, Williams and others don't).
   const played = (ath[0] && ath[0].played_at) || [];
@@ -385,7 +396,7 @@ async function load() {
       const t = (await sb(`teams?id=eq.${now.team_id}&select=logo_url`).catch(() => []))[0];
       COACH_LOGO = t && t.logo_url ? (window.MBREmbed ? MBREmbed.normalizeLogoUrl(t.logo_url) : t.logo_url) : '';
     }
-    if (ath[0] && ((awards && awards.length) || COACHING.length)) { renderHistorical(ath[0], awards || []); return; }
+    if (ath[0] && ((awards && awards.length) || COACHING.length || RECORDS.tourney.length)) { renderHistorical(ath[0], awards || []); return; }
     document.getElementById('app').innerHTML = `<div class="empty-state">We couldn't find that player.</div>`; return;
   }
   rows.forEach(r => { r.sport = SPORT_BY_ID[r.sport_id] || 'other'; r.team = r.teams || {}; });
@@ -468,6 +479,7 @@ async function load() {
 let STATE = null;
 let VIDEOS = [];
 let TITLES = [];
+let RECORDS = { tourney: [], regular: [] };   // records this player holds right now
 // "Boys Basketball", but just "Football": some sports only have one side.
 const teamName = c => { const s = SPORT_BY_ID[c.sport_id]; return esc(`${/football|baseball|softball|field/.test(s) ? '' : `${c.gender} `}${SPORT_LABEL[s] || ''}`); };
 let COACHING = [];
@@ -539,6 +551,7 @@ function headHtml(sport) {
       ${allStars.length ? `<div class="p-prev">${[...new Set(allStars.map(r => r.team.school_name))].map(esc).join(', ')} (Lobster Bowl ${[...new Set(allStars.map(r => r.season_year))].map(seasonLabel).join(', ')})</div>` : ''}
       <div class="bio-row">${bio.map(([l, v]) => `<div class="bio"><span class="lbl">${l}</span><span class="val">${esc(v)}</span></div>`).join('')}</div>
       ${awardsHtml(STATE.awards)}
+      ${recordsHtml()}
     </div>
   </div>`;
 }
@@ -730,10 +743,30 @@ document.addEventListener('click', e => {
   b.replaceWith(box);
 });
 
+// Records held now, tournament first. A repeat of the same mark in another year shows once.
+function recordsHtml() {
+  const noun = { Points: 'points', 'Field goals': 'FG', 'Three-pointers': 'threes', 'Free throws': 'FT', Rebounds: 'rebounds', Assists: 'assists', Steals: 'steals' };
+  const chip = (href, v, what, where, tip) => `<a class="rec" href="${SITE}/records/?${href}" target="_top" title="${esc(tip)}"><b>${v}</b><span>${what}</span><span class="in">${where}</span></a>`;
+  const seen = new Set(), out = [];
+  RECORDS.tourney.forEach(r => {
+    const [cat, when] = r.category.split(', '), k = r.category + r.class + r.region;
+    if (seen.has(k)) return; seen.add(k);
+    const yrs = RECORDS.tourney.filter(x => x.category + x.class + x.region === k).map(x => x.season_year).filter((y, i, a) => a.indexOf(y) === i).sort().join(', ');
+    out.push([when === 'game' ? 0 : 1, chip(`view=tournament&gender=${r.gender}&region=${r.region}`, r.value, `${noun[cat]}, ${when === 'game' ? 'tourney game' : 'full tourney'}`, `${esc(r.class)} ${esc(r.region)} ${yrs}`, `Class ${r.class} ${r.region} tournament record`)]);
+  });
+  out.sort((a, b) => a[0] - b[0]);
+  RECORDS.regular.forEach(r => {
+    if (seen.has(r.category)) return; seen.add(r.category);
+    out.push([2, chip(`view=regular&gender=${r.gender}`, r.value, `${noun[r.category]}, reg. season game`, `${seasonLabel(r.season_year)}`, `Most in a regular season game in the box scores on this site, vs. ${r.opponent}`)]);
+  });
+  return out.length ? `<div class="records"><span class="lbl">Records</span>${out.map(x => x[1]).join('')}</div>` : '';
+}
+
 // A kid we only know from award lists (BDN All-Maine, Mr./Miss, HOF) — no roster yet.
 function renderHistorical(ath, awards) {
-  const schools = [...new Set(awards.filter(a => a.school).sort((x, y) => x.season_year - y.season_year).map(a => a.school))];
-  const playing = awards.filter(a => awardRank(a) !== 5).map(a => a.season_year);
+  const heldAt = RECORDS.tourney.map(x => ({ school: x.school, season_year: x.season_year }));
+  const schools = [...new Set([...awards, ...heldAt].filter(a => a.school).sort((x, y) => x.season_year - y.season_year).map(a => a.school))];
+  const playing = [...awards.filter(a => awardRank(a) !== 5), ...heldAt].map(a => a.season_year);
   const span = playing.length ? (Math.min(...playing) === Math.max(...playing) ? seasonLabel(playing[0]) : `${seasonLabel(Math.min(...playing))} to ${seasonLabel(Math.max(...playing))}`) : '';
   const initials = ath.name.replace(/[“”"]/g, '').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
   document.title = `${ath.name} — Maine Basketball Rankings`;
@@ -747,6 +780,7 @@ function renderHistorical(ath, awards) {
       ${schools.length || span ? `<div class="p-school">${schools.map(esc).join(', ')}${schools.length && span ? '<span class="muted">·</span>' : ''}${span ? `<span>${span}</span>` : ''}</div>` : ''}
       ${coachHtml()}
       ${awardsHtml(awards, schools.length > 1)}
+      ${recordsHtml()}
     </div>
   </div>
   ${videosHtml()}

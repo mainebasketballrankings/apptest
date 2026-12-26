@@ -54,7 +54,7 @@
 
     /* HEADER */
     .p-header { border: 1px solid var(--border); border-radius: 10px; padding: 22px 24px; display: flex; gap: 20px; align-items: center; margin-bottom: 16px; }
-    .p-logo { width: 88px; height: 88px; border-radius: 50%; object-fit: contain; border: 2px solid var(--border); background: #fff; flex-shrink: 0; }
+    .p-logo { width: 96px; height: 96px; object-fit: contain; flex-shrink: 0; }
     .p-photo { position: relative; width: 144px; height: 144px; flex-shrink: 0; }
     .p-photo .ph { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; border: 2px solid var(--border); background: #eee; display: block; }
     .p-photo .lg { position: absolute; right: 0; bottom: 0; width: 42px; height: 42px; border-radius: 50%; object-fit: contain; background: #fff; border: 1px solid var(--border); }
@@ -163,7 +163,7 @@
     @media (max-width: 600px) {
       .p-header { padding: 16px; gap: 14px; }
       .p-photo { width: 104px; height: 104px; } .p-photo .lg { width: 32px; height: 32px; }
-      .p-logo, .p-logo-fb { width: 64px; height: 64px; font-size: 22px; }
+      .p-logo, .p-logo-fb { width: 64px; height: 64px; font-size: 22px; } .p-logo { width: 72px; height: 72px; }
       .p-name { font-size: 24px; }
       .p-num { font-size: 20px; }
       .pts-tag { vertical-align: 2.4px; }
@@ -920,8 +920,14 @@ function seasonTable(sport, srows, slog) {
   return `<div class="section"><div class="section-header"><span>Season stats</span></div><div class="tbl-wrap"><table><thead>${top}${head}</thead><tbody>${body}</tbody></table></div></div>`;
 }
 
+// The roster's own grade, or worked out from the graduation year when it's blank.
+function gradeOf(r) {
+  if (r.grade) return r.grade;
+  const g = STATE.ath.grad_year ? 12 - (STATE.ath.grad_year - r.season_year) : 0;
+  return g >= 7 && g <= 12 ? String(g) : '—';
+}
 function rosterOnly(srows) {
-  const body = srows.map(r => `<tr><td class="l">${seasonLabel(r.season_year)}</td><td class="l">${teamOf(r)}</td><td>${has(r.number) ? '#' + esc(r.number) : '—'}</td><td class="l">${esc(r.position || '—')}</td><td class="l">${esc(r.grade || '—')}</td><td class="l">${esc(r.height || '—')}</td></tr>`).join('');
+  const body = srows.map(r => `<tr><td class="l">${seasonLabel(r.season_year)}</td><td class="l">${teamOf(r)}</td><td>${has(r.number) ? '#' + esc(r.number) : '—'}</td><td class="l">${esc(r.position || '—')}</td><td class="l">${esc(gradeOf(r))}</td><td class="l">${esc(r.height || '—')}</td></tr>`).join('');
   return `<div class="section"><div class="section-header"><span>Rosters</span></div><div class="tbl-wrap"><table><thead><tr><th class="l">Season</th><th class="l">Team</th><th>#</th><th class="l">Pos</th><th class="l">Grade</th><th class="l">Height</th></tr></thead><tbody>${body}</tbody></table></div>
     ${STATE.log.some(e => e.src) ? '' : '<div class="foot-note">No game stats on file yet.</div>'}</div>`;
 }

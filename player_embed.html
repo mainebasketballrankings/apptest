@@ -21,6 +21,8 @@
   gtag('config', 'G-LMHHJT0QX2');
 </script>
   <title>Player — Maine Basketball Rankings</title>
+  <link rel="preconnect" href="https://vtwupenqieesoktonbzg.supabase.co" crossorigin />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet" />
 <script src="mbr-season.js"></script>
 <script src="mbr-embed.js?v=5"></script>
@@ -432,14 +434,20 @@ async function load() {
       .catch(() => []))),
   ]);
 
-  // App lines: every app-scored final on those schedules, for that team.
+  // App lines: every app-scored final on those schedules, for that team. Opponent
+  // names come at the same time; both only need the schedules.
   const appGames = scheds.flat().filter(x => x.g.app_scored && x.g.status === 'final');
-  const evts = [];
-  for (let i = 0; i < appGames.length; i += 80) {
-    const chunk = appGames.slice(i, i + 80);
-    evts.push(...await sbAll(`game_events?event_type=eq.player_final_stats&team_id=in.(${teamIds.join(',')})` +
-      `&game_id=in.(${[...new Set(chunk.map(x => x.g.id))].join(',')})&select=game_id,team_id,notes,player_name,player_num,created_at&order=created_at.desc`));
-  }
+  const chunks = [];
+  for (let i = 0; i < appGames.length; i += 80) chunks.push(appGames.slice(i, i + 80));
+  const teamOfRow = new Map(rows.map(r => [r.id, r.team_id]));
+  const oppOf = (g, tid) => g.home_team_id === tid ? g.away_team_id : g.home_team_id;
+  const oppIds = [...new Set([...scheds.flat().map(x => oppOf(x.g, x.r.team_id)),
+    ...imps.filter(i => i.games && teamOfRow.has(i.player_id)).map(i => oppOf(i.games, teamOfRow.get(i.player_id)))])].filter(Boolean);
+  const [evts, opps] = await Promise.all([
+    Promise.all(chunks.map(chunk => sbAll(`game_events?event_type=eq.player_final_stats&team_id=in.(${teamIds.join(',')})` +
+      `&game_id=in.(${[...new Set(chunk.map(x => x.g.id))].join(',')})&select=game_id,team_id,notes,player_name,player_num,created_at&order=created_at.desc`))).then(l => l.flat()),
+    oppIds.length ? sb(`teams?id=in.(${oppIds.join(',')})&select=id,school_name`) : [],
+  ]);
 
   // One line per game. Imports (box score / book) win over the app's line for the same game.
   const games = new Map();
@@ -476,8 +484,6 @@ async function load() {
   // since papers mostly mention the big nights. A box score always wins.
   known.forEach(k => { const e = games.get(k.game_id); if (e && !e.src) { e.src = 'news'; e.from = k.source; e.s = { ...k.stats }; } });
 
-  const oppIds = [...new Set([...games.values()].map(e => e.g.home_team_id === e.team_id ? e.g.away_team_id : e.g.home_team_id))];
-  const opps = oppIds.length ? await sb(`teams?id=in.(${oppIds.join(',')})&select=id,school_name`) : [];
   const oppName = Object.fromEntries(opps.map(t => [t.id, t.school_name]));
 
   render(ath[0] || { name: rows[0].name }, rows, [...games.values()], oppName, awards || []);

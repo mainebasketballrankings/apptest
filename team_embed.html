@@ -13,8 +13,9 @@
   gtag('config', 'G-LMHHJT0QX2');
 </script>
   <title>Team Detail — Maine Basketball Rankings</title>
+  <link rel="preconnect" href="https://vtwupenqieesoktonbzg.supabase.co" crossorigin />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800;900&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet" />
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="mbr-season.js"></script>
 <script src="mbr-embed.js?v=5"></script>
   <style>
@@ -683,6 +684,14 @@ async function load() {
     // snapshot_date already available from snap[0] (fetched above with select=*)
     const latestSnapDate = stats?.snapshot_date || null;
 
+    // Started now, used further down, so nothing below waits its turn.
+    const quiet = p => { p.catch(() => {}); return p; };
+    const playersPromise = quiet(sb(`players?team_id=eq.${tid}&sport_id=eq.${team.sport_id}&season_year=eq.${seasonYear}&select=id,number,name,pronunciation,grade,position,height,games,ppg,rpg,apg,stl,blk,fgm,fga,fgp,tpm,tpa,tpp,ftm,fta,ftp,eff,plusminus,ba,hr,rbi,sb,ops,w,l,ip_outs,era,whip,k,pass_comp,pass_att,pass_yds,pass_td,pass_int,rush_att,rush_yds,rush_td,rec,rec_yds,rec_td,tkl,tkl_ast,sk,def_int,pd&order=number.asc&limit=100`));
+    const rosterSeasonsP = sport === 'football'
+      ? sb(`players?team_id=eq.${tid}&season_year=lt.${MBR_SEASON.current()}&select=season_year&limit=2000`).catch(() => []) : [];
+    const hofSeasonsP = sport === 'basketball'
+      ? sb(`hall_of_fame_teams?school_name=eq.${encodeURIComponent(team.school_name)}&sport_id=eq.${team.sport_id}&gender=eq.${team.gender}&select=season_year`).catch(() => []) : [];
+
     // Everything the page needs in one round trip. The season's games are
     // fetched once (no nested team joins) and every team of this sport+gender
     // once; finals, schedule counts, classes and opponents all come from those.
@@ -701,6 +710,7 @@ async function load() {
       fetchPages(`games?sport_id=eq.${team.sport_id}&season_year=eq.${seasonYear}&is_tournament=eq.false&is_preseason=eq.false&status=neq.cancelled&select=id,game_date,home_team_id,away_team_id,home_score,away_score,status&order=id`),
       sb(`teams?school_name=eq.${encodeURIComponent(team.school_name)}&gender=eq.${team.gender==='Boys'?'Girls':'Boys'}&sport_id=eq.${team.sport_id}&select=id,school_name,gender&limit=1`)
     ]);
+    const bballStatsP = sport === 'basketball' ? quiet(playersPromise.then(p => bballSeasonHtml(tid, games, p || []))) : null;
     const teamById = {};
     for (const t of (teamsAll || [])) teamById[t.id] = t;
     const genderTeamIds = new Set((teamsAll || []).filter(t => !t.is_hidden).map(t => t.id));
@@ -714,6 +724,7 @@ async function load() {
     const IMPORT_EXTRA_IDS = [FB_SPORT_ID, 'ff80a695-0e78-4432-98f2-141b2b571e0e', '1054869a-20d4-465f-8ca9-4bc4d2bafe1b',
                               'b31ab283-b28e-4ba8-9684-b1cf30cea219'];
     let liveStatGames = new Set();
+    const liveStatsP = (async () => {
     if (team.sport_id === FB_SPORT_ID || team.sport_id === 'b31ab283-b28e-4ba8-9684-b1cf30cea219') {
       const finIds = (games || []).filter(g => g.status === 'final').map(g => g.id);
       if (finIds.length) {
@@ -723,6 +734,7 @@ async function load() {
         } catch (x) { console.warn('football stat flags', x); }
       }
     }
+    })();
 
     // Class has to be resolved here rather than further down, because regEnd
     // depends on it and the Heal Points queries below depend on regEnd.
@@ -746,6 +758,8 @@ async function load() {
       } catch (e) { console.warn('[crabtree] lookup failed', e); }
     }
 
+    await liveStatsP;
+
     // Season switcher, built from the seasons this team actually played --- a
     // fixed list would offer 24-25 to a volleyball team that has no 24-25 games
     // and land the visitor on an empty page. Newest first. If the team has only
@@ -754,11 +768,10 @@ async function load() {
     // Football seasons loaded as season totals have a roster but no games.
     let rosterSeasons = [];
     if (sport === 'football') {
-      rosterSeasons = await sb(`players?team_id=eq.${tid}&season_year=lt.${MBR_SEASON.current()}&select=season_year&limit=2000`).catch(() => []);
+      rosterSeasons = await rosterSeasonsP;
     }
     // A Hall of Fame team's season is worth reaching even with no games loaded.
-    const hofSeasons = sport === 'basketball'
-      ? await sb(`hall_of_fame_teams?school_name=eq.${encodeURIComponent(team.school_name)}&sport_id=eq.${team.sport_id}&gender=eq.${team.gender}&select=season_year`).catch(() => []) : [];
+    const hofSeasons = await hofSeasonsP;
     const availableSeasons = [...new Set([...(seasonRows || []), ...(rosterSeasons || []), ...(hofSeasons || [])].map(r => r.season_year))]
       .filter(Boolean).sort((a, b) => b - a);
     if (!availableSeasons.includes(seasonYear)) availableSeasons.unshift(seasonYear);
@@ -782,8 +795,6 @@ async function load() {
     // Rank computation — deferred until after genderTeamIds is loaded
 
     // Paginated fetch helper
-    // Fetch roster players for this team
-    const playersPromise = sb(`players?team_id=eq.${tid}&sport_id=eq.${team.sport_id}&season_year=eq.${seasonYear}&select=id,number,name,pronunciation,grade,position,height,games,ppg,rpg,apg,stl,blk,fgm,fga,fgp,tpm,tpa,tpp,ftm,fta,ftp,eff,plusminus,ba,hr,rbi,sb,ops,w,l,ip_outs,era,whip,k,pass_comp,pass_att,pass_yds,pass_td,pass_int,rush_att,rush_yds,rush_td,rec,rec_yds,rec_td,tkl,tkl_ast,sk,def_int,pd&order=number.asc&limit=100`);
 
     async function fetchAll(query) {
       const pageSize = 1000;
@@ -1476,7 +1487,7 @@ async function load() {
       // Basketball regular season: added up from box score imports and
       // live-scored games. The roster table's PPG/RPG/… are Tourney Stats.
       if (sport === 'basketball') {
-        try { rosterHtml = (await bballSeasonHtml(tid, games, players || [])) + rosterHtml; }
+        try { rosterHtml = (await bballStatsP) + rosterHtml; }
         catch (x) { console.warn('basketball season stats', x); }
       }
     } catch(e) {

@@ -20,6 +20,8 @@
     gtag('js', new Date());
     gtag('config', 'G-LMHHJT0QX2');
   </script>
+  <link rel="preconnect" href="https://vtwupenqieesoktonbzg.supabase.co" crossorigin />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet" />
   <script src="mbr-season.js"></script>
   <script src="mbr-embed.js?v=5"></script>
@@ -329,6 +331,14 @@ async function load() {
     soft(sb(`team_coaches?team_id=in.${idl}&season_year=in.(${LAST},${CUR})&select=team_id,season_year,head_coach`)),
   ]);
   const s = info[0] || null, prev = (s && s.predecessors) || [];
+  // Which season each team's card shows, then the lookups that depend on it, all alongside the next batch.
+  const gamesOf = {}, yearOf = {}, postOf = {}, lastOf = {};
+  teams.forEach(t => {
+    const mine = gamesOf[t.id] = games.filter(g => g.home_team_id === t.id || g.away_team_id === t.id);
+    const y = yearOf[t.id] = mine.some(g => g.season_year === CUR) ? CUR : mine.some(g => g.season_year === LAST) ? LAST : 0;
+    if (y) postOf[t.id] = sb('rpc/mbr_team_postseason', { method: 'POST', body: JSON.stringify({ p_team: t.id, p_season: y }) }).catch(() => null);
+    else lastOf[t.id] = soft(sb(`games?or=(home_team_id.eq.${t.id},away_team_id.eq.${t.id})&order=season_year.desc&limit=1&select=season_year`));
+  });
   const [gold, prevTeams, hof, hofTeams, people, stars] = await Promise.all([
     soft(sb(`state_champions?school_name=in.${inList([name, ...prev])}&select=school_name,sport_id,gender,season_year&limit=1000`)),
     prev.length ? soft(sb(`teams?school_name=in.${inList(prev)}&owner_id=is.null&is_hidden=is.false&select=school_name`)) : [],
@@ -342,8 +352,7 @@ async function load() {
 
   const cards = [], past = [];
   teams.forEach(team => {
-    const mine = games.filter(g => g.home_team_id === team.id || g.away_team_id === team.id);
-    const y = mine.some(g => g.season_year === CUR) ? CUR : mine.some(g => g.season_year === LAST) ? LAST : 0;
+    const mine = gamesOf[team.id], y = yearOf[team.id];
     if (!y) { past.push(team); return; }
     const snap = snaps.find(r => r.team_id === team.id && r.season_year === y);
     const tcs = team.team_classifications || [];
@@ -353,7 +362,7 @@ async function load() {
       cls: (snap && snap.team_class) || (tc && tc.classes && tc.classes.name) || team.team_class || '',
       reg: (snap && snap.team_region) || (tc && tc.regions && tc.regions.name) || team.team_region || '' });
   });
-  const posts = await Promise.all(cards.map(c => sb('rpc/mbr_team_postseason', { method: 'POST', body: JSON.stringify({ p_team: c.team.id, p_season: c.y }) }).catch(() => null)));
+  const posts = await Promise.all(cards.map(c => postOf[c.team.id]));
   cards.forEach((c, i) => { c.post = posts[i]; });
   cards.sort((a, b) => ORDER.indexOf(a.s[0]) - ORDER.indexOf(b.s[0]) || a.team.gender.localeCompare(b.team.gender));
 
@@ -361,7 +370,7 @@ async function load() {
   const live = c => c.games.some(g => g.status === 'scheduled' && g.game_date >= today);
   const now = cards.filter(c => c.y === CUR && live(c)), over = cards.filter(c => c.y === CUR && !live(c)), wait = cards.filter(c => c.y === LAST);
   let lastYears = {};
-  if (past.length) await Promise.all(past.map(async t => { const g = await soft(sb(`games?or=(home_team_id.eq.${t.id},away_team_id.eq.${t.id})&order=season_year.desc&limit=1&select=season_year`)); if (g[0]) lastYears[t.id] = g[0].season_year; }));
+  if (past.length) await Promise.all(past.map(async t => { const g = await lastOf[t.id]; if (g[0]) lastYears[t.id] = g[0].season_year; }));
   const old = past.filter(t => lastYears[t.id]).sort((a, b) => ORDER.indexOf(SPORTS[a.sport_id][0]) - ORDER.indexOf(SPORTS[b.sport_id][0]));
 
   app.innerHTML = headHtml(name, (teams.find(t => t.logo_url) || {}).logo_url, s, into[0])

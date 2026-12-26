@@ -94,6 +94,7 @@
     .award.hof { background: #1f2a44; color: #fff; border-color: #1f2a44; }
     .pts-tag { display: inline-block; margin-left: 10px; padding: 1px 7px; border-radius: 4px; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; vertical-align: 4.5px; background: #e8f1ea; color: #1f6b3a; border: 1px solid #b9d6c1; }
     .pts-tag.k2 { background: #d4a017; color: #2b1d00; border-color: #b8860b; }
+    .pts-tag.re { background: none; color: inherit; border: 1px solid currentColor; }
     .golds { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 10px; vertical-align: -2.5px; }
     .vids { margin: 16px 0; }
     .vids-hd { display: flex; align-items: baseline; gap: 10px; font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 18px; margin-bottom: 8px; color: var(--black); }
@@ -369,7 +370,7 @@ async function load() {
   }
 
   const [ath, rows, awards, vids, titles, coaching, wins, adAt, photo, recT, recR, recG, coachAw, career] = await Promise.all([
-    sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year,placeholder,slug,played_at,now_doing`),
+    sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year,placeholder,slug,played_at,now_doing,reclass_year`),
     sb(`players?athlete_id=eq.${aid}&select=${PLAYER_COLS},teams(id,school_name,gender,logo_url,team_class,team_region)&order=season_year.desc`),
     sb(`athlete_awards?athlete_id=eq.${aid}&select=season_year,award,detail,school,sport_id&order=season_year.desc,award.asc`).catch(() => []),
     sb(`athlete_videos?athlete_id=eq.${aid}&select=videos(youtube_id,title,published_at,channel_name)`).catch(() => []),
@@ -396,6 +397,7 @@ async function load() {
   AD_AT = (adAt || []).map(s => s.school_name);
   COACH_AW = Array.isArray(coachAw) ? coachAw.map(a => ({ ...a, coach: true })) : [];
   NOW_DOING = (ath[0] && ath[0].now_doing) || '';
+  RECLASS = (ath[0] && ath[0].reclass_year) || 0;
   // Our own videos first, then other channels; newest first in each.
   // Our own videos first, then Maine Public, then everyone else (Eastern Maine Sports Media); newest first within each.
   const ours = v => (v.channel_name === OUR_CHANNEL ? 0 : v.channel_name === 'Maine Public' ? 1 : 2);
@@ -554,7 +556,7 @@ async function updateLink(ath, rows) {
   btn.onclick = () => {
     if (window.MBRPageUpdate) return open();
     btn.disabled = true;
-    const sc = document.createElement('script'); sc.src = 'mbr-page-update.js?v=2';
+    const sc = document.createElement('script'); sc.src = 'mbr-page-update.js?v=3';
     sc.onload = () => { btn.disabled = false; open(); };
     sc.onerror = () => { btn.disabled = false; btn.textContent = "Couldn't open the form. Tap to try again"; sc.remove(); };
     document.head.appendChild(sc);
@@ -578,7 +580,7 @@ function headHtml(sport) {
   let classLine = '';
   if (grad) {
     const g = 12 - (grad - CUR);
-    classLine = g > 12 ? `Class of ${grad}` : (['', '', '', '', '', '', '', '', '8th grade', 'Freshman', 'Sophomore', 'Junior', 'Senior'][g] || '') + ` · Class of ${grad}`;
+    classLine = g > 12 || RECLASS ? `Class of ${grad}` : (['', '', '', '', '', '', '', '', '8th grade', 'Freshman', 'Sophomore', 'Junior', 'Senior'][g] || '') + ` · Class of ${grad}`;
   }
   const height = latestWith('height'), say = latestWith('pronunciation');
   const pos = (srows.find(r => has(r.position)) || {}).position;          // positions are per sport
@@ -592,7 +594,7 @@ function headHtml(sport) {
   <div class="p-header">
     ${headshot(ath.name || latest.name, logo ? `<img class="p-logo" src="${esc(logo)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'p-logo-fb',textContent:'${initials}'}))">` : `<div class="p-logo-fb">${initials}</div>`, logo)}
     <div class="p-info">
-      <div><span class="p-name">${esc(ath.name || latest.name)}</span>${has(jersey) ? `<span class="p-num">#${esc(jersey)}</span>` : ''}${ptsTag(STATE.awards)}${winsTag()}${goldsHtml()}</div>
+      <div><span class="p-name">${esc(ath.name || latest.name)}</span>${has(jersey) ? `<span class="p-num">#${esc(jersey)}</span>` : ''}${ptsTag(STATE.awards)}${winsTag()}${goldsHtml()}${reclassTag()}</div>
       ${say ? `<div class="p-say">Pronounced: ${esc(say)}</div>` : ''}
       <div class="p-school">${teamLink(curSchool)}<span class="muted">·</span><span>${sports.map(s => SPORT_LABEL[s]).join(', ')}</span></div>
       ${coachHtml()}
@@ -690,16 +692,17 @@ function awardsHtml(list, showSchool) {
 }
 
 // After high school: "Now playing at USM", "Now women's basketball head coach at UMaine", "Played at Duke".
-let CAREER = [];
+let CAREER = [], RECLASS = 0;
+const reclassTag = () => RECLASS ? `<span class="pts-tag re" title="Reclassified to the class of ${RECLASS}">Reclassified ${RECLASS}</span>` : '';
 function careerHtml(past) {
   const place = c => c.url && /^https:\/\//.test(c.url) ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.place)}</a>` : esc(c.place);
   const sport = c => c.sport && c.sport !== 'Basketball' ? ` ${esc(c.sport.toLowerCase())}` : '';
-  const now = CAREER.filter(c => c.current).map(c => c.kind === 'college' ? `playing${sport(c)} at ${place(c)}` : c.kind === 'pro' ? `playing${sport(c)} for ${place(c)}` : c.role ? `${esc(c.role)} ${/^the /i.test(c.place) ? 'with' : 'at'} ${place(c)}` : `coaching${sport(c)} at ${place(c)}`);
+  const now = CAREER.filter(c => c.current).map(c => c.kind === 'college' || c.kind === 'prep' ? `playing${sport(c)} at ${place(c)}` : c.kind === 'pro' ? `playing${sport(c)} for ${place(c)}` : c.role ? `${esc(c.role)} ${/^the /i.test(c.place) ? 'with' : 'at'} ${place(c)}` : `coaching${sport(c)} at ${place(c)}`);
   const list = (kind, verb, prep, ok = () => true) => {   // one line per sport
     const rows = CAREER.filter(c => !c.current && c.kind === kind && ok(c));
     return [...new Set(rows.map(c => c.sport))].map(s => { const r = rows.filter(c => c.sport === s); return `${verb}${sport(r[0])}${prep && ` ${prep}`} ${r.map(place).join(', ')}`; });
   };
-  return (past ? [...list('pro', 'Played', 'for'), ...list('college', 'Played', 'at'), ...list('coach', 'Coached', '', c => /^the /i.test(c.place)), ...list('coach', 'Coached', 'at', c => !/^the /i.test(c.place))] : now.map(t => `Now ${t}`)).map(t => `<div class="p-prev p-coach">${t}</div>`).join('');
+  return (past ? [...list('pro', 'Played', 'for'), ...list('college', 'Played', 'at'), ...list('prep', 'Played prep', 'at'), ...list('coach', 'Coached', '', c => /^the /i.test(c.place)), ...list('coach', 'Coached', 'at', c => !/^the /i.test(c.place))] : now.map(t => `Now ${t}`)).map(t => `<div class="p-prev p-coach">${t}</div>`).join('');
 }
 
 // Former player who's a head coach now (or was, if this season has no entry).
@@ -845,7 +848,7 @@ function renderHistorical(ath, awards) {
   <div class="p-header">
     ${headshot(ath.name, `<div class="p-logo-fb">${initials}</div>`, COACH_LOGO)}
     <div class="p-info">
-      <div><span class="p-name">${esc(ath.name)}</span>${ptsTag(awards)}${winsTag()}${goldsHtml()}</div>
+      <div><span class="p-name">${esc(ath.name)}</span>${ptsTag(awards)}${winsTag()}${goldsHtml()}${reclassTag()}</div>
       ${!schools.length && ath.played_at && ath.played_at.length ? `<div class="p-prev p-coach">Played at ${ath.played_at.map(n => !HAS_PAGE.has(n) ? esc(n) : `<a href="${SITE}/school/?school=${encodeURIComponent(n.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, ''))}" target="_blank" rel="noopener">${esc(n)}</a>`).join(', ')}</div>` : ''}
       ${schools.length || span ? `<div class="p-school">${schools.map(esc).join(', ')}${schools.length && span ? '<span class="muted">·</span>' : ''}${span ? `<span>${span}</span>` : ''}</div>` : ''}
       ${coachHtml()}

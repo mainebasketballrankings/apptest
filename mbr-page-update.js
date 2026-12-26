@@ -29,8 +29,8 @@
     box.innerHTML = `<form class="pu" novalidate><h2>Update this page</h2><p class="sm">Tell us what's missing or wrong for ${esc(o.name)}. We check everything before it goes on the page.</p>
       ${rows.length ? `<h3>Seasons on this page</h3>${rows.map(r => `<div class="r" data-k="season" data-pid="${esc(r.id)}"><div class="w t">${season(r.season_year)} ${esc(r.school)} ${esc(r.sport)}</div>${details(r)}</div>`).join('')}` : ''}
       <h3>Other seasons played</h3><div data-list="play"></div><button type="button" data-add="play">Add seasons played</button>
-      <h3>After high school</h3>${(o.career || []).filter(c => c.current).map(c => `<div class="r" data-k="left" data-cid="${esc(c.id)}"><div class="w t">${esc(c.role || (c.kind === 'coach' ? 'Coaching' : 'Playing'))}, ${esc(c.place)}</div><label><span>Still there?</span><select name="still"><option>Yes</option><option>No</option></select></label></div>`).join('')}
-      <div data-list="after"></div><button type="button" data-add="after">Add college, pro or a job</button>
+      <h3>After high school</h3>${(o.career || []).filter(c => c.current).map(c => `<div class="r" data-k="left" data-cid="${esc(c.id)}"><div class="w t">${esc(c.kind === 'prep' ? 'Playing' : c.role || (c.kind === 'coach' ? 'Coaching' : 'Playing'))}, ${esc(c.place)}</div><label><span>Still there?</span><select name="still"><option>Yes</option><option>No</option></select></label></div>`).join('')}
+      <div data-list="after"></div><button type="button" data-add="after">Add prep school, college, pro or a job</button>
       <h3>High school head coaching</h3><div data-list="coach"></div><button type="button" data-add="coach">Add a coaching job</button>
       <h3>Anything else</h3><div class="r" style="border:0;padding-top:0">${f('Graduation year', 'grad', 'inputmode="numeric" maxlength="4" autocomplete="off"', o.gradYear)}
         <label class="w"><span>Something else we should fix</span><textarea name="other" rows="3" maxlength="600"></textarea></label></div>
@@ -46,9 +46,9 @@
       const d = document.createElement('div'); d.className = 'r'; d.dataset.k = k;
       if (k === 'after') {
         d.innerHTML = `<div class="w t"><span>After high school</span><button type="button" class="x" data-x>Remove</button></div>
-          <label><span>What</span><select name="kind"><option value="">Choose</option><option value="college">Played in college</option><option value="pro">Played pro</option><option value="coach">College or pro coach</option><option value="work">Other job</option></select></label>
+          <label><span>What</span><select name="kind"><option value="">Choose</option><option value="prep">Played at a prep school</option><option value="college">Played in college</option><option value="pro">Played pro</option><option value="coach">College or pro coach</option><option value="work">Other job</option></select></label>
           <label><span>Now or in the past?</span><select name="now"><option value="">Choose</option><option value="1">Now</option><option value="0">In the past</option></select></label>
-          <label class="w"><span>College, team or employer</span><input name="place" maxlength="80" autocomplete="off"></label>
+          <label class="w"><span>School, team or employer</span><input name="place" maxlength="80" autocomplete="off"></label>
           <label data-s><span>Sport</span><select name="sport">${sports}</select></label>
           <label data-t hidden><span>Job title</span><input name="role" maxlength="80" autocomplete="off"></label>
           <label class="w"><span>Link to a roster, stats or bio (optional)</span><input name="url" type="url" maxlength="400" placeholder="https://" autocomplete="off"></label>`;

@@ -2212,6 +2212,7 @@ async function handleBook(imgs) {
     const [homeInfo, awayInfo] = await Promise.all([loadTeamInfo(homeId), loadTeamInfo(awayId)]);
     const parsed = await parseBookWithClaude(images, homeInfo, awayInfo);
     parsed._book = true;
+    alignBook(parsed);
     // The prompt is given our own team names, so no flip check is needed.
     parsed.game = Object.assign(parsed.game || {}, { home_team: teamName(homeId), away_team: teamName(awayId) });
     await finishParse(parsed);
@@ -2246,15 +2247,19 @@ ${away}: ${names(awayInfo)}
 
 Return ONLY valid JSON, no markdown:
 {
+  "tp_columns": [ { "team": "${home} or ${away}, exactly", "tp": ["-", "13", "3", "-"] } ],
   "game": { "home_team": "${home}", "away_team": "${away}", "home_score": number, "away_score": number },
   "basketball": [
     { "team": "${home} or ${away}, exactly", "name": "First Last", "last": "Last", "number": "digits only",
-      "pts": 0, "fg2": 0, "tpm": 0, "ftm": 0, "fta": 0 }
+      "marks": "2 o o 2 | o * 2 | 2 2 | 2", "pts": 0, "fg2": 0, "tpm": 0, "ftm": 0, "fta": 0 }
   ],
   "warnings": ["short note for anything you could not read or that does not add up"]
 }
 
 RULES:
+- FIRST fill in tp_columns, before any player: for each page, copy the TP column straight down, one entry per listed player, starting level with the very first player. A dash or slash is an entry ("-"), and so is an empty box (""). The first player often has a dash; do not skip it. There must be exactly as many entries as names on that page. The first name goes with the first entry, the second name with the second, and so on, even where the handwriting makes a number look level with the name above or below it. The quarter marks sit on the same line as their TP, so they belong to the same player.
+- List the players in "basketball" in the order they appear on the page, top to bottom.
+- marks: when the 2's/3's/FTA/FTM boxes are blank, copy that player's quarter marks left to right, quarters separated by "|": 2, 3, * for a filled-in (made) free throw, o for an open (missed) one. Skip marks that were erased, and circled quarter totals. Otherwise leave it "".
 - Take each player's numbers from the SCORING SUMMARY columns at the right of their row (FG 2's, 3's, FTA, FTM, TP): fg2 = 2-point field goals made, tpm = 3-pointers made, fta/ftm = free throws attempted/made, pts = TP. The marks inside the quarter boxes drift between rows, so use them only to fill a summary cell that is blank.
 - Large CIRCLED numbers written across the quarter boxes are the TEAM's points for that quarter, not a player's. Scorers put them wherever there is room, often on the row of someone who didn't score. Never give one to a player. (They match the First Q / First Half / Third Q / Final score boxes.)
 - In the quarter boxes a 2 or 3 is a made basket, a small filled-in dot is a made free throw and a small open circle is a missed one. If the summary has only TP filled in, count these marks for fg2, tpm, ftm and fta.
@@ -2278,13 +2283,16 @@ RULES:
     input_schema: {
       type: 'object',
       properties: {
+        tp_columns: { type: 'array', description: 'the TP column of each page, copied top to bottom before anything else', items: { type: 'object', properties: {
+          team: { type: 'string' }, tp: { type: 'array', items: { type: 'string' }, description: 'one entry per listed player, "-" for a dash, "" for an empty box' } }, required: ['team', 'tp'] } },
         game: { type: 'object', properties: { home_team: { type: 'string' }, away_team: { type: 'string' }, home_score: num, away_score: num } },
         basketball: { type: 'array', items: { type: 'object', properties: {
           team: { type: 'string' }, name: { type: 'string' }, last: { type: 'string' }, number: { type: 'string', description: 'jersey digits as text, e.g. "00"' },
+          marks: { type: 'string', description: 'quarter marks, e.g. "2 o o 2 | o * 2 | 2 2 | 2"' },
           pts: num, fg2: num, tpm: num, ftm: num, fta: num }, required: ['team', 'name'] } },
         warnings: { type: 'array', items: { type: 'string' } }
       },
-      required: ['game', 'basketball']
+      required: ['tp_columns', 'game', 'basketball']
     }
   };
   const resp = await fetch('https://vtwupenqieesoktonbzg.supabase.co/functions/v1/claude-proxy', {
@@ -2312,6 +2320,39 @@ RULES:
   body = body.replace(/("number"\s*:\s*)(\d+)/g, '$1"$2"');   // bare jersey numbers like 00
   try { return JSON.parse(body); }
   catch (e) { console.error('[book] unparseable reply:', raw); throw new Error('the reply wasn’t readable. Try again, or retake the photos.'); }
+}
+
+// Handwritten rows drift, so a player's points can land on the name above. The
+// TP column has one entry per player (a dash for none), so entry n belongs to
+// name n: put each line back on the right name, and say so if they can't be paired.
+function alignBook(parsed) {
+  const rows = parsed.basketball || [], notes = parsed.warnings = [...(parsed.warnings || [])];
+  const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  const F = ['pts', 'fg2', 'tpm', 'ftm', 'fta'];
+  for (const p of rows) {          // count the shots from the marks when they make the points
+    const m = String(p.marks || ''), n = c => m.split(c).length - 1;
+    const two = n('2'), three = n('3'), made = n('*'), miss = n('o') + n('O');
+    if ((two || three || made || miss) && 2 * two + 3 * three + made === (+p.pts || 0)) {
+      p.fg2 = two; p.tpm = three; p.ftm = made; p.fta = made + miss;
+    }
+  }
+  for (const col of parsed.tp_columns || []) {
+    const mine = rows.filter(p => same(p.team, col.team)), tp = (col.tp || []).map(v => parseInt(v, 10) || 0);
+    if (!mine.length || !tp.length) continue;
+    if (mine.length !== tp.length) {
+      notes.push(`${col.team}: ${mine.length} names but ${tp.length} entries in the TP column. Check that each score is on the right player.`);
+      continue;
+    }
+    if (mine.every((p, i) => (+p.pts || 0) === tp[i])) continue;
+    const lines = mine.filter(p => +p.pts).map(p => F.map(k => +p[k] || 0)), want = tp.filter(Boolean);
+    if (lines.length === want.length && lines.every((l, i) => l[0] === want[i])) {
+      // A scoreless player keeps his own missed free throws, unless his row now gets a line.
+      const was = mine.map(p => +p.pts ? null : F.map(k => +p[k] || 0));
+      mine.forEach((p, i) => { const l = tp[i] ? lines.shift() : (was[i] || [0, 0, 0, 0, 0]); F.forEach((k, j) => { p[k] = l[j]; }); });
+    } else {
+      mine.forEach((p, i) => { if ((+p.pts || 0) !== tp[i]) notes.push(`${p.name}: read as ${+p.pts || 0}, but the TP column has ${tp[i]} on that line.`); });
+    }
+  }
 }
 
 // Show the reader's own notes plus our arithmetic checks above the preview.

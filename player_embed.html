@@ -260,7 +260,7 @@ async function resolveAthlete() {
 }
 
 const PLAYER_COLS = ['id', 'team_id', 'sport_id', 'season_year', 'name', 'number', 'grade', 'height', 'position', 'pronunciation',
-  'games', 'pts', 'reb', 'ast', 'stl', 'blk', 'fgm', 'fga', 'fgp', 'tpm', 'tpa', 'tpp', 'ftm', 'fta', 'ftp', 'eff', 'plusminus', 'ppg', 'rpg', 'apg',
+  'games', 'pts', 'reb', 'ast', 'stl', 'blk', 'fgm', 'fga', 'fgp', 'tpm', 'tpa', 'tpp', 'ftm', 'fta', 'ftp', 'tsp', 'eff', 'plusminus', 'ppg', 'rpg', 'apg',
   'ab', 'hits', 'doubles', 'triples', 'hr', 'rbi', 'runs', 'bb', 'k_bat', 'sb', 'ba', 'ops', 'w', 'l', 'ip_outs', 'p_h', 'p_er', 'p_bb', 'k', 'era', 'whip',
   'pass_comp', 'pass_att', 'pass_yds', 'pass_td', 'pass_int', 'rush_att', 'rush_yds', 'rush_td', 'rec', 'rec_yds', 'rec_td',
   'tkl', 'tkl_ast', 'sk', 'def_int', 'pd', 'fg_made', 'fg_att', 'xp_made', 'xp_att',
@@ -889,6 +889,12 @@ const teamOf = (r) => `<a href="${SITE}/team/?id=${r.team_id}${r.season_year && 
 function basketballSeasons(srows, slog) {
   const reg = slog.filter(e => e.src && e.src !== 'news' && !e.g.is_tournament && !e.g.is_preseason && !e.g.is_summer);
   const K = ['pts', 'reb', 'ast', 'stl', 'blk', 'fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta'];
+  // TS% = PTS / (2 * (FGA + 0.44 * FTA)), only from games where all three were kept
+  const tsOf = ls => {
+    let p = 0, d = 0;
+    ls.forEach(e => { if (has(e.s.pts) && has(e.s.fga) && has(e.s.fta)) { p += num(e.s.pts); d += 2 * (num(e.s.fga) + 0.44 * num(e.s.fta)); } });
+    return d > 0 ? (p / d * 100).toFixed(1) + '%' : '—';
+  };
   const seasons = [...new Set(srows.map(r => r.season_year))].sort((a, b) => b - a);
   const regRows = [], trnRows = [];
   for (const y of seasons) {
@@ -899,7 +905,7 @@ function basketballSeasons(srows, slog) {
       const per = k => n[k] ? (sum[k] / n[k]).toFixed(1) : '—';
       const r = srows.find(x => x.season_year === y) || srows[0];
       regRows.push(`<tr><td class="l">${seasonLabel(y)}</td><td class="l">${teamOf(r)}</td><td>${lines.length}</td><td>${per('pts')}</td><td>${per('reb')}</td><td>${per('ast')}</td><td>${per('stl')}</td><td>${per('blk')}</td>
-        <td>${n.fga ? pct(sum.fgm, sum.fga) : '—'}</td><td>${n.tpa ? pct(sum.tpm, sum.tpa) : '—'}</td><td>${n.fta ? pct(sum.ftm, sum.fta) : '—'}</td></tr>`);
+        <td>${n.fga ? pct(sum.fgm, sum.fga) : '—'}</td><td>${n.tpa ? pct(sum.tpm, sum.tpa) : '—'}</td><td>${n.fta ? pct(sum.ftm, sum.fta) : '—'}</td><td>${tsOf(lines)}</td></tr>`);
     }
     // No tournament totals on the roster row (22-23, 23-24): add up the game reports.
     const tlines = slog.filter(e => e.src && e.src !== 'news' && e.g.season_year === y && e.g.is_tournament);
@@ -909,16 +915,16 @@ function basketballSeasons(srows, slog) {
       const per = k => n[k] ? (sum[k] / n[k]).toFixed(1) : '—';
       const r = srows.find(x => x.season_year === y) || srows[0];
       trnRows.push(`<tr><td class="l">${seasonLabel(y)}</td><td class="l">${teamOf(r)}</td><td>${tlines.length}</td><td>${per('pts')}</td><td>${per('reb')}</td><td>${per('ast')}</td><td>${per('stl')}</td><td>${per('blk')}</td>
-        <td>${n.fga ? pct(sum.fgm, sum.fga) : '—'}</td><td>${n.tpa ? pct(sum.tpm, sum.tpa) : '—'}</td><td>${n.fta ? pct(sum.ftm, sum.fta) : '—'}</td></tr>`);
+        <td>${n.fga ? pct(sum.fgm, sum.fga) : '—'}</td><td>${n.tpa ? pct(sum.tpm, sum.tpa) : '—'}</td><td>${n.fta ? pct(sum.ftm, sum.fta) : '—'}</td><td>${tsOf(tlines)}</td></tr>`);
     }
     for (const r of srows.filter(x => x.season_year === y && has(x.games))) {
       const g = r.games || 1, f = v => has(v) ? (+v).toFixed(1) : '—', p = v => has(v) ? (+v > 1 ? (+v).toFixed(1) : (+v * 100).toFixed(1)) + '%' : '—';
       trnRows.push(`<tr><td class="l">${seasonLabel(y)}</td><td class="l">${teamOf(r)}</td><td>${r.games}</td><td>${has(r.ppg) ? f(r.ppg) : (has(r.pts) ? (r.pts / g).toFixed(1) : '—')}</td>
         <td>${has(r.rpg) ? f(r.rpg) : (has(r.reb) ? (r.reb / g).toFixed(1) : '—')}</td><td>${has(r.apg) ? f(r.apg) : (has(r.ast) ? (r.ast / g).toFixed(1) : '—')}</td>
-        <td>${has(r.stl) ? (r.stl / g).toFixed(1) : '—'}</td><td>${has(r.blk) ? (r.blk / g).toFixed(1) : '—'}</td><td>${p(r.fgp)}</td><td>${p(r.tpp)}</td><td>${p(r.ftp)}</td></tr>`);
+        <td>${has(r.stl) ? (r.stl / g).toFixed(1) : '—'}</td><td>${has(r.blk) ? (r.blk / g).toFixed(1) : '—'}</td><td>${p(r.fgp)}</td><td>${p(r.tpp)}</td><td>${p(r.ftp)}</td><td>${num(r.fga) + num(r.fta) > 0 && has(r.tsp) ? (+r.tsp).toFixed(1) + '%' : '—'}</td></tr>`);
     }
   }
-  const head = `<tr><th class="l">Season</th><th class="l">Team</th><th>G</th><th>PPG</th><th>RPG</th><th>APG</th><th>SPG</th><th>BPG</th><th>FG%</th><th>3P%</th><th>FT%</th></tr>`;
+  const head = `<tr><th class="l">Season</th><th class="l">Team</th><th>G</th><th>PPG</th><th>RPG</th><th>APG</th><th>SPG</th><th>BPG</th><th>FG%</th><th>3P%</th><th>FT%</th><th title="True shooting: points per shot, counting threes and free throws">TS%</th></tr>`;
   let h = '';
   if (regRows.length) h += `<div class="section"><div class="section-header"><span>Regular season</span><span class="note">Each average counts only the games where that stat was kept</span></div>
     <div class="tbl-wrap"><table><thead>${head}</thead><tbody>${regRows.join('')}</tbody></table></div></div>`;

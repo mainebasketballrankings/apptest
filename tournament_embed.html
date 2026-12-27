@@ -205,6 +205,7 @@
             <th data-col="FGP">FG%</th>
             <th data-col="3PP">3P%</th>
             <th data-col="FTP">FT%</th>
+            <th data-col="TSP" title="True shooting: points per shot, counting threes and free throws">TS%</th>
             <th data-col="EFF">EFF</th>
             <th data-col="AEFF">aEFF</th>
             <th data-col="PLUSMINUS">+/-</th>
@@ -316,7 +317,8 @@ async function loadTourney(yr, teamMap) {
       EFF: p.eff != null ? +(p.eff / games).toFixed(1) : 0, PLUSMINUS: p.plusminus || 0,
       PPG: p.ppg != null ? +p.ppg : 0, RPG: p.rpg != null ? +p.rpg : 0, APG: p.apg != null ? +p.apg : 0,
       FGP: p.fgp != null ? +p.fgp : 0, '3PP': p.tpp != null ? +p.tpp : 0, FTP: p.ftp != null ? +p.ftp : 0,
-      EFGP: p.efgp != null ? +p.efgp : 0, TSP: p.tsp != null ? +p.tsp : 0,
+      EFGP: p.efgp != null ? +p.efgp : 0,
+      TSA: (p.fga || 0) + (p.fta || 0), TSP: p.tsp != null && ((p.fga || 0) + (p.fta || 0)) > 0 ? +p.tsp : null,
     });
   });
 }
@@ -343,7 +345,7 @@ async function loadRegular(yr, teamMap) {
   const KEYS = ['pts','reb','ast','stl','blk','fgm','fga','tpm','tpa','ftm','fta'];
   const rows = new Map();
   const rowFor = (key, p) => {
-    if (!rows.has(key)) rows.set(key, { p, gp: 0, sum: {}, n: {}, effS: 0, effN: 0, effOpp: [], pmS: 0, pmN: 0 });
+    if (!rows.has(key)) rows.set(key, { p, gp: 0, sum: {}, n: {}, effS: 0, effN: 0, effOpp: [], pmS: 0, pmN: 0, tsP: 0, tsD: 0, tsA: 0 });
     return rows.get(key);
   };
   const has = v => v !== undefined && v !== null && v !== '';
@@ -353,6 +355,8 @@ async function loadRegular(yr, teamMap) {
     KEYS.forEach(k => { if (has(d[k])) { r.sum[k] = (r.sum[k] || 0) + (+d[k] || 0); r.n[k] = (r.n[k] || 0) + 1; } });
     if (!has(d.reb) && (has(d.oreb) || has(d.dreb))) { r.sum.reb = (r.sum.reb || 0) + (+d.oreb || 0) + (+d.dreb || 0); r.n.reb = (r.n.reb || 0) + 1; }
     if (has(d.eff))       { r.effS += +d.eff || 0;       r.effN++; r.effOpp.push({ eff: +d.eff || 0, opp: opp && opp.id, road: opp && opp.road }); }
+    // TS% = PTS / (2 * (FGA + 0.44 * FTA)), only from games where all three were kept
+    if (has(d.pts) && has(d.fga) && has(d.fta)) { r.tsP += +d.pts || 0; r.tsD += 2 * ((+d.fga || 0) + 0.44 * (+d.fta || 0)); r.tsA += (+d.fga || 0) + (+d.fta || 0); }
     if (has(d.plusMinus)) { r.pmS  += +d.plusMinus || 0; r.pmN++; }
   };
 
@@ -390,6 +394,7 @@ async function loadRegular(yr, teamMap) {
     EFF: r.effN ? +(r.effS / r.effN).toFixed(1) : null, EFF_OPP: r.effOpp, PLUSMINUS: r.pmN ? r.pmS : null,
     PPG: per(r, 'pts'), RPG: per(r, 'reb'), APG: per(r, 'ast'),
     FGP: pct(r, 'fgm', 'fga'), '3PP': pct(r, 'tpm', 'tpa'), FTP: pct(r, 'ftm', 'fta'),
+    TSA: r.tsA, TSP: r.tsD > 0 ? +(r.tsP / r.tsD * 100).toFixed(1) : null,
   }));
 }
 
@@ -637,6 +642,7 @@ const LEADER_CATS = [
   { key: 'FGP',  label: 'Field Goal %',      fmt: v => v.toFixed(1) + '%' },
   { key: '3PP',  label: '3-Point %',         fmt: v => v.toFixed(1) + '%' },
   { key: 'FTP',  label: 'Free Throw %',      fmt: v => v.toFixed(1) + '%' },
+  { key: 'TSP',  label: 'True Shooting %',   fmt: v => v.toFixed(1) + '%' },
   { key: 'EFF',  label: 'Efficiency',        fmt: v => v },
   { key: 'AEFF', label: 'Adjusted Efficiency (aEFF)', fmt: v => v.toFixed(1) },
 ];
@@ -650,8 +656,8 @@ function renderLeaders() {
   }
   grid.innerHTML = LEADER_CATS.map(cat => {
     let sorted = pool.filter(p => p[cat.key] != null).sort((a, b) => (b[cat.key] || 0) - (a[cat.key] || 0));
-    if (['FGP','3PP','FTP'].includes(cat.key)) {
-      const attMap = { FGP: 'FGA', '3PP': '3PA', FTP: 'FTA' };
+    if (['FGP','3PP','FTP','TSP'].includes(cat.key)) {
+      const attMap = { FGP: 'FGA', '3PP': '3PA', FTP: 'FTA', TSP: 'TSA' };
       sorted = sorted.filter(p => (p[attMap[cat.key]] || 0) >= 10);
     }
     const top5 = sorted.slice(0, 5);
@@ -687,7 +693,7 @@ function renderPlayers() {
     return sortAsc ? av - bv : bv - av;
   });
   if (!pool.length) {
-    body.innerHTML = '<tr><td colspan="17" style="text-align:center;padding:40px;color:var(--lgray)">No players found</td></tr>';
+    body.innerHTML = '<tr><td colspan="18" style="text-align:center;padding:40px;color:var(--lgray)">No players found</td></tr>';
     return;
   }
   body.innerHTML = pool.map((p, i) => {
@@ -713,6 +719,7 @@ function renderPlayers() {
       <td>${fp(p.FGP)}</td>
       <td>${fp(p['3PP'])}</td>
       <td>${fp(p.FTP)}</td>
+      <td>${fp(p.TSP)}</td>
       <td>${f1(p.EFF)}</td>
       <td>${f1(p.AEFF)}</td>
       <td>${pm}</td>
@@ -782,6 +789,7 @@ function renderTeamDetail(team) {
       <td>${fp(p.FGP)}</td>
       <td>${fp(p['3PP'])}</td>
       <td>${fp(p.FTP)}</td>
+      <td>${fp(p.TSP)}</td>
       <td>${f1(p.EFF)}</td><td>${f1(p.AEFF)}</td><td>${pm}</td>
     </tr>`;
   }).join('');
@@ -805,7 +813,7 @@ function renderTeamDetail(team) {
           <thead><tr>
             <th class="left" colspan="2">Player</th>
             <th>G</th><th>PPG</th><th>RPG</th><th>APG</th>
-            <th>STL</th><th>BLK</th><th>FG%</th><th>3P%</th><th>FT%</th>
+            <th>STL</th><th>BLK</th><th>FG%</th><th>3P%</th><th>FT%</th><th>TS%</th>
             <th>EFF</th><th>aEFF</th><th>+/-</th>
           </tr></thead>
           <tbody>${rows}</tbody>

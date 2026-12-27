@@ -128,6 +128,14 @@ def build(d, on_site):
     }
 
 
+def share_picture(slug):
+    """The team's picture for link previews (share_images.py). It goes online with
+    the site right after this step. Bump v if the design changes, or Facebook keeps the old one."""
+    if os.path.exists(os.path.join(os.environ.get("SITE_DIR", "."), "teams", "share", f"{slug}.jpg")):
+        return f"{APP}/teams/share/{slug}.jpg?v=1"
+    return None
+
+
 def build_directory(data):
     """/teams/: the team search, with every team listed under it so Google can walk to each page."""
     cols = []
@@ -208,7 +216,10 @@ def main():
     for slug in want + (["teams"] if names == ["all"] else []):
         mark, page = build_directory(data) if slug == "teams" else build(data[slug], on_site)
         old = have.get(slug)
-        if old and mark in (old.get("html") or "") and old.get("visibility") == "public":
+        pic = share_picture(slug)
+        if pic:
+            page["og_image"] = page["twitter_image"] = pic
+        if old and mark in (old.get("html") or "") and old.get("visibility") == "public" and (not pic or old.get("og_image") == pic):
             same += 1
             continue
         if not old and f"{slug}-2" in have:

@@ -51,6 +51,19 @@ jobs:
           python seo-build/generate_seo_pages.py
           cp -r "$SEO_OUTPUT_ROOT"/. .
 
+      # One picture per team for link previews (Facebook, Messenger, texts).
+      - name: Make the team pictures
+        id: pictures
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 6
+        env:
+          GHOST_DATA_FILE: ${{ runner.temp }}/ghost.json
+          SITE_DIR: .
+        run: |
+          python -m pip install --quiet requests pillow
+          python seo-build/share_images.py
+
       # Real pages on mainebasketballrankings.com for the teams in seo-build/ghost_teams.txt.
       # Does nothing until the GHOST_ADMIN_KEY secret exists.
       - name: Update the team pages on the main site
@@ -73,7 +86,7 @@ jobs:
 
       # The site is already online by now. This only turns the run red so a broken build gets noticed.
       - name: Say so if the pages didn't build
-        if: steps.build.outcome == 'failure' || steps.ghost.outcome == 'failure'
+        if: steps.build.outcome == 'failure' || steps.pictures.outcome == 'failure' || steps.ghost.outcome == 'failure'
         run: |
           echo "::error::The site is online, but some team or player pages were not updated. See the steps above."
           exit 1

@@ -1615,6 +1615,8 @@ async function load() {
     showPostseason(tid, seasonYear, sport);
     showHallOfFame(team, seasonYear);
     showRecordBook(team);
+    if (sport === 'basketball') sb('player_extra?select=id,name').then(l => app.insertAdjacentHTML('beforeend',
+      `<div hidden aria-hidden="true">${l.map(p => `<a rel="nofollow" tabindex="-1" href="${PLAYER_URL}?athlete=${p.id}">${p.name}</a>`).join(' ')}</div>`)).catch(() => {});
     linkCoach(tid, seasonYear, sport);
 
     document.title = `${team.school_name} ${SPORT_NAME[sport] || ''} — Maine Basketball Rankings`;

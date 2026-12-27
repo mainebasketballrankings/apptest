@@ -385,6 +385,15 @@ async function load() {
     sb(`coach_awards?athlete_id=eq.${aid}&select=season_year,award,detail,school,sport_id,gender`).catch(() => []),
     sb(`athlete_career?athlete_id=eq.${aid}&select=id,kind,place,role,sport,current,url&order=from_year.asc.nullsfirst,created_at.asc`).catch(() => []),
   ]);
+  // A few players are kept outside the roster tables.
+  let extra = null;
+  if (!ath[0] && !rows.length) {
+    const x = (await sb(`player_extra?id=eq.${aid}&select=data`).catch(() => []))[0];
+    if (x) {
+      extra = x.data; ath.push({ id: aid, ...extra.athlete }); rows.push({ athlete_id: aid, ...extra.row });
+      document.head.insertAdjacentHTML('beforeend', '<meta name="robots" content="noindex">');
+    }
+  }
   CAREER = Array.isArray(career) ? career : [];
   TITLES = titles;
   RECORDS = { tourney: recT || [], regular: recR || [], big: recG || [] };
@@ -442,6 +451,8 @@ async function load() {
       .then(list => list.filter(g => !g.is_summer && g.status !== 'cancelled' && g.status !== 'postponed').map(g => ({ g, r })))
       .catch(() => []))),
   ]);
+
+  if (extra) for (const { g } of scheds.flat()) if (extra.lines[g.id]) imps.push({ game_id: g.id, player_id: extra.row.id, stat_type: 'basketball', stats: extra.lines[g.id], games: g });
 
   // App lines: every app-scored final on those schedules, for that team. Opponent
   // names come at the same time; both only need the schedules.

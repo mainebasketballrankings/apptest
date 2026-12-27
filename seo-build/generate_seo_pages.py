@@ -529,7 +529,7 @@ def fetch_seo_players():
 
 
 def fetch_schools():
-    rows = paginated_get(f"{SUPABASE_URL}/rest/v1/schools?select=school_name,mascot,town&order=school_name.asc")
+    rows = paginated_get(f"{SUPABASE_URL}/rest/v1/schools?select=school_name,mascot,town,display_color,alt_color&order=school_name.asc")
     return {r["school_name"]: r for r in rows}
 
 
@@ -722,7 +722,8 @@ def build_team_page(sport_config, team_id, team, class_name, region, snapshot, s
             "slug": slug, "team_id": team_id, "title": title, "description": description, "heading": f"{full} {label}",
             "intro": escape(intro), "meta": meta, "season": SEASON_LONG, "ld": ld, "more": more,
             "schedule": build_schedule_rows(schedule, team_page_slugs_by_id),
-            "roster": build_roster_section(team_id, players, seo_players), "plays": bool(schedule), "school": school_name, "gender": gender, "division": division or "Unclassified",
+            "roster": build_roster_section(team_id, players, seo_players), "plays": bool(schedule), "school": school_name, "logo": team.get("logo_url"),
+            "color": school.get("display_color"), "alt": school.get("alt_color"), "gender": gender, "division": division or "Unclassified",
         })
     return slug, html, (done[-1]["date"] if done else None)
 

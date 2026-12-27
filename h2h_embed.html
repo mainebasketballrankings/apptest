@@ -615,7 +615,10 @@ const syncA = picker('a'), syncB = picker('b'), sync = () => { syncA(); syncB();
     sync(); start();
   } catch (e) { console.error(e); app.innerHTML = '<div class="state">The schools didn\'t load. Refresh the page to try again.</div>'; }
 })();
-MBREmbed.initResize();
+// Measure the content, not the frame, so the page closes up again when a shorter result replaces a longer one.
+let sentH = 0;
+const sendH = () => { const h = Math.ceil(document.body.getBoundingClientRect().height); if (h !== sentH) { sentH = h; window.parent.postMessage({ type: 'mbr-embed-resize', height: h }, '*'); } };
+window.addEventListener('load', sendH); new ResizeObserver(sendH).observe(document.body);
 </script>
 </body>
 </html>

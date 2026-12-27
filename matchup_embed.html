@@ -81,6 +81,8 @@
     .series-row { text-align: center; padding: 11px 20px; border-top: 1px solid var(--border); font-size: 14px; font-weight: 600; }
     .series-row a { color: #1a7a4a; text-decoration: none; }
     .series-row a:hover { text-decoration: underline; }
+    .series-row b { display: block; font-size: 16px; }
+    .series-row small { display: block; font-size: 12px; font-weight: 500; color: var(--lgray); margin: 1px 0 5px; }
     .pick-row { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--border); font-family: 'Barlow Condensed', sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; color: var(--lgray); }
     .pick-team-label { color: var(--green); font-size: 15px; font-weight: 700; }
     .spread-label    { color: var(--black); font-size: 15px; }
@@ -382,6 +384,50 @@ async function loadMatchup() {
     hRest, aRest, sportName, pal,
     scoreLabels: SPORT_SCORE_LABELS[sportName] || ['Pts Scored', 'Pts Allowed'],
   });
+  loadSeries(game, home, away, myVersion).catch(e => console.warn('series', e));
+}
+
+// All-time record between the two schools. Counts the schools each one replaced, the same way the head-to-head page does.
+async function loadSeries(game, home, away, myVersion) {
+  const names = [away.school_name, home.school_name];
+  const { data: sch, error: e1 } = await _sb.from('schools').select('school_name, predecessors').in('school_name', names);
+  if (e1) throw e1;
+  const before = n => ((sch || []).find(s => s.school_name === n) || {}).predecessors || [];
+  const setA = [names[0], ...before(names[0])].filter(n => n !== names[1]);
+  const setB = [names[1], ...before(names[1])].filter(n => n !== names[0] && !setA.includes(n));
+  const { data: teams, error: e2 } = await _sb.from('teams').select('id, school_name')
+    .eq('sport_id', game.sport_id).eq('gender', home.gender).is('owner_id', null).not('is_hidden', 'is', true).in('school_name', [...setA, ...setB]);
+  if (e2) throw e2;
+  const name = Object.fromEntries((teams || []).map(t => [t.id, t.school_name]));
+  const ids = set => (teams || []).filter(t => set.includes(t.school_name)).map(t => t.id);
+  const ia = ids(setA), ib = ids(setB);
+  if (!ia.length || !ib.length) return;
+  const { data: games, error: e3 } = await _sb.from('games').select('home_team_id, away_team_id, home_score, away_score')
+    .or(`and(home_team_id.in.(${ia}),away_team_id.in.(${ib})),and(home_team_id.in.(${ib}),away_team_id.in.(${ia}))`)
+    .eq('status', 'final').is('owner_id', null).not('is_summer', 'is', true).not('is_preseason', 'is', true)
+    .not('home_score', 'is', null).not('away_score', 'is', null).limit(1000);
+  if (e3) throw e3;
+  const box = document.getElementById('seriesRec');
+  if (myVersion !== _loadVersion || !box) return;
+  let w = 0, l = 0, t = 0; const old = new Set();
+  games.forEach(g => {
+    const aHome = ia.includes(g.home_team_id), d = (g.home_score - g.away_score) * (aHome ? 1 : -1);
+    if (d > 0) w++; else if (d < 0) l++; else t++;
+    [g.home_team_id, g.away_team_id].forEach(i => { if (!names.includes(name[i])) old.add(name[i]); });
+  });
+  const tie = t ? `–${t}` : '', list = [...old].sort();
+  const line = !games.length ? 'No earlier meetings on file'
+    : w > l ? `${names[0]} leads the series ${w}–${l}${tie}`
+    : l > w ? `${names[1]} leads the series ${l}–${w}${tie}`
+    : `Series is even at ${w}–${l}${tie}`;
+  const b = document.createElement('b'); b.textContent = line; box.replaceChildren(b);
+  if (list.length) {
+    const n = document.createElement('small');
+    n.textContent = `Includes games played by ${list.length > 1 ? list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1] : list[0]}`;
+    box.append(n);
+  }
+  const link = box.nextElementSibling;
+  if (games.length) link.textContent = 'See every game, coach records and player stats'; else link.remove();
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -563,7 +609,7 @@ function buildMatchup({ game, home, away, hSnap, aSnap,
     </div>
     ${winProbHTML}
     ${pickHTML}
-    <div class="series-row"><a href="https://www.mainebasketballrankings.com/head-to-head/?a=${seriesSlug(away.school_name)}&b=${seriesSlug(home.school_name)}&sport=${home.gender.toLowerCase()}-${sportName.toLowerCase().replace(/\s+/g, '-')}" target="_top">All-time series</a></div>
+    <div class="series-row"><span id="seriesRec"></span><a href="https://www.mainebasketballrankings.com/head-to-head/?a=${seriesSlug(away.school_name)}&b=${seriesSlug(home.school_name)}&sport=${home.gender.toLowerCase()}-${sportName.toLowerCase().replace(/\s+/g, '-')}" target="_top">All-time series</a></div>
   </div>
 
   <div class="cmp-section">

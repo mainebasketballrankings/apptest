@@ -219,6 +219,27 @@
 
     /* ROSTER */
     .roster-section { margin-bottom: 16px; }
+    /* SCHOOL RECORD BOOK */
+    .rb-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+    .rb-tabs button { font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 14px; color: var(--gray); background: var(--white); border: 1px solid var(--border); border-radius: 16px; padding: 4px 12px; cursor: pointer; }
+    .rb-tabs button:hover { border-color: var(--green); color: var(--green); }
+    .rb-tabs button[aria-pressed="true"] { background: var(--green); border-color: var(--green); color: #fff; }
+    .rb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; align-items: start; }
+    .rb-card { background: var(--white); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+    .rb-card h4 { font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 16px; color: var(--black); padding: 9px 12px; border-bottom: 1px solid var(--border); background: #fafafa; }
+    .rb-card h4 small { font-family: 'Barlow', sans-serif; font-weight: 400; font-size: 12px; color: #767676; margin-left: 6px; }
+    .rb-row { display: grid; grid-template-columns: 28px 54px 1fr; gap: 6px; align-items: baseline; padding: 7px 12px; border-bottom: 1px solid #f0f0f0; }
+    .rb-row:last-child { border-bottom: none; }
+    .rb-row.noval { grid-template-columns: 1fr; }
+    .rb-rk { font-family: 'Barlow Condensed', sans-serif; font-size: 13px; color: #767676; }
+    .rb-v { font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 18px; color: var(--green); font-variant-numeric: tabular-nums; }
+    .rb-n { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+    .rb-n a { color: inherit; text-decoration: none; }
+    .rb-n a:hover { color: var(--green); text-decoration: underline; }
+    .rb-n span { display: block; font-weight: 400; font-size: 12px; color: #767676; }
+    .rb-more { display: block; width: 100%; font-family: 'Barlow', sans-serif; font-weight: 600; font-size: 13px; color: var(--green); background: none; border: none; border-top: 1px solid var(--border); padding: 9px; cursor: pointer; }
+    .rb-more:hover { background: #f0faf5; }
+
     .roster-wrap { background: var(--white); border: 1px solid var(--border); border-radius: 8px; overflow-x: auto; }
     table.rt { width: 100%; border-collapse: collapse; font-size: 14px; }
     table.rt thead tr { background: #ffffff; border-bottom: 2px solid var(--border); }
@@ -346,6 +367,50 @@ async function linkCoach(tid, season, sport) {
         + (mark ? ` <span class="win-tag${mark >= 500 ? ' gold' : ''}" title="${w} career wins">${mark} Wins</span>` : '');
     }).join('');
   } catch (e) { console.warn('coach link', e); }
+}
+// The school's own record book, when we have it (table school_records).
+async function showRecordBook(team) {
+  const el = document.getElementById('recordBook');
+  if (!el) return;
+  try {
+    const rows = await sb(`school_records?school_name=eq.${encodeURIComponent(team.school_name)}&sport_id=eq.${team.sport_id}&gender=eq.${team.gender}&order=ord.asc,line.asc&limit=1000&select=grp,category,note,ord,value,value_text,person_name,athlete_id,opponent,season,extra`);
+    if (!rows || !rows.length) return;
+    const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+    const groups = [...new Set(rows.map(r => r.grp))], TOP = 5;
+    const LABEL = { Threes: '3-pointers', Other: 'Dunks & triple-doubles' };
+    const through = rows.map(r => r.season || '').filter(x => /^\d{4}-\d\d$/.test(x)).sort().pop();
+    let cur = groups.includes('Points') ? 'Points' : groups[0];
+    const open = new Set();
+    const line = (r, list) => {
+      const who = r.person_name
+        ? (r.athlete_id ? `<a href="${PLAYER_URL}?athlete=${r.athlete_id}" target="_blank" rel="noopener">${esc(r.person_name)}</a>` : esc(r.person_name)) : '';
+      const sub = [r.opponent ? 'vs. ' + r.opponent : '', r.season, r.extra].filter(Boolean).map(esc);
+      const text = who ? `${who}<span>${sub.join(' · ')}</span>` : `${sub[0]}${sub.length > 1 ? `<span>${sub.slice(1).join(' · ')}</span>` : ''}`;
+      if (r.value == null) return `<div class="rb-row noval"><div class="rb-n">${text}</div></div>`;
+      const same = list.filter(x => x.value === r.value).length > 1, rank = list.findIndex(x => x.value === r.value) + 1;
+      const val = +r.value >= 1000 ? (+r.value).toLocaleString('en-US') : esc(r.value_text);
+      return `<div class="rb-row"><div class="rb-rk">${same ? 'T' : ''}${rank}</div><div class="rb-v">${val}</div><div class="rb-n">${text}</div></div>`;
+    };
+    const draw = () => {
+      const cats = [...new Set(rows.filter(r => r.grp === cur).map(r => r.ord))];
+      el.innerHTML = `<div class="roster-section">
+        <div class="section-header"><span>${esc(team.school_name)} Record Book</span></div>
+        <div style="font-size:13px;color:#666;margin:-2px 0 10px">From the school's own records${through ? `, through ${through}` : ''}.</div>
+        <div class="rb-tabs" role="group" aria-label="Kind of record">${groups.map(g => `<button type="button" data-g="${esc(g)}" aria-pressed="${g === cur}">${esc(LABEL[g] || g)}</button>`).join('')}</div>
+        <div class="rb-grid">${cats.map(o => {
+          const list = rows.filter(r => r.ord === o), all = open.has(o) || list.length <= TOP + 1;
+          return `<div class="rb-card"><h4>${esc(list[0].category)}${list[0].note ? `<small>${esc(list[0].note)}</small>` : ''}</h4>
+            ${(all ? list : list.slice(0, TOP)).map(r => line(r, list)).join('')}
+            ${list.length > TOP + 1 ? `<button type="button" class="rb-more" data-o="${o}" aria-expanded="${all}">${all ? 'Show top ' + TOP : 'Show all ' + list.length}</button>` : ''}</div>`;
+        }).join('')}</div></div>`;
+    };
+    el.onclick = e => {
+      const g = e.target.closest('[data-g]'), m = e.target.closest('[data-o]');
+      if (g) { cur = g.dataset.g; draw(); el.querySelector('[aria-pressed="true"]').focus({ preventScroll: true }); }
+      if (m) { const o = +m.dataset.o; open.has(o) ? open.delete(o) : open.add(o); draw(); el.querySelector(`[data-o="${o}"]`).focus({ preventScroll: true }); }
+    };
+    draw();
+  } catch (e) { console.warn('record book', e); }
 }
 // Teams the Maine Basketball Hall of Fame inducted, on that season only.
 async function showHallOfFame(team, season) {
@@ -1537,12 +1602,14 @@ async function load() {
       ${gamesHtml}
       ${summerHtml}
       ${adBannerHtml}
-      ${rosterHtml}`;
+      ${rosterHtml}
+      <div id="recordBook"></div>`;
     if (window.MBREmbed && MBREmbed.tagHOF) MBREmbed.tagHOF(app);
     if (window.MBREmbed && MBREmbed.tagMilestones) MBREmbed.tagMilestones(app, { awards: true });
 
     showPostseason(tid, seasonYear, sport);
     showHallOfFame(team, seasonYear);
+    showRecordBook(team);
     linkCoach(tid, seasonYear, sport);
 
     document.title = `${team.school_name} ${SPORT_NAME[sport] || ''} — Maine Basketball Rankings`;

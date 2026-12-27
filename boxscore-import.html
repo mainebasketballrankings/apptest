@@ -2206,13 +2206,16 @@ async function handleBook(imgs) {
   document.getElementById('parsingSub').textContent = 'Reading the scorebook: points, 2s, 3s and free throws';
   showStep('parsing');
   try {
-    const images = await Promise.all(imgs.map(shrinkImage));
     const homeId = currentGame.home_team_id || currentGame.home_team?.id;
     const awayId = currentGame.away_team_id || currentGame.away_team?.id;
     const [homeInfo, awayInfo] = await Promise.all([loadTeamInfo(homeId), loadTeamInfo(awayId)]);
-    const parsed = await parseBookWithClaude(images, homeInfo, awayInfo);
+    let parsed = await readBookPages(imgs, homeInfo, awayInfo)
+      .catch(e => { console.warn('[book] page-by-page read failed:', e); return null; });
+    if (!parsed) {               // pages not found: read the whole photo at once
+      parsed = await parseBookWithClaude(await Promise.all(imgs.map(shrinkImage)), homeInfo, awayInfo);
+      alignBook(parsed);
+    }
     parsed._book = true;
-    alignBook(parsed);
     // The prompt is given our own team names, so no flip check is needed.
     parsed.game = Object.assign(parsed.game || {}, { home_team: teamName(homeId), away_team: teamName(awayId) });
     await finishParse(parsed);
@@ -2234,6 +2237,199 @@ async function shrinkImage(file) {
   c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
   const url = c.toDataURL('image/jpeg', 0.85);
   return url.slice(url.indexOf(',') + 1);
+}
+
+// ── Page-by-page scorebook reader ──
+// Read off one shrunken photo, a player's points tended to land on the name
+// above. So: find each team's page, zoom in, straighten it, and read it row by row.
+// Two reads must agree on every player's points; if not, a third one decides.
+async function bookAsk(content, tool, max_tokens) {
+  const resp = await fetch('https://vtwupenqieesoktonbzg.supabase.co/functions/v1/claude-proxy', {
+    method: 'POST', cache: 'no-store',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SUPABASE_ANON}` },
+    body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens, tools: [tool], tool_choice: { type: 'auto' }, messages: [{ role: 'user', content }] })
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || data.type === 'error' || data.error) throw new Error(data.error?.message || `API ${resp.status}`);
+  const use = data.content?.find(b => b.type === 'tool_use');
+  if (!use || !use.input) throw new Error('no answer (' + data.stop_reason + ')');
+  return use.input;
+}
+const bookImg = data => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } });
+
+// Cut a box (fractions of the photo) out at full resolution, turned upright.
+function bookCrop(bmp, b, turn) {
+  const x = b[0] * bmp.width, y = b[1] * bmp.height, w = (b[2] - b[0]) * bmp.width, h = (b[3] - b[1]) * bmp.height;
+  const k = Math.min(3, 1560 / Math.max(w, h)), side = turn === 90 || turn === 270;
+  const c = document.createElement('canvas');
+  c.width = Math.round((side ? h : w) * k); c.height = Math.round((side ? w : h) * k);
+  const g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.translate(c.width / 2, c.height / 2);
+  g.rotate((turn || 0) * Math.PI / 180);
+  g.drawImage(bmp, x, y, w, h, -w * k / 2, -h * k / 2, w * k, h * k);
+  return c;
+}
+const bookJpeg = c => c.toDataURL('image/jpeg', 0.9).split(',')[1];
+
+// Pages in photos slope and curl, so a player's TP sits level with the name
+// above or below. Follow the printed rows across the page, strip by strip, and
+// shift each strip up or down until every row runs straight across.
+function flattenBook(src) {
+  const W = src.width, H = src.height, w = 900, k = w / W, h = Math.round(H * k), S = 12, n = Math.floor(w / S);
+  const small = document.createElement('canvas');
+  small.width = w; small.height = h;
+  const sg = small.getContext('2d', { willReadFrequently: true });
+  sg.imageSmoothingQuality = 'high';
+  sg.drawImage(src, 0, 0, w, h);
+  const px = sg.getImageData(0, 0, w, h).data;
+  // Each strip's brightness down the page, with slow lighting changes removed.
+  const prof = [];
+  for (let i = 0; i < n; i++) {
+    const v = new Float64Array(h);
+    for (let y = 0; y < h; y++) {
+      let t = 0;
+      for (let x = i * S; x < (i + 1) * S; x++) { const o = (y * w + x) * 4; t += 0.299 * px[o] + 0.587 * px[o + 1] + 0.114 * px[o + 2]; }
+      v[y] = t / S;
+    }
+    const R = 22, out = new Float64Array(h), at = y => v[Math.max(0, Math.min(h - 1, y))];
+    let sum = 0, dev = 0;
+    for (let y = -R; y <= R; y++) sum += at(y);
+    for (let y = 0; y < h; y++) { out[y] = v[y] - sum / (2 * R + 1); dev += Math.abs(out[y]); sum += at(y + R + 1) - at(y - R); }
+    dev = dev / h + 4;
+    for (let y = 0; y < h; y++) out[y] /= dev;
+    prof.push(out);
+  }
+  const look = (p, y) => { y = Math.max(0, Math.min(h - 1.001, y)); const a = Math.floor(y); return p[a] + (p[a + 1] - p[a]) * (y - a); };
+  // Strip i, output row y comes from y + A[i] + B[i] * (y, scaled -1 to 1).
+  const A = new Float64Array(n), B = new Float64Array(n), mid = n >> 1, y0 = Math.floor(h * 0.25), y1 = Math.floor(h * 0.9);
+  for (const step of [1, -1]) {
+    const ref = Float64Array.from(prof[mid]);
+    let a = 0, b = 0;
+    for (let i = mid + step; i >= 0 && i < n; i += step) {
+      let best = -Infinity, ba = 0, bb = 0;
+      for (let da = -2.5; da <= 2.5; da += 0.5) for (let db = -1.5; db <= 1.5; db += 0.5) {
+        let c = 0;
+        for (let y = y0; y < y1; y++) c += look(prof[i], y + a + da + (b + db) * (2 * y / h - 1)) * ref[y];
+        c = c / (y1 - y0) - 0.015 * (da * da + db * db);
+        if (c > best) { best = c; ba = da; bb = db; }
+      }
+      a += ba; b += bb; A[i] = a; B[i] = b;
+      for (let y = 0; y < h; y++) ref[y] = 0.85 * ref[y] + 0.15 * look(prof[i], y + a + b * (2 * y / h - 1));
+    }
+  }
+  const out = document.createElement('canvas');
+  out.width = W; out.height = H;
+  const g = out.getContext('2d');
+  for (let x = 0; x < W; x++) {
+    const j = Math.max(0, Math.min(n - 1, (x * k) / S - 0.5)), j0 = Math.floor(j), j1 = Math.min(n - 1, j0 + 1), t = j - j0;
+    const a = (A[j0] * (1 - t) + A[j1] * t) / k, b = (B[j0] * (1 - t) + B[j1] * t) / k;
+    // source = y + a + b * (2y/H - 1), a straight stretch of the column
+    const top = a - b, scale = 1 + 2 * b / H;
+    g.drawImage(src, x, 0, 1, H, x, -top / scale, 1, H / scale);
+  }
+  return out;
+}
+
+async function findBookPages(bmps, home, away) {
+  const num = { type: 'number' };
+  const tool = { name: 'pages', description: 'Where each scorebook page is', input_schema: { type: 'object', properties: { pages: { type: 'array', items: { type: 'object',
+    properties: { photo: num, team: { type: 'string' }, x0: num, y0: num, x1: num, y1: num, turn: { type: 'number', description: 'degrees clockwise (0, 90, 180 or 270) to turn the page so its writing is upright' } },
+    required: ['photo', 'team', 'x0', 'y0', 'x1', 'y1', 'turn'] } } }, required: ['pages'] } };
+  const { pages } = await bookAsk([...bmps.map(b => bookImg(bookJpeg(bookCrop(b, [0, 0, 1, 1], 0)))), { type: 'text', text:
+`These photos show an open paper basketball scorebook. Each team has its own page. Give the box around each page (the whole sheet: team line, player rows, and the TP column at its right edge) as fractions of the photo's width and height, 0 to 1: x0 y0 is the top left, x1 y1 the bottom right. photo is 1 for the first photo. team is "${home}" or "${away}", exactly, from the page's TEAM line; use "?" if you can't tell. Call the pages tool.` }], tool, 6000);
+  return (pages || []).filter(p => bmps[p.photo - 1] && p.x1 - p.x0 > 0.1 && p.y1 - p.y0 > 0.1);
+}
+
+async function readBookPage(image, roster) {
+  const str = { type: 'string' }, num = { type: 'number' };
+  const tool = { name: 'save_page', description: 'Save the page, row by row', input_schema: { type: 'object', properties: {
+    final: num, quarters: { type: 'array', items: num },
+    names: { type: 'array', items: str, description: 'names only, band 1 first' },
+    tp_bands: { type: 'array', items: str, description: 'right edge only: band number, shade and TP, e.g. "1 light -", "2 dark 13", one per band down to the last named band' },
+    rows: { type: 'array', items: { type: 'object', properties: { shade: str, name: str, number: str, marks: str, tp: str,
+      summary: { type: 'string', description: 'the FG 2s, FG 3s, FTA and FTM boxes, e.g. "6 0 4 1"; "" if they are blank' } }, required: ['shade', 'name', 'number', 'marks', 'tp', 'summary'] } }
+  }, required: ['final', 'quarters', 'names', 'tp_bands', 'rows'] } };
+  return bookAsk([bookImg(image), { type: 'text', text:
+`This is one team's page of a paper basketball scorebook. Read it row by row.
+
+The printed player rows are usually shaded in turn: light, dark, light, dark. One player has one shaded band. (If the rows are not shaded, use the printed lines the same way.) The band runs all the way across the page: name, number, fouls (P1 to P5), quarter boxes, scoring summary and TP. The photo has been straightened so each band runs level, but names are often written low in their band, so go by the band, not by the height of the writing: the first row under the header is the first band, at the name end AND at the TP end; the next is the second band, at both ends; and so on. Use the P1/P2/P3 foul box as the anchor, since it is printed inside the band.
+
+For every row with a name, in order, give:
+- shade: light or dark
+- name and number. Our roster, to help with handwriting: ${roster || '(none on file)'}. Use the roster's spelling when the player is clearly the same person; keep the book's name if not. Never invent a player.
+- marks: what is written in the quarter boxes of that band, quarters separated by "|": 2, 3, * for a filled-in circle (made free throw), o for an open circle (missed free throw). Ignore erased marks. Big circled numbers and the long wavy lines are team quarter totals, not the player's.
+- tp: what is written in the TP box of that same band. A dash or slash is "-", not 1. An empty box is "".
+- summary: the 2's, 3's, FTA and FTM boxes if they are filled in.
+
+Check the very first band carefully: a first player who did not score has a dash in TP and no marks, and the next player's numbers start in the second band. final is the FINAL SCORE box; quarters are the team's points in each quarter from the circled totals. The tp values must add up to final, and each player's marks must add up to the tp in the same band. If not, look again.
+
+Do it in this order. 1) names: read the names down the left edge, band 1 first. 2) tp_bands: look only at the right edge and go down the TP column band by band from band 1, naming each band's shade as printed there, including the bands with a dash. Count the dash or empty bands between two scorers one at a time; do not guess how many there are. 3) rows: put band n of tp_bands with name n.
+
+Leave out team, totals and coach rows. Call save_page.` }], tool, 32000);
+}
+
+// Same number and a last name within a letter or two: use the roster's spelling.
+function bookName(name, number, roster) {
+  const last = x => String(x || '').toLowerCase().replace(/[^a-z\s]/g, '').trim().split(/\s+/).pop() || '';
+  const far = (a, b) => {
+    let d = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) { const e = [i]; for (let j = 1; j <= b.length; j++) e[j] = Math.min(d[j] + 1, e[j - 1] + 1, d[j - 1] + (a[i - 1] !== b[j - 1])); d = e; }
+    return d[b.length];
+  };
+  const hit = (roster || []).filter(p => String(p.number ?? '') === String(number ?? '') && last(name).length > 3 && far(last(p.name), last(name)) <= 2);
+  return hit.length === 1 && hit[0].name.trim()[0].toLowerCase() === name.trim()[0]?.toLowerCase() ? hit[0].name : name;
+}
+
+// One row of the page -> the numbers we keep.
+function bookRow(r, team) {
+  const m = String(r.marks || ''), n = c => m.split(c).length - 1;
+  let fg2 = n('2'), tpm = n('3'), ftm = n('*'), fta = ftm + n('o') + n('O');
+  const made = 2 * fg2 + 3 * tpm + ftm, tp = String(r.tp || '').trim();
+  const pts = /\d/.test(tp) ? parseInt(tp.replace(/\D/g, ''), 10) : (tp ? 0 : made);
+  const s = String(r.summary || '').match(/\d+/g) || [];
+  if (s.length === 4 && made !== pts && 2 * s[0] + 3 * s[1] + +s[3] === pts) { fg2 = +s[0]; tpm = +s[1]; fta = +s[2]; ftm = +s[3]; }
+  const name = String(r.name || '').trim();
+  return { team, name, last: name.split(/\s+/).pop(), number: String(r.number ?? ''), pts, fg2, tpm, ftm, fta };
+}
+
+async function readBookPages(files, homeInfo, awayInfo) {
+  const home = teamName(homeInfo?.teamId) || 'Home', away = teamName(awayInfo?.teamId) || 'Away';
+  const bmps = await Promise.all(files.map(f => createImageBitmap(f, { imageOrientation: 'from-image' })));
+  const pages = await findBookPages(bmps, home, away);
+  if (!pages.length || pages.some(p => p.team !== home && p.team !== away)) return null;
+  const parsed = { game: {}, basketball: [], warnings: [] };
+  const done = await Promise.all(pages.map(async p => {
+    const pad = 0.012, info = p.team === home ? homeInfo : awayInfo;
+    const image = bookJpeg(flattenBook(bookCrop(bmps[p.photo - 1], [Math.max(0, p.x0 - pad), Math.max(0, p.y0 - pad), Math.min(1, p.x1 + pad), Math.min(1, p.y1 + pad)], p.turn)));
+    const roster = (info?.roster || []).map(x => `${x.number ?? ''} ${x.name}`.trim()).join('; ');
+    const read = async () => {
+      const v = await readBookPage(image, roster), raw = (v.rows || []).filter(x => String(x.name || x.number || '').trim()), rows = raw.map(x => bookRow({ ...x, name: bookName(String(x.name || ''), x.number, info?.roster) }, p.team));
+      // Do the marks add up to the circled team total in every quarter?
+      const q = [0, 1, 2, 3].map(i => raw.reduce((t, x) => { const m = String(x.marks || '').split('|')[i] || '', n = c => m.split(c).length - 1; return t + 2 * n('2') + 3 * n('3') + n('*'); }, 0));
+      const qok = Array.isArray(v.quarters) && v.quarters.length === 4 && q.every((n, i) => n === +v.quarters[i]);
+      return { rows, qok, final: +v.final || 0, sum: rows.reduce((t, x) => t + x.pts, 0), key: rows.map(x => x.pts).join() };
+    };
+    const good = v => v.rows.length > 0;
+    let reads = (await Promise.all([read(), read()].map(q => q.catch(() => null)))).filter(v => v && good(v));
+    if (reads.length < 2 || reads[0].key !== reads[1].key || !reads.some(v => v.qok)) reads.push(...(await Promise.all([read().catch(() => null)])).filter(v => v && good(v)));
+    if (!reads.length) throw new Error('no rows read for ' + p.team);
+    const votes = v => reads.filter(x => x.key === v.key).length;
+    const best = [...reads].sort((a, b) => votes(b) - votes(a) || b.qok - a.qok || (b.sum === b.final) - (a.sum === a.final))[0];
+    // Same points, but the reads saw different free throws: name the player.
+    const ft = best.rows.filter((x, i) => reads.some(v => v.key === best.key && (v.rows[i].ftm !== x.ftm || v.rows[i].fta !== x.fta)));
+    return { team: p.team, best, sure: votes(best) > 1, ft };
+  }));
+  for (const team of [away, home]) {
+    const mine = done.filter(d => d.team === team);
+    if (!mine.length) continue;
+    const pick = mine.find(d => d.best.sum === d.best.final) || mine[0];      // the same page photographed twice
+    parsed.basketball.push(...pick.best.rows);
+    parsed.game[team === home ? 'home_score' : 'away_score'] = pick.best.final;
+    pick.ft.forEach(x => parsed.warnings.push(`${x.name}: free throws are hard to read (went with ${x.ftm}-for-${x.fta}). Check the book.`));
+    if (!pick.sure) parsed.warnings.push(`${team}: this page was hard to read. Check each player's points against the book.`);
+  }
+  return parsed.basketball.length ? parsed : null;
 }
 
 async function parseBookWithClaude(images, homeInfo, awayInfo) {

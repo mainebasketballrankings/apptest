@@ -118,12 +118,24 @@
       hofPromise = fetch(CONFIG.SUPABASE_URL + '/rest/v1/athlete_awards?award=eq.Maine%20Basketball%20HOF&athlete_id=not.is.null' +
         '&select=season_year,detail,athlete_id,athletes(name)', { headers: { apikey: CONFIG.SUPABASE_KEY, Authorization: 'Bearer ' + CONFIG.SUPABASE_KEY } })
         .then(function (r) { return r.ok ? r.json() : []; }).catch(function () { return []; });
+      // Some coach under another name than the one they went in as (Dave / David
+      // Halligan, Lynne Hasson / Lynne McGouldrick). athlete_coaches says who's who.
+      var also = restGet('athlete_coaches?select=coach_name,athlete_id,athletes!inner(athlete_awards!inner(award))' +
+        '&athletes.athlete_awards.award=eq.Maine%20Basketball%20HOF');
+      hofPromise = Promise.all([hofPromise, also]).then(function (res) {
+        res[0].forEach(function (h) {
+          h.also = res[1].filter(function (c) { return c.athlete_id === h.athlete_id; }).map(function (c) { return hofKey(c.coach_name).join(' '); });
+        });
+        return res[0];
+      });
     }
     return hofPromise;
   }
   function hofMatch(list, name) {
     var t = hofKey(name);
     if (t.length < 2) return null;
+    var full = t.join(' ');
+    for (var k = 0; k < list.length; k++) if ((list[k].also || []).indexOf(full) !== -1) return list[k];
     var first = t[0], last = t[t.length - 1];
     for (var i = 0; i < list.length; i++) {
       var h = hofKey(list[i].athletes && list[i].athletes.name);

@@ -6,6 +6,7 @@
   ?a=medomak-valley&b=oceanside            both schools, in lower case with dashes
   &sport=boys-basketball                   which sport to open (basketball if left out)
   ?a=medomak-valley                        that school's most common opponents
+  &preview=1                               only the series record, for the free part above the paywall
 -->
 <!DOCTYPE html>
 <html lang="en">
@@ -116,6 +117,9 @@
     .tw { background: none; border: 0; font-size: 14px; color: var(--green); cursor: pointer; padding: 2px 6px 2px 0; }
     .pt + .pt { margin-top: 20px; }
 
+    .preview .wrap { padding: 4px 16px; }
+    .preview .top, .preview section { margin-bottom: 0; }
+
     @media (max-width: 640px) {
       .wrap { padding: 16px 12px 40px; }
       .pick { grid-template-columns: 1fr; gap: 6px; }
@@ -148,6 +152,8 @@
 const SB_URL = MBREmbed.config.SUPABASE_URL, SB_KEY = MBREmbed.config.SUPABASE_KEY;
 const SITE = 'https://www.mainebasketballrankings.com';
 const app = document.getElementById('app');
+const PREVIEW = new URLSearchParams(location.search).get('preview') === '1';
+if (PREVIEW) document.documentElement.classList.add('preview');
 const CUR = MBR_SEASON.current();
 const SPORTS = {
   'b31ab283-b28e-4ba8-9684-b1cf30cea219': ['basketball', 'Basketball', 'pts'],
@@ -332,7 +338,7 @@ const leads = (r, a, b) => r.W > r.L ? `${a} leads` : r.W < r.L ? `${b} leads` :
 async function start() {
   const run = ++RUN; FILTER = null; SHOWN = 10;
   if (!A && B) { A = B; B = ''; sync(); }
-  if (!A) { setUrl(); app.innerHTML = '<div class="state">Pick two schools to see every meeting on file, in every sport.</div>'; return; }
+  if (!A) { setUrl(); app.innerHTML = '<div class="state">' + (PREVIEW ? 'Pick two schools to see who leads the series.' : 'Pick two schools to see every meeting on file, in every sport.') + '</div>'; return; }
   app.innerHTML = '<div class="state">Loading…</div>';
   try {
     if (!B) return await opponents(run);
@@ -359,7 +365,7 @@ async function opponents(run) {
   if (run !== RUN) return;
   const by = {};
   raw.filter(g => TEAM[g.home_team_id] && TEAM[g.away_team_id]).map(g => view(g, mine)).forEach(g => (by[g.them.school_name] = by[g.them.school_name] || []).push(g));
-  const top = Object.entries(by).sort((x, y) => y[1].length - x[1].length).slice(0, 15);
+  const top = Object.entries(by).sort((x, y) => y[1].length - x[1].length).slice(0, PREVIEW ? 5 : 15);
   app.innerHTML = top.length ? `<section><h2>${esc(A)}'s most common opponents</h2><div class="box">${top.map(([n, l]) =>
     `<button type="button" class="row split" data-opp="${esc(n)}"><span>${esc(n)}</span><b>${rec(l)}</b><span>${plural(l.length, 'game')}</span></button>`).join('')}</div>
     <p class="note">All sports together. Pick one, or type a second school above.</p></section>` : '<div class="state">Pick a second school.</div>';
@@ -393,11 +399,16 @@ function draw() {
       <button type="button" class="row split sum" data-pair="" aria-pressed="${!FILTER}"><span>All together</span><b>${rec(every)}</b><span>${plural(every.length, 'game')}</span></button></div>
       <p class="note">${[A, B].map(x => { const b = before(x).filter(p => pairs.some(q => q.split('|').includes(p))); return b.length ? `${esc(x)} came after ${esc(b.join(' and '))}${(SCHOOL[x] || {}).opened_year ? ` in ${SCHOOL[x].opened_year}` : ''}.` : ''; }).filter(Boolean).join(' ')} Pick a row to see only those games.</p></section>` : '';
 
-  app.innerHTML = `
-    <div class="chips" role="group" aria-label="Sport">${keys.map(k => `<button type="button" data-key="${k}" aria-pressed="${k === KEY}">${sportName(k)}<b>${rec(GAMES.filter(g => g.key === k && done(g)))}</b></button>`).join('')}</div>
-    <div class="top"><div class="vs">${side(na, 'a')}<div><div class="rec">${recTxt(r)}</div><div>${leads(r, esc(na), esc(nb))}</div></div>${side(nb, 'b')}</div>
+  const chips = `<div class="chips" role="group" aria-label="Sport">${keys.map(k => `<button type="button" data-key="${k}" aria-pressed="${k === KEY}">${sportName(k)}<b>${rec(GAMES.filter(g => g.key === k && done(g)))}</b></button>`).join('')}</div>`;
+  const older = [...new Set(l.flatMap(g => [g.us.school_name, g.them.school_name]))].filter(x => x !== A && x !== B).sort();
+  const top = `<div class="top"><div class="vs">${side(na, 'a')}<div><div class="rec">${recTxt(r)}</div><div>${leads(r, esc(na), esc(nb))}</div></div>${side(nb, 'b')}</div>
       <div class="bar" role="img" aria-label="${esc(na)} ${r.W} wins, ${esc(nb)} ${r.L} wins">${r.W ? `<i style="flex:${r.W};background:var(--a)"></i>` : ''}${r.T ? `<i class="t" style="flex:${r.T}"></i>` : ''}${r.L ? `<i style="flex:${r.L};background:var(--b)"></i>` : ''}</div>
-      <p class="note">${sportName(KEY)}, ${plural(n, 'game')} on file since ${label(first)}.${nowNote()}</p></div>
+      <p class="note">${sportName(KEY)}, ${plural(n, 'game')} on file since ${label(first)}.${PREVIEW && older.length ? ` That includes games played by ${esc(older.length > 1 ? older.slice(0, -1).join(', ') + ' and ' + older[older.length - 1] : older[0])}.` : ''}${nowNote()}</p>
+      ${PREVIEW ? `<p class="note">Subscribers also get ${n > 1 ? `the scores of all ${n} games` : 'the score'}, how each coach has done in the series, and what current players have done in it.</p>` : ''}</div>`;
+  if (PREVIEW) { app.innerHTML = chips + top; return; }
+  app.innerHTML = `
+    ${chips}
+    ${top}
     ${breakdown}
     ${next.length ? `<section><h2>Next meeting${next.length > 1 ? 's' : ''}</h2><div class="box">${next.map(g => `<div class="row g"><span class="d">${dateTxt(g)}</span><span>${esc((g.home ? g.them : g.us).school_name)} at ${esc((g.home ? g.us : g.them).school_name)}</span><a href="${SITE}/matchup/?id=${g.id}" target="_top">Preview</a></div>`).join('')}</div></section>` : ''}
     <section><h2>By the numbers</h2><dl class="facts">${facts(l, na, nb)}</dl>${!FILTER && breakdown ? '<p class="note">These count the earlier schools too. Pick a row under School by school to split them out.</p>' : ''}</section>

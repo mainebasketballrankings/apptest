@@ -1,0 +1,30 @@
+<style>
+  #h2h-free { max-width: 960px; margin: 0 auto; padding: 28px 16px 24px; font-family: Inter, -apple-system, sans-serif; }
+  #h2h-free h2 { font-size: 20px; margin: 0 0 14px; color: #111; }
+  #h2h-free p { font-size: 15px; line-height: 1.6; color: #555; margin: 0; }
+  #h2h-free iframe { display: block; width: calc(100% + 32px); margin: 0 -16px 18px; height: 200px; border: 0; }
+  #h2h-free iframe[hidden] { display: none; }
+</style>
+<div id="h2h-free">
+  <h2>Maine High School Head-to-Head Records</h2>
+  <iframe id="h2h-preview" title="Series record between two schools" scrolling="no" hidden></iframe>
+  <p>Look up the history between any two Maine high schools in basketball, football, soccer, field hockey, volleyball, baseball, softball and lacrosse. See the series record, recent scores, how each coach has done, and what current players have done in those games. Games played by schools that have since merged or closed, like Rockland and Georges Valley before Oceanside, are included and listed separately.</p>
+</div>
+<script>
+  (function () {
+    function go() {
+      // Paying members get the full tool below, so they don't need the preview.
+      if (document.getElementById('h2h-frame')) return;
+      var f = document.getElementById('h2h-preview'), q = new URLSearchParams(location.search);
+      q.set('preview', '1');
+      f.hidden = false;
+      f.src = 'https://app.mainebasketballrankings.com/h2h_embed.html?' + q;
+      window.addEventListener('message', function (e) {
+        if (!e.data || e.source !== f.contentWindow) return;
+        if (e.data.type === 'mbr-embed-resize') f.style.height = e.data.height + 'px';
+        if (e.data.type === 'mbr-h2h') history.replaceState(null, '', location.pathname + (e.data.query ? '?' + e.data.query : ''));
+      });
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
+  })();
+</script>

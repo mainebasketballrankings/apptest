@@ -78,6 +78,9 @@
     .win-prob-labels .pct { font-size: 12px; color: var(--black); }
 
     /* ── Model pick ── */
+    .series-row { text-align: center; padding: 11px 20px; border-top: 1px solid var(--border); font-size: 14px; font-weight: 600; }
+    .series-row a { color: #1a7a4a; text-decoration: none; }
+    .series-row a:hover { text-decoration: underline; }
     .pick-row { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--border); font-family: 'Barlow Condensed', sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; color: var(--lgray); }
     .pick-team-label { color: var(--green); font-size: 15px; font-weight: 700; }
     .spread-label    { color: var(--black); font-size: 15px; }
@@ -383,6 +386,7 @@ async function loadMatchup() {
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
+const seriesSlug = n => String(n).toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
 function logoEl(team) {
   if (team.logo_url) return `
     <img class="hero-logo" src="${team.logo_url}" alt="${team.school_name}"
@@ -559,6 +563,7 @@ function buildMatchup({ game, home, away, hSnap, aSnap,
     </div>
     ${winProbHTML}
     ${pickHTML}
+    <div class="series-row"><a href="https://www.mainebasketballrankings.com/head-to-head/?a=${seriesSlug(away.school_name)}&b=${seriesSlug(home.school_name)}&sport=${home.gender.toLowerCase()}-${sportName.toLowerCase().replace(/\s+/g, '-')}" target="_top">All-time series</a></div>
   </div>
 
   <div class="cmp-section">

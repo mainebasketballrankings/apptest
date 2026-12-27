@@ -236,6 +236,7 @@
     .rb-n { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
     .rb-n a { color: inherit; text-decoration: none; }
     .rb-n a:hover { color: var(--green); text-decoration: underline; }
+    .rb-n span a { text-decoration: underline; text-underline-offset: 2px; }
     .rb-n span { display: block; font-weight: 400; font-size: 12px; color: #767676; }
     .rb-more { display: block; width: 100%; font-family: 'Barlow', sans-serif; font-weight: 600; font-size: 13px; color: var(--green); background: none; border: none; border-top: 1px solid var(--border); padding: 9px; cursor: pointer; }
     .rb-more:hover { background: #f0faf5; }
@@ -368,23 +369,27 @@ async function linkCoach(tid, season, sport) {
     }).join('');
   } catch (e) { console.warn('coach link', e); }
 }
-// The school's own record book, when we have it (table school_records).
+// The school's own record book, when we have it (table school_records), plus any
+// later mark from our scores and box scores that makes a list. The view
+// school_record_book does the merging and is refreshed with the other records.
 async function showRecordBook(team) {
   const el = document.getElementById('recordBook');
   if (!el) return;
   try {
-    const rows = await sb(`school_records?school_name=eq.${encodeURIComponent(team.school_name)}&sport_id=eq.${team.sport_id}&gender=eq.${team.gender}&order=ord.asc,line.asc&limit=1000&select=grp,category,note,ord,value,value_text,person_name,athlete_id,opponent,season,extra`);
+    const rows = await sb(`school_record_book?school_name=eq.${encodeURIComponent(team.school_name)}&sport_id=eq.${team.sport_id}&gender=eq.${team.gender}&order=ord.asc,id.asc&limit=2000&select=grp,category,note,ord,value,value_text,person_name,athlete_id,opponent,season,extra,auto,game_id`);
     if (!rows || !rows.length) return;
     const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
     const groups = [...new Set(rows.map(r => r.grp))], TOP = 5;
-    const LABEL = { Threes: '3-pointers', Other: 'Dunks & triple-doubles' };
-    const through = rows.map(r => r.season || '').filter(x => /^\d{4}-\d\d$/.test(x)).sort().pop();
+    const LABEL = { Threes: '3-pointers', Other: 'Triple-doubles' };
+    rows.sort((a, b) => a.ord - b.ord || (/^Fewest/.test(a.category) ? a.value - b.value : b.value - a.value) || String(b.season).localeCompare(String(a.season)));
+    const through = rows.filter(r => !r.auto).map(r => r.season || '').filter(x => /^\d{4}-\d\d$/.test(x)).sort().pop();
     let cur = groups.includes('Points') ? 'Points' : groups[0];
     const open = new Set();
     const line = (r, list) => {
       const who = r.person_name
         ? (r.athlete_id ? `<a href="${PLAYER_URL}?athlete=${r.athlete_id}" target="_blank" rel="noopener">${esc(r.person_name)}</a>` : esc(r.person_name)) : '';
       const sub = [r.opponent ? 'vs. ' + r.opponent : '', r.season, r.extra].filter(Boolean).map(esc);
+      if (r.game_id) sub[0] = `<a href="https://www.mainebasketballrankings.com/game/?id=${r.game_id}" target="_blank" rel="noopener">${sub[0]}</a>`;
       const text = who ? `${who}<span>${sub.join(' · ')}</span>` : `${sub[0]}${sub.length > 1 ? `<span>${sub.slice(1).join(' · ')}</span>` : ''}`;
       if (r.value == null) return `<div class="rb-row noval"><div class="rb-n">${text}</div></div>`;
       const same = list.filter(x => x.value === r.value).length > 1, rank = list.findIndex(x => x.value === r.value) + 1;
@@ -395,7 +400,7 @@ async function showRecordBook(team) {
       const cats = [...new Set(rows.filter(r => r.grp === cur).map(r => r.ord))];
       el.innerHTML = `<div class="roster-section">
         <div class="section-header"><span>${esc(team.school_name)} Record Book</span></div>
-        <div style="font-size:13px;color:#666;margin:-2px 0 10px">From the school's own records${through ? `, through ${through}` : ''}.</div>
+        <div style="font-size:13px;color:#666;margin:-2px 0 10px">From the school's own book${through ? ` through ${through}` : ''}. Newer marks are added automatically from scores and box scores on this site.</div>
         <div class="rb-tabs" role="group" aria-label="Kind of record">${groups.map(g => `<button type="button" data-g="${esc(g)}" aria-pressed="${g === cur}">${esc(LABEL[g] || g)}</button>`).join('')}</div>
         <div class="rb-grid">${cats.map(o => {
           const list = rows.filter(r => r.ord === o), all = open.has(o) || list.length <= TOP + 1;

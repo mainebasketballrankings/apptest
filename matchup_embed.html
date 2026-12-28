@@ -78,7 +78,7 @@
     .win-prob-labels .pct { font-size: 12px; color: var(--black); }
 
     /* ── Model pick ── */
-    .series-row { text-align: center; padding: 11px 20px; border-top: 1px solid var(--border); font-size: 14px; font-weight: 600; }
+    .series-row { text-align: center; padding: 14px 20px; margin-top: 20px; background: var(--card); border: 1px solid var(--border); border-radius: 14px; font-size: 14px; font-weight: 600; }
     .series-row a { color: #1a7a4a; text-decoration: none; }
     .series-row a:hover { text-decoration: underline; }
     .series-row b { display: block; font-size: 16px; }
@@ -417,9 +417,9 @@ async function loadSeries(game, home, away, myVersion) {
   });
   const tie = t ? `–${t}` : '', list = [...old].sort();
   const line = !games.length ? 'No earlier meetings on file'
-    : w > l ? `${names[0]} leads the series ${w}–${l}${tie}`
-    : l > w ? `${names[1]} leads the series ${l}–${w}${tie}`
-    : `Series is even at ${w}–${l}${tie}`;
+    : w > l ? `${names[0]} leads ${w}–${l}${tie} in games we have on file`
+    : l > w ? `${names[1]} leads ${l}–${w}${tie} in games we have on file`
+    : `Even at ${w}–${l}${tie} in games we have on file`;
   const b = document.createElement('b'); b.textContent = line; box.replaceChildren(b);
   if (list.length) {
     const n = document.createElement('small');
@@ -609,7 +609,6 @@ function buildMatchup({ game, home, away, hSnap, aSnap,
     </div>
     ${winProbHTML}
     ${pickHTML}
-    <div class="series-row"><span id="seriesRec"></span><a href="https://www.mainebasketballrankings.com/head-to-head/?a=${seriesSlug(away.school_name)}&b=${seriesSlug(home.school_name)}&sport=${home.gender.toLowerCase()}-${sportName.toLowerCase().replace(/\s+/g, '-')}" target="_top">All-time series</a></div>
   </div>
 
   <div class="cmp-section">
@@ -644,7 +643,10 @@ function buildMatchup({ game, home, away, hSnap, aSnap,
     ${restRow}
   </div>
 
-  <div class="watermark">mainebasketballrankings.com</div>`;
+  <div class="watermark">mainebasketballrankings.com</div>
+
+  <!-- Below the watermark on purpose: the newsletter screenshot stops above it. -->
+  <div class="series-row"><span id="seriesRec"></span><a href="https://www.mainebasketballrankings.com/head-to-head/?a=${seriesSlug(away.school_name)}&b=${seriesSlug(home.school_name)}&sport=${home.gender.toLowerCase()}-${sportName.toLowerCase().replace(/\s+/g, '-')}" target="_top">All-time series</a></div>`;
 }
 // ── Print packet ──────────────────────────────────────────────────────────────
 // "I'm leaving for this game in 20 minutes": page 1 the matchup, page 2 both

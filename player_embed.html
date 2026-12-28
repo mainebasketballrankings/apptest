@@ -267,7 +267,7 @@ const PLAYER_COLS = ['id', 'team_id', 'sport_id', 'season_year', 'name', 'number
   'goals', 'shots', 'sog', 'card_yellow', 'card_red', 'gk_saves', 'gk_ga', 'gk_sog_faced', 'gk_svpct'].join(',');
 // A family log covers every game, not just the big nights, so it counts in season averages.
 const isFam = e => e.src === 'news' && e.from === 'Family stat log';
-const GAME_COLS = 'id,host_unknown,is_neutral_site,game_date,date_unknown,status,home_team_id,away_team_id,home_score,away_score,is_tournament,is_preseason,is_summer,owner_id,sport_id,season_year,stats_source';
+const GAME_COLS = 'id,host_unknown,is_neutral_site,game_date,date_unknown,status,home_team_id,away_team_id,home_score,away_score,is_tournament,is_preseason,is_summer,owner_id,sport_id,season_year,stats_source,stats_teams,is_forfeit';
 
 // ── Per-game stat lines → one shape per sport ───────────────────────────────
 function parseStats(s) { if (typeof s === 'string') { try { return JSON.parse(s); } catch (e) { return {}; } } return s || {}; }
@@ -371,7 +371,7 @@ async function load() {
     return;
   }
 
-  const [ath, rows, awards, vids, titles, coaching, wins, adAt, photo, recT, recR, recG, coachAw, career] = await Promise.all([
+  const [ath, rows, awards, vids, titles, coaching, wins, adAt, photo, recT, recR, recG, coachAw, career, knownTot] = await Promise.all([
     sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year,placeholder,slug,played_at,now_doing,reclass_year`),
     sb(`players?athlete_id=eq.${aid}&select=${PLAYER_COLS},teams(id,school_name,gender,logo_url,team_class,team_region)&order=season_year.desc`),
     sb(`athlete_awards?athlete_id=eq.${aid}&select=season_year,award,detail,school,sport_id&order=season_year.desc,award.asc`).catch(() => []),
@@ -386,6 +386,7 @@ async function load() {
     sb(`single_game_points?athlete_id=eq.${aid}&order=value.desc&limit=1&select=school,season_year,value,rank,opponent,date_text,gender`).catch(() => []),
     sb(`coach_awards?athlete_id=eq.${aid}&select=season_year,award,detail,school,sport_id,gender`).catch(() => []),
     sb(`athlete_career?athlete_id=eq.${aid}&select=id,kind,place,role,sport,current,url&order=from_year.asc.nullsfirst,created_at.asc`).catch(() => []),
+    sb(`rpc/mbr_career_known?p_athlete=${aid}`).catch(() => []),
   ]);
   // A few players are kept outside the roster tables.
   let extra = null;
@@ -397,6 +398,7 @@ async function load() {
     }
   }
   CAREER = Array.isArray(career) ? career : [];
+  KNOWN_TOT = Array.isArray(knownTot) ? knownTot : [];
   TITLES = titles;
   RECORDS = { tourney: recT || [], regular: recR || [], big: recG || [] };
   PHOTO = photo && photo[0] ? photo[0].path : '';
@@ -515,6 +517,7 @@ async function load() {
 let STATE = null;
 let VIDEOS = [];
 let TITLES = [];
+let KNOWN_TOT = [];           // career totals from a record book or a stated count: [{stat, value}]
 let RECORDS = { tourney: [], regular: [], big: [] };   // records this player holds right now
 // "Boys Basketball", but just "Football": some sports only have one side.
 const teamName = c => { const s = SPORT_BY_ID[c.sport_id]; return esc(`${/football|baseball|softball|field/.test(s) ? '' : `${c.gender} `}${SPORT_LABEL[s] || ''}`); };
@@ -870,6 +873,7 @@ function renderHistorical(ath, awards) {
     </div>
   </div>
   ${videosHtml()}
+  ${careerTotals([], [], awards)}
   ${coachSeasonsHtml() || '<div class="hist-note">No game stats on file for this player yet.</div>'}`;
   updateLink(ath, []);
 }
@@ -879,13 +883,55 @@ function sportBody(sport) {
   const srows = rows.filter(r => r.sport === sport);
   const slog = log.filter(e => e.sport === sport).sort((a, b) => b.g.game_date.localeCompare(a.g.game_date));
   let h = '';
-  if (sport === 'basketball') h += basketballSeasons(srows, slog);
+  if (sport === 'basketball') h += careerTotals(srows, slog, STATE.awards) + basketballSeasons(srows, slog);
   else h += seasonTable(sport, srows, slog);
   h += gameLog(sport, slog);
   return h;
 }
 
 const teamOf = (r) => `<a href="${SITE}/team/?id=${r.team_id}${r.season_year && r.season_year !== CUR ? '&season=' + r.season_year : ''}" target="_blank" rel="noopener">${esc(r.team.school_name)}</a>`;
+
+// Career totals, as best we know: every game we have a number for, tournament included. Newspaper
+// and family points count here (they can only bring a total closer), though they stay out of averages.
+// A total from a record book or a 1,000-point count wins when it's higher than what we can add up.
+// Otherwise a stat shows only when we have it for 90% of the games they could have played: every final
+// in the seasons they're on a roster, less games where their team's stats are in and they aren't.
+const CAREER_MIN = 0.9;
+function careerTotals(srows, slog, awards) {
+  const S = [['pts', 'PTS'], ['reb', 'REB'], ['ast', 'AST'], ['stl', 'STL'], ['blk', 'BLK']];
+  const hs = srows.filter(r => (r.team || {}).team_class !== 'ALL');
+  const lines = slog.filter(e => e.src && !e.g.is_preseason && !e.g.is_summer && hs.some(r => r.team_id === e.team_id));
+  const finals = slog.filter(e => e.g.status === 'final' && !e.g.is_preseason && !e.g.is_summer && !e.g.is_forfeit && hs.some(r => r.team_id === e.team_id)
+    && (e.src || !(e.g.stats_teams || []).includes(e.team_id)));
+  const pa = (awards || []).filter(isPts);
+  const exact = Math.max(0, ...pa.map(a => +String(a.detail || '').replace(/,/g, '') || 0));
+  const floor = pa.length ? (pa.some(a => /^2/.test(a.award)) ? 2000 : 1000) : 0;
+  const cells = S.map(([k]) => {
+    let tot = 0, n = 0, of = finals.filter(e => !e.g.is_tournament).length;
+    const count = ls => ls.forEach(e => { if (has(e.s[k])) { tot += num(e.s[k]); n++; } });
+    count(lines.filter(e => !e.g.is_tournament));
+    // Tournament: the roster row's totals or our game lines, whichever has more of it.
+    const trn = lines.filter(e => e.g.is_tournament), used = new Set();
+    hs.forEach(r => {
+      const mine = trn.filter(e => e.team_id === r.team_id && e.g.season_year === r.season_year && has(e.s[k]));
+      mine.forEach(e => used.add(e));
+      const poss = finals.filter(e => e.g.is_tournament && e.team_id === r.team_id && e.g.season_year === r.season_year).length;
+      of += Math.max(poss, num(r.games));
+      if (has(r.games) && has(r[k]) && num(r.games) >= mine.length && num(r[k]) >= mine.reduce((a, e) => a + num(e.s[k]), 0)) { tot += num(r[k]); n += num(r.games); }
+      else count(mine);
+    });
+    count(trn.filter(e => !used.has(e)));
+    const rec = Math.max(k === 'pts' ? exact : 0, ...KNOWN_TOT.filter(x => x.stat === k).map(x => num(x.value)));
+    if (rec > 0 && rec >= tot) return { v: rec.toLocaleString('en-US'), g: 'On record' };
+    if (k === 'pts' && floor > tot) return { v: floor.toLocaleString('en-US') + '+', g: 'On record' };
+    return n && n >= of * CAREER_MIN ? { v: tot.toLocaleString('en-US'), g: n >= of ? n : `${n} of ${of}` } : { v: '—', g: '—' };
+  });
+  if (cells.every(c => c.v === '—')) return '';
+  return `<div class="section"><div class="section-header"><span>Career totals</span><span class="note">As best we know. A stat shows when we have at least 90% of the games.</span></div>
+    <div class="tbl-wrap"><table><thead><tr><th class="l"></th>${S.map(x => `<th>${x[1]}</th>`).join('')}</tr></thead><tbody>
+      <tr class="total"><td class="l">Total</td>${cells.map(c => `<td>${c.v}</td>`).join('')}</tr>
+      <tr><td class="l">Games counted</td>${cells.map(c => `<td>${c.g}</td>`).join('')}</tr></tbody></table></div></div>`;
+}
 
 // Basketball: regular season from game lines (imports + app), tournament from the roster row.
 function basketballSeasons(srows, slog) {

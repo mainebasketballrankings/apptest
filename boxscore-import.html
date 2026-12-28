@@ -1564,11 +1564,16 @@ async function pushGenericTab(tab, homeInfo, awayInfo) {
 
     const { data: cur } = await sb.from('players').select(dbCols.join(',')).eq('id', pid).single();
     const b = cur || {};
+    // One player's own stats can already be on file for this game (sent in by a family or
+    // coach). The box score replaces them, so take the old numbers out of the season totals.
+    const { data: had } = await sb.from('game_stat_imports').select('stats')
+      .eq('game_id', currentGame.id).eq('player_id', pid).eq('stat_type', tab).limit(1);
+    const old = had?.length ? parseStats(had[0].stats) : {};
     const updates = {};
     const delta = {};
     for (const [srcField, dbCol] of Object.entries(colMap)) {
       const v = p[srcField] || 0;
-      updates[dbCol] = (b[dbCol] || 0) + v;
+      updates[dbCol] = (b[dbCol] || 0) - (old[srcField] || 0) + v;
       delta[srcField] = v;
     }
     if (tab === 'goalkeeping') {

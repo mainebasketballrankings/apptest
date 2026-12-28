@@ -481,7 +481,9 @@ async function load() {
     if (!g || !r || g.owner_id || g.status !== 'final') continue;
     const sport = SPORT_BY_ID[g.sport_id] || r.sport;
     const e = games.get(g.id) || { g, sport, team_id: r.team_id, src: g.stats_source === 'book' ? 'book' : 'import', s: {} };
-    fromImport(sport, i.stat_type, parseStats(i.stats), e.s);
+    const st = parseStats(i.stats);
+    if (st && st.src) e.sent = st.src;                          // one player's own numbers, not a box score
+    fromImport(sport, i.stat_type, st, e.s);
     games.set(g.id, e);
   }
   const gameById = new Map(appGames.map(x => [x.g.id + '|' + x.r.team_id, x]));
@@ -1062,7 +1064,7 @@ function gameLog(sport, slog) {
   const named = groups.some(g => g.name);
   const seasons = [...new Set(slog.map(e => e.g.season_year))].sort((a, b) => b - a);
   const { oppName } = STATE;
-  let h = `<div class="section"><div class="section-header"><span>Game log</span>${sport === 'basketball' && slog.some(e => e.src === 'book') ? '<span class="note"><span class="tag b">Book</span> scorebook: points and free throws only</span>' : ''}${slog.some(e => e.src === 'news' && !isFam(e)) ? '<span class="note"><span class="tag b">News</span> from newspaper stories, no box score</span>' : ''}${slog.some(isFam) ? '<span class="note"><span class="tag b">Family</span> kept by the family, no box score</span>' : ''}</div>`;
+  let h = `<div class="section"><div class="section-header"><span>Game log</span>${sport === 'basketball' && slog.some(e => e.src === 'book') ? '<span class="note"><span class="tag b">Book</span> scorebook: points and free throws only</span>' : ''}${slog.some(e => e.src === 'news' && !isFam(e)) ? '<span class="note"><span class="tag b">News</span> from newspaper stories, no box score</span>' : ''}${slog.some(e => e.sent) ? '<span class="note"><span class="tag b">Sent in</span> for this player, no box score</span>' : ''}${slog.some(isFam) ? '<span class="note"><span class="tag b">Family</span> kept by the family, no box score</span>' : ''}</div>`;
   for (const y of seasons) {
     const lines = slog.filter(e => e.g.season_year === y).sort((p, q) => p.g.game_date.localeCompare(q.g.game_date));
     const withStats = lines.filter(e => e.src).length;
@@ -1076,7 +1078,7 @@ function gameLog(sport, slog) {
         : `<a class="muted" href="${SITE}/game/?id=${g.id}" target="_blank" rel="noopener">${g.status === 'final' ? 'Final' : 'Upcoming'}</a>`;
       const d = new Date(g.game_date + 'T12:00:00');
       const tags = (g.is_tournament ? `<span class="tag t" title="${esc(g.event || '')}">${esc(g.event ? String(g.event).split('·').pop().trim() : 'Tourney')}</span>` : '')
-        + (g.is_preseason ? '<span class="tag p">Pre</span>' : '') + (e.src === 'book' ? '<span class="tag b">Book</span>' : '') + (e.src === 'news' ? `<span class="tag b" title="${esc(e.from || '')}">${isFam(e) ? 'Family' : 'News'}</span>` : '');
+        + (g.is_preseason ? '<span class="tag p">Pre</span>' : '') + (e.src === 'book' ? '<span class="tag b">Book</span>' : '') + (e.sent ? `<span class="tag b" title="${esc(e.sent)}">Sent in</span>` : '') + (e.src === 'news' ? `<span class="tag b" title="${esc(e.from || '')}">${isFam(e) ? 'Family' : 'News'}</span>` : '');
       return `<tr${e.src ? '' : ' class="nostat"'}><td class="l">${g.date_unknown ? '<span title="Date unknown">—</span>' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</td>
         <td class="l">${g.host_unknown ? '<span title="Home/away unknown">?</span>' : home || g.is_neutral_site ? 'vs' : '@'} <a href="${SITE}/team/?id=${oid}" target="_blank" rel="noopener">${esc(oppName[oid] || 'Opponent')}</a>${tags}</td><td class="l">${res}</td>
         ${groups.map(gr => gr.cols.map(c => { const v = colVal(c, e.s); return `<td>${has(v) ? esc(v) : '—'}</td>`; }).join('')).join('')}</tr>`;

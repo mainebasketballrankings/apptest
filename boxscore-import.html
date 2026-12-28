@@ -1124,6 +1124,13 @@ function pdfLastName(p) {
   return (l && !NAME_SUFFIX.test(l)) ? l : lastNameKey(p.name);
 }
 
+// True when one letter added, dropped or changed turns a into b.
+function oneLetterOff(a, b) {
+  if (a.length > b.length) [a, b] = [b, a];
+  if (b.length - a.length > 1) return false;
+  let i = 0; while (i < a.length && a[i] === b[i]) i++;
+  return a.length === b.length ? a.slice(i + 1) === b.slice(i + 1) : a.slice(i) === b.slice(i + 1);
+}
 function matchPlayer(p, roster) {
   const pool = roster || existingPlayers;
   const last = pdfLastName(p);
@@ -1149,6 +1156,14 @@ function matchPlayer(p, roster) {
     if (hits.length > 1) {
       const fi = (p.name || '').toLowerCase().replace(/[^a-z]/g, '').charAt(0);
       return hits.find(ep => (ep.name || '').toLowerCase().charAt(0) === fi) || hits[0];
+    }
+    // One letter off (their stat program has "Kuglar" or "Trembly"): the same kid when the first
+    // initial agrees and the number does too, or nobody on the roster wears the number in the PDF.
+    const ini = n => (n || '').toLowerCase().replace(/[^a-z]/g, '').charAt(0);
+    if (last.length >= 5) {
+      const near = pool.filter(ep => lastOf(ep).length >= 5 && ini(ep.name) === ini(p.name) && oneLetterOff(lastOf(ep), last)
+        && (epNum(ep) === num || !wearing(num, pool).length));
+      if (near.length === 1) return near[0];
     }
     // A named player with no last-name match is a NEW player. Matching on
     // the number alone here is what put Leavitt's QB on Greely's #15.

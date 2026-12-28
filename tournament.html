@@ -327,10 +327,11 @@ async function loadTourney(yr, teamMap) {
 // with points in 4 games and rebounds in 2 gets PPG = pts/4, RPG = reb/2.
 async function loadRegular(yr, teamMap) {
   const G = `games!inner(status,is_tournament,is_preseason,is_summer,owner_id,home_team_id,away_team_id)&${GAME_FILTER(yr)}&games.status=eq.final`;
-  const [roster, imps, evts] = await Promise.all([
-    getAll(`players?sport_id=eq.${SPORT_ID}&season_year=eq.${yr}&select=id,name,number,team_id&order=id`),
+  const [roster, imps, evts, fam] = await Promise.all([
+    getAll(`players?sport_id=eq.${SPORT_ID}&season_year=eq.${yr}&select=id,name,number,team_id,athlete_id&order=id`),
     getAll(`game_stat_imports?stat_type=eq.basketball&select=game_id,player_id,stats,${G}&order=id`),
     getAll(`game_events?event_type=eq.player_final_stats&select=game_id,team_id,notes,created_at,${G}&order=created_at.desc`),
+    getAll(`news_points?source=eq.Family%20stat%20log&select=game_id,athlete_id,stats,${G}&order=game_id`),
   ]);
   const regular = g => g && !g.is_tournament && !g.is_preseason && !g.is_summer && !g.owner_id;
   const norm = s => String(s || '').toLowerCase().replace(/[^a-z]/g, '');
@@ -357,12 +358,12 @@ async function loadRegular(yr, teamMap) {
     if (has(d.plusMinus)) { r.pmS  += +d.plusMinus || 0; r.pmN++; }
   };
 
-  const imported = new Set();
+  const imported = new Set(), counted = new Set();   // counted: game|player already added from a box score or the app
   for (const i of imps) {
     if (!regular(i.games)) continue;
     const p = byId.get(i.player_id); if (!p) continue;
     let d = i.stats; try { if (typeof d === 'string') d = JSON.parse(d); } catch (e) { continue; }
-    imported.add(i.game_id);
+    imported.add(i.game_id); counted.add(i.game_id + '|' + p.id);
     add(rowFor(p.id, p), d || {}, oppOf(i.games, p.team_id));
   }
   const seen = new Set();               // game|team|player — newest wins if End Game was pressed twice
@@ -379,7 +380,17 @@ async function loadRegular(yr, teamMap) {
       const hits = team.filter(x => firstNum(x.number) === firstNum(d.num));
       if (hits.length === 1) p = hits[0];
     }
+    if (p) counted.add(e.game_id + '|' + p.id);
     add(rowFor(p ? p.id : 't:' + e.team_id + '|' + norm(d.name), p || { name: d.name, number: d.num, team_id: e.team_id }), d, oppOf(e.games, e.team_id));
+  }
+
+  // 3. a family's log of every game (points only). A box score or app game wins;
+  //    newspaper points stay out, since papers mostly mention the big nights.
+  for (const f of fam) {
+    if (!regular(f.games) || !has(f.stats && f.stats.pts)) continue;
+    const p = roster.find(x => x.athlete_id === f.athlete_id && (x.team_id === f.games.home_team_id || x.team_id === f.games.away_team_id));
+    if (!p || counted.has(f.game_id + '|' + p.id)) continue;
+    add(rowFor(p.id, p), { pts: f.stats.pts }, null);
   }
 
   const per = (r, k) => r.n[k] ? +(r.sum[k] / r.n[k]).toFixed(1) : null;

@@ -793,12 +793,13 @@ async function fetchBballSeason(teamId, schedule, roster) {
   const byId = new Map(roster.map(p => [p.id, p]));
   const bookIds = new Set(games.filter(g => g.stats_source === 'book').map(g => g.id));
   const appIds = new Set(evts.map(e => e.game_id));
-  const imported = new Set();
+  const imported = new Set(), has1 = new Set();   // has1: game|player
   for (const i of imps) {
     if (bookIds.has(i.game_id) && appIds.has(i.game_id)) continue;
     const p = byId.get(i.player_id); if (!p) continue;
     let d = i.stats; try { if (typeof d === 'string') d = JSON.parse(d); } catch (e) { continue; }
     imported.add(i.game_id);
+    has1.add(i.game_id + '|' + p.id);
     add(rowFor(p.id, { player: p }), d || {});
   }
   const seen = new Set();   // game|player: newest wins if End Game was pressed twice
@@ -814,7 +815,19 @@ async function fetchBballSeason(teamId, schedule, roster) {
       const hits = roster.filter(x => firstNum(x.number) === firstNum(d.num));
       if (hits.length === 1) p = hits[0];
     }
+    if (p) has1.add(e.game_id + '|' + p.id);
     add(rowFor(p ? p.id : 'n:' + norm(d.name), p ? { player: p } : { player: { number: d.num, name: d.name, _appOnly: true } }), d);
+  }
+  // 3. a family's log of every game (points only), for games with no line of hers from a box
+  //    score or the app. Newspaper points stay out: papers mostly mention the big nights.
+  const fam = pids.length ? ((await _sb.from('news_points').select('game_id, athlete_id, stats').eq('source', 'Family stat log').in('game_id', ids)).data || []) : [];
+  if (fam.length) {
+    const link = (await _sb.from('players').select('id, athlete_id').in('id', pids)).data || [];
+    for (const f of fam) {
+      const l = link.find(x => x.athlete_id === f.athlete_id), p = l && byId.get(l.id);
+      if (!p || !has(f.stats && f.stats.pts) || has1.has(f.game_id + '|' + p.id)) continue;
+      add(rowFor(p.id, { player: p }), { pts: f.stats.pts });
+    }
   }
   const counted = new Set([...imported, ...[...appIds].filter(id => !imported.has(id))]);
   return { rows: [...rows.values()], games: counted.size };

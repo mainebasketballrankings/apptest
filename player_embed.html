@@ -673,9 +673,11 @@ function ptsTag(list) {
   const p = (list || []).filter(isPts);
   if (!p.length) return markTags(list);
   const two = p.some(a => /^2/.test(a.award));
-  // The exact career total, when we have it, is in the award's detail ("2,596").
-  const exact = p.map(a => +String(a.detail || '').replace(/,/g, '')).filter(n => n >= 1000).sort((x, y) => y - x)[0];
-  return `<span class="pts-tag${two ? ' k2' : ''}" title="${exact ? exact.toLocaleString('en-US') : two ? '2,000' : '1,000'} career points">${exact ? exact.toLocaleString('en-US') + ' pts' : two ? '2K' : '1K'}</span>` + markTags(list);
+  // Same number as the Career totals table: the total on record or our own count, whichever is higher.
+  const bb = STATE ? [STATE.rows.filter(r => r.sport === 'basketball'), STATE.log.filter(e => e.sport === 'basketball')] : [[], []];
+  const v = careerCells(bb[0], bb[1], list)[0].v, exact = /^[\d,]+$/.test(v) ? v : '';
+  const k2 = two || +exact.replace(/,/g, '') >= 2000;
+  return `<span class="pts-tag${k2 ? ' k2' : ''}" title="${exact || (two ? '2,000' : '1,000')} career points">${exact ? exact + ' pts' : two ? '2K' : '1K'}</span>` + markTags(list);
 }
 // Coaches with 100 or more career wins, tagged like the 1,000-point scorers. Gold from 500.
 // Their photo (school logo in the corner), or the logo/initials when there's no photo or it won't load.
@@ -897,8 +899,9 @@ const teamOf = (r) => `<a href="${SITE}/team/?id=${r.team_id}${r.season_year && 
 // Otherwise a stat shows only when we have it for 90% of the games they could have played: every final
 // in the seasons they're on a roster, less games where their team's stats are in and they aren't.
 const CAREER_MIN = 0.9;
-function careerTotals(srows, slog, awards) {
-  const S = [['pts', 'PTS'], ['reb', 'REB'], ['ast', 'AST'], ['stl', 'STL'], ['blk', 'BLK']];
+const CAREER_COLS = [['pts', 'PTS'], ['reb', 'REB'], ['ast', 'AST'], ['stl', 'STL'], ['blk', 'BLK']];
+// The points tag by the name reads its number from here too, so the two always match.
+function careerCells(srows, slog, awards) {
   const hs = srows.filter(r => (r.team || {}).team_class !== 'ALL');
   const lines = slog.filter(e => e.src && !e.g.is_preseason && !e.g.is_summer && hs.some(r => r.team_id === e.team_id));
   const finals = slog.filter(e => e.g.status === 'final' && !e.g.is_preseason && !e.g.is_summer && !e.g.is_forfeit && hs.some(r => r.team_id === e.team_id)
@@ -906,7 +909,7 @@ function careerTotals(srows, slog, awards) {
   const pa = (awards || []).filter(isPts);
   const exact = Math.max(0, ...pa.map(a => +String(a.detail || '').replace(/,/g, '') || 0));
   const floor = pa.length ? (pa.some(a => /^2/.test(a.award)) ? 2000 : 1000) : 0;
-  const cells = S.map(([k]) => {
+  return CAREER_COLS.map(([k]) => {
     let tot = 0, n = 0, of = finals.filter(e => !e.g.is_tournament).length;
     const count = ls => ls.forEach(e => { if (has(e.s[k])) { tot += num(e.s[k]); n++; } });
     count(lines.filter(e => !e.g.is_tournament));
@@ -922,10 +925,15 @@ function careerTotals(srows, slog, awards) {
     });
     count(trn.filter(e => !used.has(e)));
     const rec = Math.max(k === 'pts' ? exact : 0, ...KNOWN_TOT.filter(x => x.stat === k).map(x => num(x.value)));
-    if (rec > 0 && rec >= tot) return { v: rec.toLocaleString('en-US'), g: 'On record' };
+    if (rec > tot || (rec > 0 && rec === tot && n < of * CAREER_MIN)) return { v: rec.toLocaleString('en-US'), g: 'On record' };
     if (k === 'pts' && floor > tot) return { v: floor.toLocaleString('en-US') + '+', g: 'On record' };
+    // Past what's on record (new stats came in since): show ours, whatever share of the games it is.
+    if (n && n < of * CAREER_MIN && (rec > 0 || (k === 'pts' && floor > 0))) return { v: tot.toLocaleString('en-US'), g: `${n} of ${of}` };
     return n && n >= of * CAREER_MIN ? { v: tot.toLocaleString('en-US'), a: (tot / n).toFixed(1), g: n >= of ? n : `${n} of ${of}` } : { v: '—', g: '—' };
   });
+}
+function careerTotals(srows, slog, awards) {
+  const S = CAREER_COLS, cells = careerCells(srows, slog, awards);
   if (cells.every(c => c.v === '—')) return '';
   return `<div class="section"><div class="section-header"><span>Career totals</span><span class="note">As best we know. A stat shows when we have at least 90% of the games.</span></div>
     <div class="tbl-wrap"><table><thead><tr><th class="l"></th>${S.map(x => `<th>${x[1]}</th>`).join('')}</tr></thead><tbody>

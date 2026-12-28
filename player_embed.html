@@ -265,6 +265,7 @@ const PLAYER_COLS = ['id', 'team_id', 'sport_id', 'season_year', 'name', 'number
   'pass_comp', 'pass_att', 'pass_yds', 'pass_td', 'pass_int', 'rush_att', 'rush_yds', 'rush_td', 'rec', 'rec_yds', 'rec_td',
   'tkl', 'tkl_ast', 'sk', 'def_int', 'pd', 'fg_made', 'fg_att', 'xp_made', 'xp_att',
   'goals', 'shots', 'sog', 'card_yellow', 'card_red', 'gk_saves', 'gk_ga', 'gk_sog_faced', 'gk_svpct'].join(',');
+// A family log covers every game, not just the big nights, so it counts in season averages.
 const isFam = e => e.src === 'news' && e.from === 'Family stat log';
 const GAME_COLS = 'id,host_unknown,is_neutral_site,game_date,date_unknown,status,home_team_id,away_team_id,home_score,away_score,is_tournament,is_preseason,is_summer,owner_id,sport_id,season_year,stats_source';
 
@@ -888,7 +889,7 @@ const teamOf = (r) => `<a href="${SITE}/team/?id=${r.team_id}${r.season_year && 
 
 // Basketball: regular season from game lines (imports + app), tournament from the roster row.
 function basketballSeasons(srows, slog) {
-  const reg = slog.filter(e => e.src && e.src !== 'news' && !e.g.is_tournament && !e.g.is_preseason && !e.g.is_summer);
+  const reg = slog.filter(e => e.src && (e.src !== 'news' || isFam(e)) && !e.g.is_tournament && !e.g.is_preseason && !e.g.is_summer);
   const K = ['pts', 'reb', 'ast', 'stl', 'blk', 'fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta'];
   // TS% = PTS / (2 * (FGA + 0.44 * FTA)), only from games where all three were kept
   const tsOf = ls => {
@@ -909,7 +910,7 @@ function basketballSeasons(srows, slog) {
         <td>${n.fga ? pct(sum.fgm, sum.fga) : '—'}</td><td>${n.tpa ? pct(sum.tpm, sum.tpa) : '—'}</td><td>${n.fta ? pct(sum.ftm, sum.fta) : '—'}</td><td>${tsOf(lines)}</td></tr>`);
     }
     // No tournament totals on the roster row (22-23, 23-24): add up the game reports.
-    const tlines = slog.filter(e => e.src && e.src !== 'news' && e.g.season_year === y && e.g.is_tournament);
+    const tlines = slog.filter(e => e.src && (e.src !== 'news' || isFam(e)) && e.g.season_year === y && e.g.is_tournament);
     if (tlines.length && !srows.some(x => x.season_year === y && has(x.games))) {
       const sum = {}, n = {};
       tlines.forEach(e => K.forEach(k => { if (has(e.s[k])) { sum[k] = (sum[k] || 0) + num(e.s[k]); n[k] = (n[k] || 0) + 1; } }));

@@ -67,7 +67,28 @@
     return fallback;
   }
 
+  // Which seasons have (close to) every game in the state loaded. Heal Points,
+  // Crabtree, opponent records and win probability are meaningless without the
+  // whole schedule, so pages hide them when this is false. When a partial season
+  // gets filled in, change the number (or drop it from the gap list) here.
+  var FULL_FROM = {
+    'basketball|Boys': 2015, 'basketball|Girls': 2017,
+    'baseball': 2025, 'softball': 2025, 'lacrosse': 2025,
+    'soccer': 2026, 'field-hockey': 2026, 'football': 2026, 'volleyball': 2027
+  };
+  var PARTIAL = { 'basketball': [2022] };   // 21-22 is still missing games
+
+  function isFull(sport, gender, y) {
+    sport = String(sport || '').toLowerCase().replace(/ /g, '-');
+    y = parseInt(y, 10);
+    if (!y) return true;
+    if ((PARTIAL[sport] || []).indexOf(y) !== -1) return false;
+    var from = FULL_FROM[sport + '|' + gender] || FULL_FROM[sport];
+    return !from || y >= from;
+  }
+
   window.MBR_SEASON = {
+    isFull: isFull,
     current: current,
     yearFor: yearFor,
     label: label,

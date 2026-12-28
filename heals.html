@@ -32,6 +32,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800;900&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="mbr-season.js?v=2"></script>
   <script src="nav.js"></script>
   <link rel="stylesheet" href="nav.css" />
 
@@ -578,7 +579,13 @@
   // on screen (26-27 showing 25-26 data).
   function syncSeasonSelect() {
     const el = document.getElementById('seasonSelect');
-    if (el) el.value = activeSeason;
+    if (!el) return;
+    // Only offer seasons where every game is loaded (see mbr-season.js).
+    if (window.MBR_SEASON?.isFull) [...el.options].forEach(o => {
+      const ok = MBR_SEASON.isFull(activeSport, 'Girls', o.value);
+      o.hidden = o.disabled = !ok;
+    });
+    el.value = activeSeason;
   }
   syncSeasonSelect();
 

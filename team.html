@@ -47,7 +47,7 @@ async function pointToPlainPage(teamId, school, gender, sport) {
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800;900&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="nav.css" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="mbr-season.js"></script>
+<script src="mbr-season.js?v=2"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
@@ -729,7 +729,9 @@ async function load() {
       </span>` : '';
 
     // Stat cards
-    const cards = `
+    // Hide Heal Points when we don't have every game (see mbr-season.js).
+    const FULL_SEASON = !window.MBR_SEASON?.isFull || MBR_SEASON.isFull(sport, team.gender, seasonYear);
+    const cards = !FULL_SEASON && !stats ? '' : `
       <div class="stat-cards">
         <div class="stat-card"><div class="lbl">DIRIGO</div><div class="val grn">${stats ? f2(stats.heal_points) : '—'}</div></div>
         <div class="stat-card"><div class="lbl">SOS</div><div class="val">${stats ? f2(stats.sos) : '—'}${rankSOS ? `<span class="stat-rank">(#${rankSOS})</span>` : ''}</div></div>
@@ -919,33 +921,33 @@ async function load() {
           ) : ''}
         </td>
         <td class="dc ${df>0?'p':df<0?'n':''} hsm">${df!==null?(df>0?'+':'')+df:''}</td>
-        <td class="hsm">
+        ${!FULL_SEASON ? '' : `<td class="hsm">
           ${wp!==null?`<div class="wp-wrap">
             <div class="wp-bar-o"><div class="wp-bar-i" style="width:${barW}%"></div></div>
             <span class="wp-txt">${wpPct} · ${f2(hd?.oppPI)} PI</span>
           </div>`:''}
         </td>
-        <td class="hc ${hd&&hd.contrib?'':'none'}">${hd?(hd.contrib?'+'+f2(hd.contrib*10):'—'):''}</td>
+        <td class="hc ${hd&&hd.contrib?'':'none'}">${hd?(hd.contrib?'+'+f2(hd.contrib*10):'—'):''}</td>`}
       </tr>`;
     }).join('');
 
     const gamesHtml = `
       <div class="games-section">
-        <div class="section-header">${SPORT_NAME[sport] || 'Sport'} Schedule, Results &amp; Heal Points</div>
+        <div class="section-header">${SPORT_NAME[sport] || 'Sport'} Schedule${FULL_SEASON ? ', Results &amp; Heal Points' : ' &amp; Results'}</div>
         <div class="games-wrap">
           <table class="gt">
             <thead><tr>
               <th>Date</th><th>Opponent</th><th class="r">Score</th>
-              <th class="r hsm">Diff</th><th class="hsm">Win Prob · Opp PI</th>
-              <th class="r">Heal +</th>
+              <th class="r hsm">Diff</th>${!FULL_SEASON ? '' : `<th class="hsm">Win Prob · Opp PI</th>
+              <th class="r">Heal +</th>`}
             </tr></thead>
             <tbody>${rows}</tbody>
           </table>
           <div class="games-footer">
             <span>Reg. games: <strong>${played}</strong></span>
-            <span>Denominator: <strong>${denom}</strong></span>
+            ${!FULL_SEASON ? '' : `<span>Denominator: <strong>${denom}</strong></span>
             <span>PI: <strong>${f2(pi)}</strong></span>
-            <span>Heal Points: <strong>${f2(heals)}</strong></span>
+            <span>Heal Points: <strong>${f2(heals)}</strong></span>`}
           </div>
         </div>
       </div>`;
@@ -1157,7 +1159,7 @@ async function load() {
           <div class="team-inline-stats">
             <span class="inline-stat"><span class="inline-lbl">RECORD</span><span class="inline-val grn">${wins}–${losses}</span></span>
             <span class="inline-stat"><span class="inline-lbl">POINT DIFF</span><span class="inline-val ${pointDiff >= 0 ? 'grn' : 'red'}">${diffStr}</span></span>
-            <span class="inline-stat"><span class="inline-lbl">HEAL POINTS</span><span class="inline-val">${f2(heals)}</span></span>
+            ${!FULL_SEASON ? '' : `<span class="inline-stat"><span class="inline-lbl">HEAL POINTS</span><span class="inline-val">${f2(heals)}</span></span>`}
           </div>
         </div>
       </div>

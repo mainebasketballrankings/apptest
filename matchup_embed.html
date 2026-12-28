@@ -1199,18 +1199,40 @@ async function printPacket() {
 
 async function loadTodaysGames(currentGameId, gameDate) {
   const sb = _sb;
-  const { data: games } = await sb
+  const fetchDay = day => sb
     .from('games')
     .select(`id, sport_id, status, game_time,
       sport:sport_id(name),
       home_team:home_team_id(school_name, gender),
       away_team:away_team_id(school_name, gender)`)
-    .eq('game_date', gameDate)
+    .eq('game_date', day)
     .not('status', 'eq', 'postponed')
     .order('sport_id', { ascending: true })
     .order('game_time', { ascending: true, nullsFirst: false });
 
-  if (!games || !games.length) return;
+  let { data: games } = await fetchDay(gameDate);
+
+  // Off day: use the next day that has games, or the most recent one if nothing is ahead
+  if (!games || !games.length) {
+    const near = fwd => {
+      const q = sb.from('games').select('game_date').not('status', 'eq', 'postponed');
+      return (fwd ? q.gt('game_date', gameDate) : q.lt('game_date', gameDate))
+        .order('game_date', { ascending: fwd }).limit(1);
+    };
+    let fwd = true;
+    let { data: d } = await near(true);
+    if (!d || !d.length) { fwd = false; ({ data: d } = await near(false)); }
+    if (d && d.length) {
+      ({ data: games } = await fetchDay(d[0].game_date));
+      const nice = new Date(d[0].game_date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+      document.querySelector('.game-switcher-label').textContent = (fwd ? 'Next Games: ' : 'Latest Games: ') + nice;
+    }
+  }
+
+  if (!games || !games.length) {
+    if (!currentGameId) document.getElementById('content').innerHTML = '<div class="state-msg">No games to show right now.</div>';
+    return;
+  }
 
   // Sort: sport display name (from the DB join), then gender, then home team name
   const sportOrder = ['Baseball','Basketball','Field Hockey','Football','Lacrosse','Soccer','Softball','Volleyball'];

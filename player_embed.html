@@ -924,12 +924,13 @@ function careerTotals(srows, slog, awards) {
     const rec = Math.max(k === 'pts' ? exact : 0, ...KNOWN_TOT.filter(x => x.stat === k).map(x => num(x.value)));
     if (rec > 0 && rec >= tot) return { v: rec.toLocaleString('en-US'), g: 'On record' };
     if (k === 'pts' && floor > tot) return { v: floor.toLocaleString('en-US') + '+', g: 'On record' };
-    return n && n >= of * CAREER_MIN ? { v: tot.toLocaleString('en-US'), g: n >= of ? n : `${n} of ${of}` } : { v: '—', g: '—' };
+    return n && n >= of * CAREER_MIN ? { v: tot.toLocaleString('en-US'), a: (tot / n).toFixed(1), g: n >= of ? n : `${n} of ${of}` } : { v: '—', g: '—' };
   });
   if (cells.every(c => c.v === '—')) return '';
   return `<div class="section"><div class="section-header"><span>Career totals</span><span class="note">As best we know. A stat shows when we have at least 90% of the games.</span></div>
     <div class="tbl-wrap"><table><thead><tr><th class="l"></th>${S.map(x => `<th>${x[1]}</th>`).join('')}</tr></thead><tbody>
       <tr class="total"><td class="l">Total</td>${cells.map(c => `<td>${c.v}</td>`).join('')}</tr>
+      ${cells.some(c => c.a) ? `<tr><td class="l">Per game</td>${cells.map(c => `<td>${c.a || '—'}</td>`).join('')}</tr>` : ''}
       <tr><td class="l">Games counted</td>${cells.map(c => `<td>${c.g}</td>`).join('')}</tr></tbody></table></div></div>`;
 }
 
@@ -945,9 +946,27 @@ function basketballSeasons(srows, slog) {
   };
   const seasons = [...new Set(srows.map(r => r.season_year))].sort((a, b) => b - a);
   const regRows = [], trnRows = [];
+  // A Career row under each table, once there are two seasons in it. Same rule as the rows above it:
+  // each average divides only by the games where that stat was kept.
+  const blank = () => ({ g: 0, rows: 0, sum: {}, n: {}, tp: 0, td: 0 });
+  const carReg = blank(), carTrn = blank();
+  const addLines = (c, ls) => {
+    c.rows++; c.g += ls.length;
+    ls.forEach(e => {
+      K.forEach(k => { if (has(e.s[k])) { c.sum[k] = (c.sum[k] || 0) + num(e.s[k]); c.n[k] = (c.n[k] || 0) + 1; } });
+      if (has(e.s.pts) && has(e.s.fga) && has(e.s.fta)) { c.tp += num(e.s.pts); c.td += 2 * (num(e.s.fga) + 0.44 * num(e.s.fta)); }
+    });
+  };
+  const careerRow = c => {
+    if (c.rows < 2) return '';
+    const per = k => c.n[k] ? (c.sum[k] / c.n[k]).toFixed(1) : '—';
+    return `<tr class="total"><td class="l">Career</td><td class="l"></td><td>${c.g}</td><td>${per('pts')}</td><td>${per('reb')}</td><td>${per('ast')}</td><td>${per('stl')}</td><td>${per('blk')}</td>
+      <td>${c.sum.fga ? pct(c.sum.fgm, c.sum.fga) : '—'}</td><td>${c.sum.tpa ? pct(c.sum.tpm, c.sum.tpa) : '—'}</td><td>${c.sum.fta ? pct(c.sum.ftm, c.sum.fta) : '—'}</td><td>${c.td > 0 ? (c.tp / c.td * 100).toFixed(1) + '%' : '—'}</td></tr>`;
+  };
   for (const y of seasons) {
     const lines = reg.filter(e => e.g.season_year === y);
     if (lines.length) {
+      addLines(carReg, lines);
       const sum = {}, n = {};
       lines.forEach(e => K.forEach(k => { if (has(e.s[k])) { sum[k] = (sum[k] || 0) + num(e.s[k]); n[k] = (n[k] || 0) + 1; } }));
       const per = k => n[k] ? (sum[k] / n[k]).toFixed(1) : '—';
@@ -958,6 +977,7 @@ function basketballSeasons(srows, slog) {
     // No tournament totals on the roster row (22-23, 23-24): add up the game reports.
     const tlines = slog.filter(e => e.src && (e.src !== 'news' || isFam(e)) && e.g.season_year === y && e.g.is_tournament);
     if (tlines.length && !srows.some(x => x.season_year === y && has(x.games))) {
+      addLines(carTrn, tlines);
       const sum = {}, n = {};
       tlines.forEach(e => K.forEach(k => { if (has(e.s[k])) { sum[k] = (sum[k] || 0) + num(e.s[k]); n[k] = (n[k] || 0) + 1; } }));
       const per = k => n[k] ? (sum[k] / n[k]).toFixed(1) : '—';
@@ -966,6 +986,9 @@ function basketballSeasons(srows, slog) {
         <td>${n.fga ? pct(sum.fgm, sum.fga) : '—'}</td><td>${n.tpa ? pct(sum.tpm, sum.tpa) : '—'}</td><td>${n.fta ? pct(sum.ftm, sum.fta) : '—'}</td><td>${tsOf(tlines)}</td></tr>`);
     }
     for (const r of srows.filter(x => x.season_year === y && has(x.games))) {
+      carTrn.rows++; carTrn.g += num(r.games);
+      K.forEach(k => { if (has(r[k])) { carTrn.sum[k] = (carTrn.sum[k] || 0) + num(r[k]); carTrn.n[k] = (carTrn.n[k] || 0) + num(r.games); } });
+      if (has(r.pts) && num(r.fga) + num(r.fta) > 0) { carTrn.tp += num(r.pts); carTrn.td += 2 * (num(r.fga) + 0.44 * num(r.fta)); }
       const g = r.games || 1, f = v => has(v) ? (+v).toFixed(1) : '—', p = v => has(v) ? (+v > 1 ? (+v).toFixed(1) : (+v * 100).toFixed(1)) + '%' : '—';
       trnRows.push(`<tr><td class="l">${seasonLabel(y)}</td><td class="l">${teamOf(r)}</td><td>${r.games}</td><td>${has(r.ppg) ? f(r.ppg) : (has(r.pts) ? (r.pts / g).toFixed(1) : '—')}</td>
         <td>${has(r.rpg) ? f(r.rpg) : (has(r.reb) ? (r.reb / g).toFixed(1) : '—')}</td><td>${has(r.apg) ? f(r.apg) : (has(r.ast) ? (r.ast / g).toFixed(1) : '—')}</td>
@@ -975,9 +998,9 @@ function basketballSeasons(srows, slog) {
   const head = `<tr><th class="l">Season</th><th class="l">Team</th><th>G</th><th>PPG</th><th>RPG</th><th>APG</th><th>SPG</th><th>BPG</th><th>FG%</th><th>3P%</th><th>FT%</th><th title="True shooting: points per shot, counting threes and free throws">TS%</th></tr>`;
   let h = '';
   if (regRows.length) h += `<div class="section"><div class="section-header"><span>Regular season</span><span class="note">Each average counts only the games where that stat was kept</span></div>
-    <div class="tbl-wrap"><table><thead>${head}</thead><tbody>${regRows.join('')}</tbody></table></div></div>`;
+    <div class="tbl-wrap"><table><thead>${head}</thead><tbody>${regRows.join('')}${careerRow(carReg)}</tbody></table></div></div>`;
   if (trnRows.length) h += `<div class="section"><div class="section-header"><span>Tournament</span></div>
-    <div class="tbl-wrap"><table><thead>${head}</thead><tbody>${trnRows.join('')}</tbody></table></div></div>`;
+    <div class="tbl-wrap"><table><thead>${head}</thead><tbody>${trnRows.join('')}${careerRow(carTrn)}</tbody></table></div></div>`;
   if (!regRows.length && !trnRows.length) h += rosterOnly(srows);
   return h;
 }

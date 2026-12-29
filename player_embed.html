@@ -372,7 +372,7 @@ async function load() {
     return;
   }
 
-  const [ath, rows, awards, vids, titles, coaching, wins, adAt, photo, recT, recR, recG, coachAw, career, knownTot] = await Promise.all([
+  const [ath, rows, awards, vids, titles, coaching, wins, adAt, photo, recT, recR, recG, coachAw, career, knownTot, recS] = await Promise.all([
     sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year,placeholder,slug,played_at,now_doing,reclass_year`),
     sb(`players?athlete_id=eq.${aid}&select=${PLAYER_COLS},teams(id,school_name,gender,logo_url,team_class,team_region)&order=season_year.desc`),
     sb(`athlete_awards?athlete_id=eq.${aid}&select=season_year,award,detail,school,sport_id&order=season_year.desc,award.asc`).catch(() => []),
@@ -388,6 +388,7 @@ async function load() {
     sb(`coach_awards?athlete_id=eq.${aid}&select=season_year,award,detail,school,sport_id,gender`).catch(() => []),
     sb(`athlete_career?athlete_id=eq.${aid}&select=id,kind,place,role,sport,current,url&order=from_year.asc.nullsfirst,created_at.asc`).catch(() => []),
     sb(`rpc/mbr_career_known?p_athlete=${aid}`).catch(() => []),
+    sb(`school_record_holders?athlete_id=eq.${aid}&select=school_name,sport_id,gender,grp,category,ord,value,value_text,opponent,season,team_id&order=ord.asc`).catch(() => []),
   ]);
   // A few players are kept outside the roster tables.
   let extra = null;
@@ -401,7 +402,7 @@ async function load() {
   CAREER = Array.isArray(career) ? career : [];
   KNOWN_TOT = Array.isArray(knownTot) ? knownTot : [];
   TITLES = titles;
-  RECORDS = { tourney: recT || [], regular: recR || [], big: recG || [] };
+  RECORDS = { tourney: recT || [], regular: recR || [], big: recG || [], school: Array.isArray(recS) ? recS : [] };
   PHOTO = photo && photo[0] ? photo[0].path : '';
   // Link a school they played for only if it has a page (Milo, Williams and others don't).
   const played = (ath[0] && ath[0].played_at) || [];
@@ -424,7 +425,7 @@ async function load() {
       const t = (await sb(`teams?id=eq.${now.team_id}&select=logo_url`).catch(() => []))[0];
       COACH_LOGO = t && t.logo_url ? (window.MBREmbed ? MBREmbed.normalizeLogoUrl(t.logo_url) : t.logo_url) : '';
     }
-    if (ath[0] && ((awards && awards.length) || COACHING.length || COACH_AW.length || RECORDS.tourney.length || RECORDS.big.length)) { renderHistorical(ath[0], awards || []); return; }
+    if (ath[0] && ((awards && awards.length) || COACHING.length || COACH_AW.length || RECORDS.tourney.length || RECORDS.big.length || RECORDS.school.length)) { renderHistorical(ath[0], awards || []); return; }
     document.getElementById('app').innerHTML = `<div class="empty-state">We couldn't find that player.</div>`; return;
   }
   rows.forEach(r => { r.sport = SPORT_BY_ID[r.sport_id] || 'other'; r.team = r.teams || {}; });
@@ -521,7 +522,7 @@ let STATE = null;
 let VIDEOS = [];
 let TITLES = [];
 let KNOWN_TOT = [];           // career totals from a record book or a stated count: [{stat, value}]
-let RECORDS = { tourney: [], regular: [], big: [] };   // records this player holds right now
+let RECORDS = { tourney: [], regular: [], big: [], school: [] };   // records this player holds right now
 // "Boys Basketball", but just "Football": some sports only have one side.
 const teamName = c => { const s = SPORT_BY_ID[c.sport_id]; return esc(`${/football|baseball|softball|field/.test(s) ? '' : `${c.gender} `}${SPORT_LABEL[s] || ''}`); };
 let COACHING = [];
@@ -849,6 +850,16 @@ function recordsHtml() {
   RECORDS.regular.forEach(r => {
     if (seen.has(r.category)) return; seen.add(r.category);
     out.push([2, chip(`view=regular&gender=${r.gender}`, r.value, `${noun[r.category]}, reg. season game`, seasonLabel(r.season_year), `Most on file in a regular season game${r.opponent ? ', vs. ' + r.opponent : ''}`)]);
+  });
+  // Top of a school's own record book. The career points leader goes first.
+  const schNoun = { Points: 'points', Threes: 'threes', 'Free throws': 'free throws', Rebounds: 'rebounds', Assists: 'assists', Steals: 'steals', Blocks: 'blocks' };
+  RECORDS.school.forEach(r => {
+    const n = schNoun[r.grp], lead = r.grp === 'Points' && r.category === 'Career';
+    const what = r.category === 'Career' && n ? `career ${n}` : r.category === 'Game' && n ? `${n} in a game` : r.category === 'Season' && n ? `${n} in a season`
+      : r.category === 'Per game, season' && n ? `${n} per game, season` : r.category;
+    const v = +r.value >= 1000 ? (+r.value).toLocaleString('en-US') : esc(r.value_text);
+    const c = `<a class="rcd" href="${SITE}/team/?id=${r.team_id}" target="_top" title="From the ${esc(r.school_name)} record book${r.opponent ? ', vs. ' + esc(r.opponent) : ''}${r.season ? ', ' + esc(r.season) : ''}"><b>${v}</b><span class="what">${esc(what)}</span><span class="in">${esc(r.school_name)} ${lead ? 'all-time leader' : 'record'}</span></a>`;
+    lead ? out.unshift([0, c]) : out.push([2, c]);
   });
   // Best 45-point game, unless a points record above already says it
   const g = RECORDS.big[0];

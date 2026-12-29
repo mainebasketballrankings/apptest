@@ -51,6 +51,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="mbr-scoreboard.js"></script>
   <script src="mbr-embed.js"></script>
+<script src="mbr-ot.js"></script>
 
   <style>
     :root {
@@ -2308,7 +2309,7 @@
       ? `<button class="submit-btn-inline" data-id="${g.id}">${isFinal ? 'Edit' : isLive ? 'Update' : 'Submit'}</button>`
       : `<span></span>`;
     const topBar = isFinal
-      ? `<div class="card-top"><span>Final</span><span class="card-top-center is-compact">${topLabel}</span>${submitBtnTop}</div>`
+      ? `<div class="card-top"><span>Final${(window.MBR_OT_TAG ? MBR_OT_TAG(notesMap[g.id], [home.school_name, away.school_name]) : '')}</span><span class="card-top-center is-compact">${topLabel}</span>${submitBtnTop}</div>`
       : isLive
         ? `<div class="card-top" style="color:#22a863"><span><span class="live-dot"></span>${g.game_clock ? g.game_clock : 'Live'}</span><span class="card-top-center is-compact">${topLabel}</span>${submitBtnTop}</div>`
         : isPPD
@@ -2361,7 +2362,8 @@
     const dateShort = fmtShortDate(g.game_date);
     const streamUrl = g.is_summer ? (g.stream_url || null) : (g.stream_url || home.stream_url || null);
     const eventEl = g.event ? `<span style="color:var(--green);font-weight:700">${g.event} · </span>` : '';
-    const notes = notesMap[g.id];
+    // A note that only says "OT" is already the tag up top.
+    const notes = window.MBR_OT_ONLY && isFinal && MBR_OT_ONLY(notesMap[g.id]) ? '' : notesMap[g.id];
 
     // State-aware footer meta
     let footerMeta;

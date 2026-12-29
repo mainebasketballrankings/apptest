@@ -26,6 +26,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet" />
   <script src="mbr-season.js"></script>
+<script src="mbr-ot.js"></script>
   <script src="mbr-embed.js?v=6"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -377,7 +378,7 @@ function gameRow(g) {
   const w = g.res, venue = g.is_neutral_site ? '' : g.host_unknown ? '' : ` at ${esc((g.home ? g.us : g.them).school_name)}`;
   const line = w === 'W' ? `<span class="win">${esc(g.us.school_name)}</span> beat ${esc(g.them.school_name)}` : w === 'L' ? `<span class="win">${esc(g.them.school_name)}</span> beat ${esc(g.us.school_name)}` : `${esc(g.us.school_name)} tied ${esc(g.them.school_name)}`;
   const extra = [g.is_tournament ? (g.event || 'Playoffs') : g.event, g.is_forfeit ? 'Forfeit' : '', g.is_neutral_site ? 'Neutral site' : venue ? venue.trim().replace(/^at/, 'At') : ''].filter(Boolean).join(', ');
-  return `<div class="row g"><span class="d">${dateTxt(g)}</span><span><i class="dot" style="background:${w === 'W' ? 'var(--a)' : w === 'L' ? 'var(--b)' : '#bdbdbd'}"></i>${line}<span class="ev">${esc(extra)}</span></span><a href="${SITE}/game/?id=${g.id}" target="_top">${Math.max(g.u, g.t)}-${Math.min(g.u, g.t)}</a></div>`;
+  return `<div class="row g"><span class="d">${dateTxt(g)}</span><span><i class="dot" style="background:${w === 'W' ? 'var(--a)' : w === 'L' ? 'var(--b)' : '#bdbdbd'}"></i>${line}${(window.MBR_OT_TAG ? MBR_OT_TAG(g.notes, [g.us.school_name, g.them.school_name]) : '')}<span class="ev">${esc(extra)}</span></span><a href="${SITE}/game/?id=${g.id}" target="_top">${Math.max(g.u, g.t)}-${Math.min(g.u, g.t)}</a></div>`;
 }
 
 function draw() {

@@ -25,6 +25,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet" />
 <script src="mbr-season.js"></script>
+<script src="mbr-ot.js"></script>
 <script src="mbr-embed.js?v=6"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -267,7 +268,7 @@ const PLAYER_COLS = ['id', 'team_id', 'sport_id', 'season_year', 'name', 'number
   'goals', 'shots', 'sog', 'card_yellow', 'card_red', 'gk_saves', 'gk_ga', 'gk_sog_faced', 'gk_svpct'].join(',');
 // A family log covers every game, not just the big nights, so it counts in season averages.
 const isFam = e => e.src === 'news' && e.from === 'Family stat log';
-const GAME_COLS = 'id,host_unknown,is_neutral_site,game_date,date_unknown,status,home_team_id,away_team_id,home_score,away_score,is_tournament,is_preseason,is_summer,owner_id,sport_id,season_year,stats_source,stats_teams,is_forfeit';
+const GAME_COLS = 'id,host_unknown,is_neutral_site,game_date,date_unknown,status,home_team_id,away_team_id,home_score,away_score,is_tournament,is_preseason,is_summer,owner_id,sport_id,season_year,stats_source,stats_teams,is_forfeit,notes';
 
 // ── Per-game stat lines → one shape per sport ───────────────────────────────
 function parseStats(s) { if (typeof s === 'string') { try { return JSON.parse(s); } catch (e) { return {}; } } return s || {}; }
@@ -1080,7 +1081,7 @@ function gameLog(sport, slog) {
       const tags = (g.is_tournament ? `<span class="tag t" title="${esc(g.event || '')}">${esc(g.event ? String(g.event).split('·').pop().trim() : 'Tourney')}</span>` : '')
         + (g.is_preseason ? '<span class="tag p">Pre</span>' : '') + (e.src === 'book' ? '<span class="tag b">Book</span>' : '') + (e.sent ? `<span class="tag b" title="${esc(e.sent)}">Sent in</span>` : '') + (e.src === 'news' ? `<span class="tag b" title="${esc(e.from || '')}">${isFam(e) ? 'Family' : 'News'}</span>` : '');
       return `<tr${e.src ? '' : ' class="nostat"'}><td class="l">${g.date_unknown ? '<span title="Date unknown">—</span>' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</td>
-        <td class="l">${g.host_unknown ? '<span title="Home/away unknown">?</span>' : home || g.is_neutral_site ? 'vs' : '@'} <a href="${SITE}/team/?id=${oid}" target="_blank" rel="noopener">${esc(oppName[oid] || 'Opponent')}</a>${tags}</td><td class="l">${res}</td>
+        <td class="l">${g.host_unknown ? '<span title="Home/away unknown">?</span>' : home || g.is_neutral_site ? 'vs' : '@'} <a href="${SITE}/team/?id=${oid}" target="_blank" rel="noopener">${esc(oppName[oid] || 'Opponent')}</a>${tags}</td><td class="l">${res}${g.status === 'final' && window.MBR_OT_TAG ? MBR_OT_TAG(g.notes, [oppName[oid], ((STATE.rows.find(r => r.team_id === e.team_id) || {}).team || {}).school_name]) : ''}</td>
         ${groups.map(gr => gr.cols.map(c => { const v = colVal(c, e.s); return `<td>${has(v) ? esc(v) : '—'}</td>`; }).join('')).join('')}</tr>`;
     }).join('');
     const team = (STATE.rows.find(r => r.sport === sport && r.season_year === y) || {}).team || {};

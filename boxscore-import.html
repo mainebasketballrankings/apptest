@@ -899,6 +899,7 @@ async function parsePdfWithClaude(pdfText, kind) {
   let body = raw.replace(/```json\n?|```/g, '').trim();
   const a = body.indexOf('{'), b = body.lastIndexOf('}');
   if (a > 0 || (b >= 0 && b < body.length - 1)) body = body.slice(a, b + 1);
+  body = body.replace(/("plusMinus"\s*:\s*)"?\+(\d+)"?/g, '$1$2');   // "+1" isn't valid JSON
   try {
     return JSON.parse(body);
   } catch (e) {
@@ -1072,7 +1073,7 @@ Return ONLY valid JSON, no markdown, no explanation:
   "basketball": [
     { "team": "exact team name as shown", "name": "First Last", "last": "Last", "number": "digits only",
       "pts": 0, "fgm": 0, "fga": 0, "tpm": 0, "tpa": 0, "ftm": 0, "fta": 0,
-      "oreb": 0, "dreb": 0, "reb": 0, "ast": 0, "stl": 0, "blk": 0, "to": 0, "fls": 0 }
+      "oreb": 0, "dreb": 0, "reb": 0, "ast": 0, "stl": 0, "blk": 0, "to": 0, "fls": 0, "plusMinus": null }
   ]
 }
 
@@ -1088,14 +1089,15 @@ CRITICAL RULES:
 - Exclude Totals/Team rows. Include every individual player listed, even those with all-zero stats or "DNP".
 - "number" = digits only, no # symbol.
 - "team" must exactly match the team name used in "home_team" or "away_team" above.
-- Ignore minutes, +/-, efficiency and percentage columns — percentages are computed from made/attempted.
+- "+/-" column = plusMinus: a plain number, negative when the sheet shows a minus ("-19" → -19) and with no plus sign ("+1" → 1). Teams are judged separately: if a team's table has no +/- column, use null for its players, never 0.
+- Ignore minutes, efficiency and percentage columns — percentages are computed from made/attempted.
 - Hudl "Stats Report" (sections named Four Factors, Shooting, Two Pointers, Three Pointers, Free Throws, Scoring, Advanced Scoring, Rebounding, Assists and Turnovers, Defense), one row per athlete in every section:
   - Its Scoring section's "PF" means POINTS FOR — that is pts, never fouls. Personal fouls are the "FOUL" column of the Defense section → fls.
   - Shooting FGM/FGA are all field goals; 3FGM/3FGA → tpm/tpa; FTM/FTA → ftm/fta.
   - Rebounding: OREB → oreb, DREB → dreb, REB → reb. Skip OREB%/DREB%.
   - Assists and Turnovers: AST → ast, TO → to (not TO%).
   - Defense: STL → stl, BLK → blk. Ignore DEFL (deflections) and CHG (charges taken).
-  - Ignore Four Factors, PA, PPP, PPG, Advanced Scoring (TP, PoT, SCP, PiP), GP, +/- and MINS.
+  - Ignore Four Factors, PA, PPP, PPG, Advanced Scoring (TP, PoT, SCP, PiP), GP and MINS. Its +/- column, if there is one, goes in plusMinus.
   - Match every section's values to the athlete by the # and name on the same row.
   - It covers ONE team only, and doesn't say which: use "" for "team" on every row. The other team's report is a separate file.
   - Athletes may be listed as "Unknown Athlete" with only a number. Return every one of them, with that name and their number. A trailing ", ABC" after a name is a team code: leave it out.
@@ -1303,6 +1305,11 @@ function renderPreview(parsed) {
   showStep('preview');
 }
 
+// +/- is only on some sheets (often for one team), so it has its own column that
+// shows when somebody has a value, and a blank stays blank instead of becoming 0.
+const PM_COL = ['plusMinus', '+/-'];
+const hasPM = p => p.plusMinus != null && p.plusMinus !== '' && !isNaN(+p.plusMinus);
+
 const GENERIC_TAB_COLS = {
   passing:   [['comp','Comp'],['att','Att'],['yds','Yds'],['td','TD'],['int','Int']],
   rushing:   [['att','Att'],['yds','Yds'],['td','TD']],
@@ -1344,7 +1351,9 @@ document.getElementById('prevBody').addEventListener('click', e => {
 function renderTab(tab) {
   const rows  = parsedData[tab] || [];
   const isBat = tab === 'batting';
-  const genCols = (tab === 'basketball' && parsedData?._book) ? BOOK_COLS : GENERIC_TAB_COLS[tab];
+  const genCols = (tab === 'basketball' && parsedData?._book) ? BOOK_COLS
+    : (tab === 'basketball' && rows.some(hasPM)) ? [...GENERIC_TAB_COLS.basketball, PM_COL]
+    : GENERIC_TAB_COLS[tab];
 
   if (genCols) {
     document.getElementById('prevHead').innerHTML =
@@ -1373,7 +1382,7 @@ function renderTab(tab) {
     const tr = document.createElement('tr');
 
     const f = (field, w) =>
-      `<td><input class="editable" style="width:${w}px" value="${esc(p[field]??0)}"
+      `<td><input class="editable" style="width:${w}px" value="${esc(p[field] ?? (field === 'plusMinus' ? '' : 0))}"
          data-field="${field}" data-idx="${i}" data-tab="${tab}"></td>`;
 
     if (genCols) {
@@ -1427,6 +1436,9 @@ function syncEdit(inp) {
   if (field === 'ip_display') {
     const pts = val.split('.');
     parsedData[tab][idx].ip_outs = (parseInt(pts[0])||0)*3 + (parseInt(pts[1])||0);
+  } else if (field === 'plusMinus') {
+    const n = parseInt(val, 10);
+    parsedData[tab][idx][field] = isNaN(n) ? null : n;
   } else if (field === 'sk') {
     parsedData[tab][idx][field] = parseFloat(val) || 0;
   } else if (NUM.includes(field)) {
@@ -1606,6 +1618,7 @@ async function pushBasketball(homeInfo, awayInfo) {
     if (!pid) continue;
     const line = Object.fromEntries(keys.map(k => [k, +p[k] || 0]));
     if (!parsedData._book && !line.reb && (line.oreb || line.dreb)) line.reb = line.oreb + line.dreb;
+    if (!parsedData._book && hasPM(p)) line.plusMinus = +p.plusMinus;
     await sb.from('game_stat_imports').upsert({
       game_id: currentGame.id, player_id: pid, stat_type: 'basketball',
       stats: JSON.stringify(line)

@@ -1170,7 +1170,7 @@
   // ── GAME FETCH ───────────────────────────────────────────────────────────
   async function fetchSportGames(ds, sport, season) {
     const { data, error } = await sb.from('games').select(`
-      id, game_date, game_time, location, status, new_date, stream_url, stax_index, event,
+      id, game_date, game_time, location, status, new_date, stream_url, more_streams, stax_index, event,
       is_neutral_site, is_tournament, is_summer, home_seed, away_seed,
       home_score, away_score, home_score_live, away_score_live, game_clock, notes, quarter_scores,
       app_scored, top_performer, stats_uploaded, stats_source, stats_teams,
@@ -2079,6 +2079,25 @@
     return `<span class="stax-badge ${cls}">⚡${n.toFixed(1)}</span>`;
   }
 
+  // Every stream to show for a game. Eastern Maine Sports, The Ticket, WHOU and LCTV
+  // are all shown, side by side; any of them hides a school's own YouTube, NFHS or
+  // Hudl link. With none of them, it's the game's link, or else the home team's.
+  function streamBroadcaster(url) {
+    const u = String(url || '').toLowerCase();
+    if (u.includes('easternmainesports') || u.includes('eastern-maine')) return 'ems';
+    if (u.includes('sportsnetmaine') || u.includes('theticket') || u.includes('ticket.tv')) return 'ticket';
+    if (u.includes('whou')) return 'whou';
+    if (u.includes('lctv')) return 'lctv';
+    return '';
+  }
+  function gameStreams(g, homeUrl) {
+    const own = [g.stream_url, ...(g.more_streams || [])].filter(Boolean);
+    const all = homeUrl && (!own.length || streamBroadcaster(homeUrl) === 'lctv') ? [...own, homeUrl] : own;
+    const seen = new Set();
+    const big = all.filter(u => { const b = streamBroadcaster(u); return b && !seen.has(b) && seen.add(b); });
+    return big.length ? big : all.slice(0, 1);
+  }
+
   function streamIconEl(url) {
     if (!url) return '';
     let src = '';
@@ -2360,7 +2379,7 @@
     // Footer
     const loc = g.location || (g.is_neutral_site ? 'Neutral site' : `@ ${home.school_name}`);
     const dateShort = fmtShortDate(g.game_date);
-    const streamUrl = g.is_summer ? (g.stream_url || null) : (g.stream_url || home.stream_url || null);
+    const streams = gameStreams(g, g.is_summer ? null : home.stream_url);
     const eventEl = g.event ? `<span style="color:var(--green);font-weight:700">${g.event} · </span>` : '';
     // A note that only says "OT" is already the tag up top.
     const notes = window.MBR_OT_ONLY && isFinal && MBR_OT_ONLY(notesMap[g.id]) ? '' : notesMap[g.id];
@@ -2409,7 +2428,7 @@
         ${footerMeta}
         <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
           ${staxEl(g.stax_index)}
-          ${streamUrl ? streamIconEl(streamUrl) : ''}
+          ${streams.map(streamIconEl).join('')}
           ${isLive && g.app_scored ? `<a href="https://app.mainebasketballrankings.com/live.html?game_id=${g.id}" class="live-btn" target="_blank">LIVE</a>` : ''}
           ${isFinal ? statsSrcEl(g, g._sport || sport) : ''}
           ${!isFinal && !isPPD && !isLive ? `<button class="ppd-btn" data-ppd-id="${g.id}">PPD</button>` : ''}

@@ -1476,7 +1476,7 @@ let LIVE_away_team_id = null;
 async function connectGame(gameId){
   // 1. Fetch game info
   const gRes = await fetch(
-    `${LIVE_SB_URL}/rest/v1/games?id=eq.${gameId}&select=id,sport_id,home_team_id,away_team_id,venue,location,game_date,stream_url,home_team:home_team_id(school_name,logo_url),away_team:away_team_id(school_name,logo_url)`,
+    `${LIVE_SB_URL}/rest/v1/games?id=eq.${gameId}&select=id,sport_id,home_team_id,away_team_id,venue,location,game_date,stream_url,more_streams,home_team:home_team_id(school_name,logo_url),away_team:away_team_id(school_name,logo_url)`,
     { headers:{ apikey:LIVE_SB_KEY, Authorization:`Bearer ${LIVE_SB_KEY}` } }
   );
   const games = await gRes.json();
@@ -1519,12 +1519,22 @@ async function connectGame(gameId){
   // Stream link
   const streamEl = document.getElementById('stream-link');
   if(streamEl){
-    if(game.stream_url){
-      streamEl.href = game.stream_url;
-      streamEl.style.display = 'flex';
-    } else {
-      streamEl.style.display = 'none';
-    }
+    // Eastern Maine Sports, The Ticket, WHOU and LCTV each get a button; any of
+    // them hides a school's own YouTube, NFHS or Hudl link.
+    const caster = u => /easternmainesports|eastern-maine/i.test(u) ? 'EMS' : /sportsnetmaine|theticket|ticket\.tv/i.test(u) ? 'TICKET'
+      : /whou/i.test(u) ? 'WHOU' : /lctv/i.test(u) ? 'LCTV' : '';
+    const all = [game.stream_url, ...(game.more_streams||[])].filter(Boolean);
+    const big = all.filter((u,i) => caster(u) && all.findIndex(x => caster(x)===caster(u))===i);
+    const show = big.length ? big : all.slice(0,1);
+    document.querySelectorAll('.stream-more').forEach(x => x.remove());
+    streamEl.style.display = show.length ? 'flex' : 'none';
+    let last = streamEl;
+    show.forEach((u,i) => {
+      const el = i ? streamEl.cloneNode(false) : streamEl;
+      if(i){ el.removeAttribute('id'); el.className = 'stream-more'; last.after(el); last = el; }
+      el.href = u;
+      el.textContent = '▶ ' + (show.length > 1 ? caster(u) : 'WATCH');
+    });
   }
 
   // 2. Fetch and replay all existing events

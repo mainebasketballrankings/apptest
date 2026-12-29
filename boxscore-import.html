@@ -857,11 +857,64 @@ function pageTextByRows(items) {
 }
 
 // ── CLAUDE PARSE ─────────────────────────────────────
+// Basketball PDFs are read by the small model first (about 1/20th the price).
+// Its answer is only used when everything adds up; otherwise the big model reads it.
+const BIG_MODEL = 'claude-sonnet-5-5', SMALL_MODEL = 'claude-haiku-5-5';
 async function parsePdfWithClaude(pdfText, kind) {
+  if (kind !== 'basketball') return askPdf(pdfText, kind, BIG_MODEL);
+  try {
+    const quick = await askPdf(pdfText, kind, SMALL_MODEL);
+    const why = pdfDoubt(quick, pdfText, currentGame);
+    delete quick.totals;
+    if (!why) return quick;
+    console.info('[boxscore] second read needed:', why);
+  } catch (e) { console.info('[boxscore] second read needed:', e.message); }
+  return askPdf(pdfText, kind, BIG_MODEL);
+}
+
+const TOTALS_ASK = `
+
+ALSO add a top-level "totals" array to the JSON: one entry per player table you returned rows for, copied from that table's printed Totals row, never added up yourself: { "team": "same team value as its players", "pts": 0, "ast": 0, "stl": 0, "blk": 0, "fls": 0, "to": 0, "reb": 0 }. Use null for anything the Totals row doesn't show.`;
+
+// Why a quick read can't be trusted, or '' when it all adds up.
+function pdfDoubt(d, text, game) {
+  const rows = d.basketball || [], n = v => +v || 0, sum = (l, k) => l.reduce((t, x) => t + n(x[k]), 0);
+  if (!rows.length) return 'no players';
+  const low = text.toLowerCase();
+  for (const x of rows) {
+    const who = x.name || '#' + x.number;
+    if (n(x.pts) !== 2 * n(x.fgm) + n(x.tpm) + n(x.ftm)) return who + ': points';
+    if (n(x.fgm) > n(x.fga) || n(x.tpm) > n(x.tpa) || n(x.ftm) > n(x.fta) || n(x.tpm) > n(x.fgm) || n(x.tpa) > n(x.fga)) return who + ': shooting';
+    if ((n(x.oreb) || n(x.dreb)) && n(x.reb) !== n(x.oreb) + n(x.dreb)) return who + ': rebounds';
+    if (x.last && !low.includes(String(x.last).toLowerCase())) return who + ': name';
+  }
+  const teams = [...new Set(rows.map(x => x.team || ''))];
+  if (teams.length > 2) return 'teams';
+  const finals = [game?.home_score, game?.away_score].filter(v => v != null).map(Number);
+  for (const t of teams) {
+    const mine = rows.filter(x => (x.team || '') === t), i = finals.indexOf(sum(mine, 'pts'));
+    if (i < 0) return (t || 'team') + ': final score';
+    finals.splice(i, 1);
+    const tot = (d.totals || []).find(x => (x.team || '') === t);
+    if (!tot) return (t || 'team') + ': no totals row';
+    for (const k of ['pts', 'ast', 'stl', 'blk', 'fls']) {
+      if (tot[k] == null ? sum(mine, k) > 0 : n(tot[k]) !== sum(mine, k)) return (t || 'team') + ': ' + k + ' total';
+    }
+    // Team rebounds and turnovers can make these totals a little bigger.
+    for (const k of ['reb', 'to']) {
+      const gap = n(tot[k]) - sum(mine, k);
+      if (tot[k] == null ? sum(mine, k) > 0 : gap < 0 || gap > 15) return (t || 'team') + ': ' + k + ' total';
+    }
+  }
+  return '';
+}
+
+async function askPdf(pdfText, kind, model) {
   const prompt = kind === 'football' ? footballPrompt(pdfText)
     : kind === 'field' ? fieldPrompt(pdfText)
     : kind === 'basketball' ? basketballPrompt(pdfText)
     : diamondPrompt(pdfText);
+  const ask = model === SMALL_MODEL ? prompt + TOTALS_ASK : prompt;
 
   const resp = await fetch('https://vtwupenqieesoktonbzg.supabase.co/functions/v1/claude-proxy', {
     method: 'POST',
@@ -869,12 +922,12 @@ async function parsePdfWithClaude(pdfText, kind) {
     headers: { 'Content-Type': 'application/json',
       'Authorization': `Bearer ${SUPABASE_ANON}` },
     body: JSON.stringify({
-      model: 'claude-sonnet-5-5',
+      model,
       // A four-page football box score with both teams' offense, defense and
       // kicking runs well past 4,000 tokens of JSON; the reply got cut off
       // mid-object and failed as "Property name must be a string literal".
       max_tokens: 16000,
-      messages: [{ role: 'user', content: prompt }]
+      messages: [{ role: 'user', content: ask }]
     })
   });
 
@@ -2276,11 +2329,12 @@ async function shrinkImage(file) {
 // Read off one shrunken photo, a player's points tended to land on the name
 // above. So: find each team's page, zoom in, straighten it, and read it row by row.
 // Two reads must agree on every player's points; if not, a third one decides.
-async function bookAsk(content, tool, max_tokens) {
+// The second read is the small model (1/20th the price), so a clean page costs one big read.
+async function bookAsk(content, tool, max_tokens, model = BIG_MODEL) {
   const resp = await fetch('https://vtwupenqieesoktonbzg.supabase.co/functions/v1/claude-proxy', {
     method: 'POST', cache: 'no-store',
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SUPABASE_ANON}` },
-    body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens, tools: [tool], tool_choice: { type: 'auto' }, messages: [{ role: 'user', content }] })
+    body: JSON.stringify({ model, max_tokens, tools: [tool], tool_choice: { type: 'auto' }, messages: [{ role: 'user', content }] })
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok || data.type === 'error' || data.error) throw new Error(data.error?.message || `API ${resp.status}`);
@@ -2374,7 +2428,7 @@ async function findBookPages(bmps, home, away) {
   return (pages || []).filter(p => bmps[p.photo - 1] && p.x1 - p.x0 > 0.1 && p.y1 - p.y0 > 0.1);
 }
 
-async function readBookPage(image, roster) {
+async function readBookPage(image, roster, model) {
   const str = { type: 'string' }, num = { type: 'number' };
   const tool = { name: 'save_page', description: 'Save the page, row by row', input_schema: { type: 'object', properties: {
     final: num, quarters: { type: 'array', items: num },
@@ -2399,7 +2453,7 @@ Check the very first band carefully: a first player who did not score has a dash
 
 Do it in this order. 1) names: read the names down the left edge, band 1 first. 2) tp_bands: look only at the right edge and go down the TP column band by band from band 1, naming each band's shade as printed there, including the bands with a dash. Count the dash or empty bands between two scorers one at a time; do not guess how many there are. 3) rows: put band n of tp_bands with name n.
 
-Leave out team, totals and coach rows. Call save_page.` }], tool, 32000);
+Leave out team, totals and coach rows. Call save_page.` }], tool, 32000, model);
 }
 
 // Same number and a last name within a letter or two: use the roster's spelling.
@@ -2436,16 +2490,16 @@ async function readBookPages(files, homeInfo, awayInfo) {
     const pad = 0.012, info = p.team === home ? homeInfo : awayInfo;
     const image = bookJpeg(flattenBook(bookCrop(bmps[p.photo - 1], [Math.max(0, p.x0 - pad), Math.max(0, p.y0 - pad), Math.min(1, p.x1 + pad), Math.min(1, p.y1 + pad)], p.turn)));
     const roster = (info?.roster || []).map(x => `${x.number ?? ''} ${x.name}`.trim()).join('; ');
-    const read = async () => {
-      const v = await readBookPage(image, roster), raw = (v.rows || []).filter(x => String(x.name || x.number || '').trim()), rows = raw.map(x => bookRow({ ...x, name: bookName(String(x.name || ''), x.number, info?.roster) }, p.team));
+    const read = async model => {
+      const v = await readBookPage(image, roster, model), raw = (v.rows || []).filter(x => String(x.name || x.number || '').trim()), rows = raw.map(x => bookRow({ ...x, name: bookName(String(x.name || ''), x.number, info?.roster) }, p.team));
       // Do the marks add up to the circled team total in every quarter?
       const q = [0, 1, 2, 3].map(i => raw.reduce((t, x) => { const m = String(x.marks || '').split('|')[i] || '', n = c => m.split(c).length - 1; return t + 2 * n('2') + 3 * n('3') + n('*'); }, 0));
       const qok = Array.isArray(v.quarters) && v.quarters.length === 4 && q.every((n, i) => n === +v.quarters[i]);
       return { rows, qok, final: +v.final || 0, sum: rows.reduce((t, x) => t + x.pts, 0), key: rows.map(x => x.pts).join() };
     };
     const good = v => v.rows.length > 0;
-    let reads = (await Promise.all([read(), read()].map(q => q.catch(() => null)))).filter(v => v && good(v));
-    if (reads.length < 2 || reads[0].key !== reads[1].key || !reads.some(v => v.qok)) reads.push(...(await Promise.all([read().catch(() => null)])).filter(v => v && good(v)));
+    let reads = (await Promise.all([read(BIG_MODEL), read(SMALL_MODEL)].map(q => q.catch(() => null)))).filter(v => v && good(v));
+    if (reads.length < 2 || reads[0].key !== reads[1].key || !reads.some(v => v.qok)) reads.push(...(await Promise.all([read(BIG_MODEL).catch(() => null)])).filter(v => v && good(v)));
     if (!reads.length) throw new Error('no rows read for ' + p.team);
     const votes = v => reads.filter(x => x.key === v.key).length;
     const best = [...reads].sort((a, b) => votes(b) - votes(a) || b.qok - a.qok || (b.sum === b.final) - (a.sum === a.final))[0];

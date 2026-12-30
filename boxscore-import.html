@@ -1406,6 +1406,7 @@ function renderTab(tab) {
   const isBat = tab === 'batting';
   const genCols = (tab === 'basketball' && parsedData?._book)
       ? [...BOOK_COLS, ...[['reb','REB'],['ast','AST'],['stl','STL'],['blk','BLK']].filter(([k]) => rows.some(p => p[k] != null))]
+    : (tab === 'basketball' && parsedData?._keys) ? GENERIC_TAB_COLS.basketball.filter(([k]) => parsedData._keys.includes(k))
     : (tab === 'basketball' && rows.some(hasPM)) ? [...GENERIC_TAB_COLS.basketball, PM_COL]
     : GENERIC_TAB_COLS[tab];
 
@@ -1664,7 +1665,7 @@ async function pushGenericTab(tab, homeInfo, awayInfo) {
 // these rows, since nothing else was changed.
 async function pushBasketball(homeInfo, awayInfo) {
   let pushed = 0;
-  const keys = parsedData._book ? BOOK_SAVE : GENERIC_TAB_COLS.basketball.map(([k]) => k);
+  const keys = parsedData._book ? BOOK_SAVE : (parsedData._keys || GENERIC_TAB_COLS.basketball.map(([k]) => k));   // _keys: only the columns the sheet had
   for (const p of (parsedData.basketball || [])) {
     const teamInfo = resolveTeamForRow(p, homeInfo, awayInfo);
     if (!teamInfo) continue;
@@ -2018,6 +2019,8 @@ async function ensurePlayer(p, teamId, sportId, roster) {
   // Only a jersey number, and nobody on the roster wears it: the line stays in
   // the box score as "#25", but don't invent a player for it.
   if (!cleanName(p.name)) return null;
+  // Just "Colby": a first name that fits one kid is him. Never make a new player out of one.
+  if (!/\s/.test(cleanName(p.name))) return shortNameMatch(p.name, p.number, roster)?.id || null;
 
   const { data, error } = await sb.from('players').insert({
     team_id:     teamId,
@@ -2352,7 +2355,7 @@ async function handleBook(imgs) {
       parsed = await parseBookWithClaude(await Promise.all(imgs.map(shrinkImage)), homeInfo, awayInfo);
       alignBook(parsed);
     }
-    parsed._book = true;
+    parsed._book = !parsed._full;   // a typed sheet with shot attempts is a full box score
     // The prompt is given our own team names, so no flip check is needed.
     parsed.game = Object.assign(parsed.game || {}, { home_team: teamName(homeId), away_team: teamName(awayId) });
     await finishParse(parsed);
@@ -2540,62 +2543,106 @@ function bookRow(r, team) {
 // The cells are copied as printed, and a column that isn't there stays blank
 // rather than becoming 0 or being filled in from the makes.
 const SHEET_EXTRA = ['reb', 'ast', 'stl', 'blk'];
-function typedRows(v, home, away, homeInfo, awayInfo) {
+// "Johnny", "Ty" or "#2": which one kid on this roster is that? Null unless it's exactly one.
+function shortNameMatch(name, number, roster) {
+  const low = x => String(x || '').toLowerCase().replace(/[^a-z]/g, ''), n = low(name);
+  const one = list => list.length === 1 ? list[0] : null, first = q => low(q.name.trim().split(/\s+/)[0]);
+  if (n.length < 2) return number ? one(wearing(number, roster)) : null;
+  return one(roster.filter(q => first(q) === n)) || one(roster.filter(q => lastNameKey(q.name) === n))
+    || one(roster.filter(q => first(q).startsWith(n))) || (n.length >= 4 ? one(roster.filter(q => oneLetterOff(first(q), n))) : null);
+}
+// game: { home, away } final scores and mine: 'home' or 'away' (the school uploading), for a sheet that names no team.
+function typedRows(v, home, away, homeInfo, awayInfo, game = {}) {
   const num = x => { const m = String(x ?? '').match(/\d+/); return m ? +m[0] : null; };
-  const parsed = { game: {}, basketball: [], warnings: [] };
+  const parsed = { game: {}, basketball: [], warnings: [] }, seen = new Set();
+  const rosterOf = side => (side === 'home' ? homeInfo : awayInfo)?.roster || [];
+  const real = t => (t.players || []).filter(x => String(x.name || x.number || '').trim() && !/^(team )?totals?$/i.test(String(x.name || '').trim()));
+  const full = (v.teams || []).some(t => t.columns?.fga === true);   // shots attempted: a full stat sheet, not just a scoring summary
+  const only = new Set(['pts', 'fgm', 'fga', 'tpm', 'ftm']);
   let bad = 0;
   for (const t of v.teams || []) {
-    const side = t.team === home ? 'home' : t.team === away ? 'away' : null;
-    if (!side) { bad++; continue; }
-    const roster = (side === 'home' ? homeInfo : awayInfo)?.roster || [];
+    const list = real(t);
+    let side = t.team === home ? 'home' : t.team === away ? 'away' : null;
+    if (!side) {
+      const pts = list.reduce((n, x) => n + (num(x.pts) || 0), 0);
+      const fit = k => (game[k] != null && +game[k] === pts ? 20 : 0) + 10 * list.filter(x => shortNameMatch(String(x.name || '').replace(/^#?\d+\s*/, '').split(/[\s,]+/).pop(), num(x.number), rosterOf(k))).length / (list.length || 1);
+      const h = fit('home'), w = fit('away');
+      side = h > w ? 'home' : w > h ? 'away' : game.mine || null;
+    }
+    if (!side || seen.has(side)) { bad++; continue; }
+    seen.add(side);
+    const team = side === 'home' ? home : away, roster = rosterOf(side);
     const cols = t.columns || {}, has = k => cols[k] === true;
+    ['tpa', 'fta', ...SHEET_EXTRA].forEach(k => { if (has(k)) only.add(k); });
     let sum = 0;
-    for (const x of t.players || []) {
-      let name = String(x.name || '').trim();
-      if (!name || /^(team )?totals?$/i.test(name)) continue;
+    for (const x of list) {
+      let name = String(x.name || '').trim(), no = String(num(x.number) ?? '');
+      const j = name.match(/^#?(\d+)\s*(.*)$/);            // "#2" or "#2 Jonny Lipton"
+      if (j) { if (!no) no = j[1]; name = j[2].trim(); }
       const c = name.match(/^([^,]+),\s*(.+)$/);          // "Smith, Cooper"
       if (c && !/^(jr|sr|i{2,3}|iv)\.?$/i.test(c[2])) name = `${c[2]} ${c[1]}`;
-      const p = { team: t.team, name, last: name.split(/\s+/).pop(), number: String(num(x.number) ?? '') };
-      // The sheet has no jersey numbers: take ours, but only for a sure match.
-      const l = lastNameKey(name), kin = roster.filter(q => lastNameKey(q.name) === l), first = kin.filter(q => q.name.trim()[0]?.toLowerCase() === name[0].toLowerCase());
-      const hit = first.length === 1 ? first[0] : null;
+      const p = { team, name, last: name.split(/\s+/).pop(), number: no };
+      // No jersey numbers, or no last names: take ours, but only for a sure match.
+      let hit = null;
+      if (/\s/.test(name)) {
+        const l = lastNameKey(name), first = roster.filter(q => lastNameKey(q.name) === l && q.name.trim()[0]?.toLowerCase() === name[0].toLowerCase());
+        hit = first.length === 1 ? first[0] : null;
+      } else hit = shortNameMatch(name, no, roster);
       if (hit) { p.name = hit.name; p.last = hit.name.trim().split(/\s+/).pop(); if (!p.number) p.number = String(hit.number ?? ''); }
-      p.fg2 = num(x.fg2) ?? 0; p.tpm = num(x.tpm) ?? 0; p.ftm = num(x.ftm) ?? 0;
-      p.pts = num(x.pts) ?? (2 * p.fg2 + 3 * p.tpm + p.ftm);
-      p.fta = has('fta') ? num(x.fta) : null;
-      if (p.fta != null && p.fta < p.ftm) { p.fta = null; bad++; }
-      SHEET_EXTRA.forEach(k => { const n = has(k) ? num(x[k]) : null; if (n != null) p[k] = n; });
-      if (p.pts !== 2 * p.fg2 + 3 * p.tpm + p.ftm) bad++;
+      else if (!/\s/.test(name)) parsed.warnings.push(`${name || '#' + no}: not sure who this is on ${team}'s roster. Type the full name, or the line stays in the box score without a player page.`);
+      p.tpm = num(x.tpm) ?? 0; p.ftm = num(x.ftm) ?? 0;
+      let made;
+      if (full) {
+        p.fgm = num(x.fgm) ?? 0; p.fga = num(x.fga) ?? 0;
+        ['tpa', 'fta', ...SHEET_EXTRA].forEach(k => { if (has(k)) p[k] = num(x[k]) ?? 0; });   // the column is kept, so blank means none
+        made = 2 * p.fgm + p.tpm + p.ftm;
+        if (p.fgm > p.fga || p.tpm > p.fgm || (has('tpa') && p.tpm > p.tpa) || (has('fta') && p.ftm > p.fta)) bad++;
+      } else {
+        p.fg2 = num(x.fg2) ?? 0;
+        made = 2 * p.fg2 + 3 * p.tpm + p.ftm;
+        p.fta = has('fta') ? num(x.fta) : null;
+        if (p.fta != null && p.fta < p.ftm) { p.fta = null; bad++; }
+        SHEET_EXTRA.forEach(k => { const n = has(k) ? num(x[k]) : null; if (n != null) p[k] = n; });
+      }
+      p.pts = num(x.pts) ?? made;
+      if (p.pts !== made) { bad++; if (full) parsed.warnings.push(`${p.name || '#' + no}: the shots make ${made}, but Points says ${p.pts}.`); }
       sum += p.pts;
+      // A full sheet with nothing on the line: he didn't play.
+      if (full && ![...only].some(k => p[k])) continue;
       parsed.basketball.push(p);
     }
     const total = num(t.total_pts);
     if (total != null) { parsed.game[side + '_score'] = total; if (total !== sum) bad++; }
+    if (full && game[side] != null && +game[side] !== sum) { bad++; parsed.warnings.push(`${team}'s players add up to ${sum}, but the final is ${game[side]}.`); }
   }
   if (!parsed.basketball.length) bad += 100;
+  if (full) { parsed._full = true; parsed._keys = [...only]; }
   return { parsed, bad };
 }
 
 async function readTypedSheet(bmps, homeInfo, awayInfo) {
   const home = teamName(homeInfo?.teamId) || 'Home', away = teamName(awayInfo?.teamId) || 'Away';
-  const str = { type: 'string' }, yes = { type: 'boolean' }, cells = { name: str, number: str, fg2: str, tpm: str, ftm: str, fta: str, pts: str, reb: str, ast: str, stl: str, blk: str };
+  const str = { type: 'string' }, yes = { type: 'boolean' }, cells = { name: str, number: str, fgm: str, fga: str, fg2: str, tpm: str, tpa: str, ftm: str, fta: str, pts: str, reb: str, ast: str, stl: str, blk: str };
   const tool = { name: 'save_sheet', description: 'Save the table exactly as printed', input_schema: { type: 'object', properties: { teams: { type: 'array', items: { type: 'object', properties: {
     team: str,
-    columns: { type: 'object', description: 'true only if the table has that column with numbers in it', properties: { fta: yes, reb: yes, ast: yes, stl: yes, blk: yes }, required: ['fta', 'reb', 'ast', 'stl', 'blk'] },
+    columns: { type: 'object', description: 'true only if the table has that column with numbers in it', properties: { fga: yes, tpa: yes, fta: yes, reb: yes, ast: yes, stl: yes, blk: yes }, required: ['fga', 'tpa', 'fta', 'reb', 'ast', 'stl', 'blk'] },
     players: { type: 'array', items: { type: 'object', properties: cells, required: ['name', 'pts'] } },
     total_pts: str }, required: ['team', 'columns', 'players', 'total_pts'] } } }, required: ['teams'] } };
   const content = [...bmps.map(b => bookImg(bookJpeg(bookCrop(b, [0, 0, 1, 1], 0)))), { type: 'text', text:
 `This is a typed basketball scoring table: ${away} at ${home}. Copy it cell by cell, reading each row straight across. Do not work anything out.
 
-- team is "${home}" or "${away}", exactly, from the heading above each team's rows.
-- One entry per player row, in order, including players with 0 points. Leave out the Totals row, but put its points in total_pts.
-- name exactly as printed. number is the jersey number if one is printed, else "".
-- fg2 = the 2-FG column (made 2-pointers), tpm = 3-FG (made 3-pointers), ftm = FT (made free throws), pts = Pts.
+- team is "${home}" or "${away}", exactly, from the heading above each team's rows. If no team is named anywhere, use "?"; do not guess.
+- One entry per player row, in order, including players with 0 points. Leave out the Totals row, but put its points in total_pts ("" if there is no Totals row).
+- name exactly as printed, even if it is only a first name; "" if there is just a number. number is the jersey number if one is printed, else "".
+- fg2 = a 2-FG column (made 2-pointers only), tpm = 3-FG (made 3-pointers), ftm = FT (made free throws), pts = Pts.
+- An FG column written like 5/7 or 5-7 is ALL field goals, 2s and 3s together: fgm = 5, fga = 7, columns.fga is true, and fg2 is "". A 3pt column written like 1/3 is tpm = 1, tpa = 3, and columns.tpa is true. Without attempts, both are false.
 - fta = free throw ATTEMPTS, and most of these tables do not have them. A single FT column is makes only: then columns.fta is false and every fta is "". Never copy ftm into fta and never put 0 for it. Only if there is an FTA column, or FT is written like 4-6 or 4/6 (made 4, attempted 6), set columns.fta to true and fill fta in.
 - reb, ast, stl, blk: the same rule. If the boxes are empty, the column is false and the cell is "". A blank cell is "", not 0.
 
 Call save_sheet.` }];
-  const ask = async model => typedRows(await bookAsk(content, tool, 12000, model), home, away, homeInfo, awayInfo);
+  const awayId = currentGame.away_team_id || currentGame.away_team?.id;
+  const game = { home: currentGame.home_score, away: currentGame.away_score, mine: selectedTeam?.id === awayId ? 'away' : 'home' };
+  const ask = async model => typedRows(await bookAsk(content, tool, 12000, model), home, away, homeInfo, awayInfo, game);
   let got = await ask(SMALL_MODEL).catch(e => { console.warn('[sheet]', e.message); return null; });
   if (!got || got.bad) {        // anything that doesn't add up: the big model has a go
     const again = await ask(BIG_MODEL).catch(e => { console.warn('[sheet]', e.message); return null; });

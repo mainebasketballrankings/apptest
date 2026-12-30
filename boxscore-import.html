@@ -1404,7 +1404,8 @@ document.getElementById('prevBody').addEventListener('click', e => {
 function renderTab(tab) {
   const rows  = parsedData[tab] || [];
   const isBat = tab === 'batting';
-  const genCols = (tab === 'basketball' && parsedData?._book) ? BOOK_COLS
+  const genCols = (tab === 'basketball' && parsedData?._book)
+      ? [...BOOK_COLS, ...[['reb','REB'],['ast','AST'],['stl','STL'],['blk','BLK']].filter(([k]) => rows.some(p => p[k] != null))]
     : (tab === 'basketball' && rows.some(hasPM)) ? [...GENERIC_TAB_COLS.basketball, PM_COL]
     : GENERIC_TAB_COLS[tab];
 
@@ -1435,7 +1436,7 @@ function renderTab(tab) {
     const tr = document.createElement('tr');
 
     const f = (field, w) =>
-      `<td><input class="editable" style="width:${w}px" value="${esc(p[field] ?? (field === 'plusMinus' ? '' : 0))}"
+      `<td><input class="editable" style="width:${w}px" value="${esc(p[field] ?? (field === 'plusMinus' || blankOk(field) ? '' : 0))}"
          data-field="${field}" data-idx="${i}" data-tab="${tab}"></td>`;
 
     if (genCols) {
@@ -1489,7 +1490,7 @@ function syncEdit(inp) {
   if (field === 'ip_display') {
     const pts = val.split('.');
     parsedData[tab][idx].ip_outs = (parseInt(pts[0])||0)*3 + (parseInt(pts[1])||0);
-  } else if (field === 'plusMinus') {
+  } else if (field === 'plusMinus' || blankOk(field)) {
     const n = parseInt(val, 10);
     parsedData[tab][idx][field] = isNaN(n) ? null : n;
   } else if (field === 'sk') {
@@ -1670,6 +1671,11 @@ async function pushBasketball(homeInfo, awayInfo) {
     const pid = await ensurePlayer(p, teamInfo.teamId, teamInfo.sportId, teamInfo.roster);
     if (!pid) continue;
     const line = Object.fromEntries(keys.map(k => [k, +p[k] || 0]));
+    if (parsedData._book) {
+      // Attempts unknown: leave free throws out of the season line, or his FT% would count makes with no misses.
+      if (p.fta == null) { delete line.fta; delete line.ftm; }
+      SHEET_EXTRA.forEach(k => { if (p[k] != null) line[k] = +p[k] || 0; });
+    }
     if (!parsedData._book && !line.reb && (line.oreb || line.dreb)) line.reb = line.oreb + line.dreb;
     if (!parsedData._book && hasPM(p)) line.plusMinus = +p.plusMinus;
     await sb.from('game_stat_imports').upsert({
@@ -2313,6 +2319,7 @@ async function finishParse(parsed) {
 // replace it later.
 const BOOK_COLS = [['pts','PTS'],['fg2','2s'],['tpm','3s'],['ftm','FTM'],['fta','FTA']];
 const BOOK_SAVE = ['pts','ftm','fta'];
+const blankOk = f => !!parsedData?._book && ['fta', 'reb', 'ast', 'stl', 'blk'].includes(f);
 
 async function handleFiles(list) {
   const files = [...(list || [])];
@@ -2466,9 +2473,13 @@ async function findBookPages(bmps, home, away) {
   const num = { type: 'number' };
   const tool = { name: 'pages', description: 'Where each scorebook page is', input_schema: { type: 'object', properties: { pages: { type: 'array', items: { type: 'object',
     properties: { photo: num, team: { type: 'string' }, x0: num, y0: num, x1: num, y1: num, turn: { type: 'number', description: 'degrees clockwise (0, 90, 180 or 270) to turn the page so its writing is upright' } },
-    required: ['photo', 'team', 'x0', 'y0', 'x1', 'y1', 'turn'] } } }, required: ['pages'] } };
-  const { pages } = await bookAsk([...bmps.map(b => bookImg(bookJpeg(bookCrop(b, [0, 0, 1, 1], 0)))), { type: 'text', text:
-`These photos show an open paper basketball scorebook. Each team has its own page. Give the box around each page (the whole sheet: team line, player rows, and the TP column at its right edge) as fractions of the photo's width and height, 0 to 1: x0 y0 is the top left, x1 y1 the bottom right. photo is 1 for the first photo. team is "${home}" or "${away}", exactly, from the page's TEAM line; use "?" if you can't tell. Only list a page when both its player names and its TP column are in the photo: when the facing page is cut off at the edge of the photo, leave it out, since another photo shows it whole. Call the pages tool.` }], tool, 6000);
+    required: ['photo', 'team', 'x0', 'y0', 'x1', 'y1', 'turn'] } },
+    typed: { type: 'boolean', description: 'true if these are typed, computer-made tables (a screenshot or printout), false for a handwritten book' } }, required: ['typed', 'pages'] } };
+  const { pages, typed } = await bookAsk([...bmps.map(b => bookImg(bookJpeg(bookCrop(b, [0, 0, 1, 1], 0)))), { type: 'text', text:
+`First, set typed: true if the photos are a computer-made table with typed names and numbers (a screenshot or printout of a website or spreadsheet), and in that case leave pages empty. Otherwise typed is false, and the rest applies.
+
+These photos show an open paper basketball scorebook. Each team has its own page. Give the box around each page (the whole sheet: team line, player rows, and the TP column at its right edge) as fractions of the photo's width and height, 0 to 1: x0 y0 is the top left, x1 y1 the bottom right. photo is 1 for the first photo. team is "${home}" or "${away}", exactly, from the page's TEAM line; use "?" if you can't tell. Only list a page when both its player names and its TP column are in the photo: when the facing page is cut off at the edge of the photo, leave it out, since another photo shows it whole. Call the pages tool.` }], tool, 6000);
+  if (typed === true) return 'typed';
   return (pages || []).filter(p => bmps[p.photo - 1] && p.x1 - p.x0 > 0.1 && p.y1 - p.y0 > 0.1);
 }
 
@@ -2524,10 +2535,81 @@ function bookRow(r, team) {
   return { team, name, last: name.split(/\s+/).pop(), number: String(r.number ?? ''), pts, fg2, tpm, ftm, fta };
 }
 
+// ── Typed scoring sheets (a screenshot of 2-FG / 3-FG / FT / Pts per player) ──
+// Not a scorebook: no marks to count, and often no free throw ATTEMPTS at all.
+// The cells are copied as printed, and a column that isn't there stays blank
+// rather than becoming 0 or being filled in from the makes.
+const SHEET_EXTRA = ['reb', 'ast', 'stl', 'blk'];
+function typedRows(v, home, away, homeInfo, awayInfo) {
+  const num = x => { const m = String(x ?? '').match(/\d+/); return m ? +m[0] : null; };
+  const parsed = { game: {}, basketball: [], warnings: [] };
+  let bad = 0;
+  for (const t of v.teams || []) {
+    const side = t.team === home ? 'home' : t.team === away ? 'away' : null;
+    if (!side) { bad++; continue; }
+    const roster = (side === 'home' ? homeInfo : awayInfo)?.roster || [];
+    const cols = t.columns || {}, has = k => cols[k] === true;
+    let sum = 0;
+    for (const x of t.players || []) {
+      let name = String(x.name || '').trim();
+      if (!name || /^(team )?totals?$/i.test(name)) continue;
+      const c = name.match(/^([^,]+),\s*(.+)$/);          // "Smith, Cooper"
+      if (c && !/^(jr|sr|i{2,3}|iv)\.?$/i.test(c[2])) name = `${c[2]} ${c[1]}`;
+      const p = { team: t.team, name, last: name.split(/\s+/).pop(), number: String(num(x.number) ?? '') };
+      // The sheet has no jersey numbers: take ours, but only for a sure match.
+      const l = lastNameKey(name), kin = roster.filter(q => lastNameKey(q.name) === l), first = kin.filter(q => q.name.trim()[0]?.toLowerCase() === name[0].toLowerCase());
+      const hit = first.length === 1 ? first[0] : null;
+      if (hit) { p.name = hit.name; p.last = hit.name.trim().split(/\s+/).pop(); if (!p.number) p.number = String(hit.number ?? ''); }
+      p.fg2 = num(x.fg2) ?? 0; p.tpm = num(x.tpm) ?? 0; p.ftm = num(x.ftm) ?? 0;
+      p.pts = num(x.pts) ?? (2 * p.fg2 + 3 * p.tpm + p.ftm);
+      p.fta = has('fta') ? num(x.fta) : null;
+      if (p.fta != null && p.fta < p.ftm) { p.fta = null; bad++; }
+      SHEET_EXTRA.forEach(k => { const n = has(k) ? num(x[k]) : null; if (n != null) p[k] = n; });
+      if (p.pts !== 2 * p.fg2 + 3 * p.tpm + p.ftm) bad++;
+      sum += p.pts;
+      parsed.basketball.push(p);
+    }
+    const total = num(t.total_pts);
+    if (total != null) { parsed.game[side + '_score'] = total; if (total !== sum) bad++; }
+  }
+  if (!parsed.basketball.length) bad += 100;
+  return { parsed, bad };
+}
+
+async function readTypedSheet(bmps, homeInfo, awayInfo) {
+  const home = teamName(homeInfo?.teamId) || 'Home', away = teamName(awayInfo?.teamId) || 'Away';
+  const str = { type: 'string' }, yes = { type: 'boolean' }, cells = { name: str, number: str, fg2: str, tpm: str, ftm: str, fta: str, pts: str, reb: str, ast: str, stl: str, blk: str };
+  const tool = { name: 'save_sheet', description: 'Save the table exactly as printed', input_schema: { type: 'object', properties: { teams: { type: 'array', items: { type: 'object', properties: {
+    team: str,
+    columns: { type: 'object', description: 'true only if the table has that column with numbers in it', properties: { fta: yes, reb: yes, ast: yes, stl: yes, blk: yes }, required: ['fta', 'reb', 'ast', 'stl', 'blk'] },
+    players: { type: 'array', items: { type: 'object', properties: cells, required: ['name', 'pts'] } },
+    total_pts: str }, required: ['team', 'columns', 'players', 'total_pts'] } } }, required: ['teams'] } };
+  const content = [...bmps.map(b => bookImg(bookJpeg(bookCrop(b, [0, 0, 1, 1], 0)))), { type: 'text', text:
+`This is a typed basketball scoring table: ${away} at ${home}. Copy it cell by cell, reading each row straight across. Do not work anything out.
+
+- team is "${home}" or "${away}", exactly, from the heading above each team's rows.
+- One entry per player row, in order, including players with 0 points. Leave out the Totals row, but put its points in total_pts.
+- name exactly as printed. number is the jersey number if one is printed, else "".
+- fg2 = the 2-FG column (made 2-pointers), tpm = 3-FG (made 3-pointers), ftm = FT (made free throws), pts = Pts.
+- fta = free throw ATTEMPTS, and most of these tables do not have them. A single FT column is makes only: then columns.fta is false and every fta is "". Never copy ftm into fta and never put 0 for it. Only if there is an FTA column, or FT is written like 4-6 or 4/6 (made 4, attempted 6), set columns.fta to true and fill fta in.
+- reb, ast, stl, blk: the same rule. If the boxes are empty, the column is false and the cell is "". A blank cell is "", not 0.
+
+Call save_sheet.` }];
+  const ask = async model => typedRows(await bookAsk(content, tool, 12000, model), home, away, homeInfo, awayInfo);
+  let got = await ask(SMALL_MODEL).catch(e => { console.warn('[sheet]', e.message); return null; });
+  if (!got || got.bad) {        // anything that doesn't add up: the big model has a go
+    const again = await ask(BIG_MODEL).catch(e => { console.warn('[sheet]', e.message); return null; });
+    if (again && (!got || again.bad <= got.bad)) got = again;
+  }
+  if (!got || !got.parsed.basketball.length) throw new Error('no players found in this table');
+  return got.parsed;
+}
+
 async function readBookPages(files, homeInfo, awayInfo) {
   const home = teamName(homeInfo?.teamId) || 'Home', away = teamName(awayInfo?.teamId) || 'Away';
   const bmps = await Promise.all(files.map(f => createImageBitmap(f, { imageOrientation: 'from-image' })));
   const pages = await findBookPages(bmps, home, away);
+  if (pages === 'typed') return readTypedSheet(bmps, homeInfo, awayInfo);
   if (!pages.length || pages.some(p => p.team !== home && p.team !== away)) return null;
   const parsed = { game: {}, basketball: [], warnings: [] };
   const done = (await Promise.all(pages.map(p => readOne(p).catch(e => { console.warn('[book]', p.team, e.message); return null; })))).filter(Boolean);
@@ -2600,6 +2682,7 @@ RULES:
 - Check every player: pts must equal 2*fg2 + 3*tpm + ftm. Check every team: the players' pts must add up to that team's final score. Put any mismatch in "warnings"; do not change numbers to force a match.
 - Final scores come from the FINAL SCORE box (or the running score).
 - Include every player listed, even with no points. Never invent players. Do not return team, totals or coach rows.
+- If the page shows only free throws MADE (one FT column and no misses marked anywhere), leave fta out for every player. Never copy ftm into fta, and never put 0 for it.
 - Ignore personal fouls, time-outs, team fouls, turnovers and quarters played.
 - The team for each page comes from its TEAM line; also look for B/W (or home/visitor) marks that tie a page to a team.`;
   const content = images.map(data => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }));
@@ -2707,7 +2790,9 @@ function bookWarnings(parsed) {
     }
   });
   const wb = document.getElementById('warnBox');
-  const head = 'Scorebook: only points and free throws are saved. Check names and numbers below before pushing.';
+  const noAtt = (parsed.basketball || []).length > 0 && parsed.basketball.every(p => p.fta == null);
+  const head = noAtt ? 'This sheet has no free throw attempts, so FTA is blank and FT% isn’t figured. Check names and numbers below before pushing.'
+    : 'Scorebook: only points and free throws are saved. Check names and numbers below before pushing.';
   wb.textContent = [wb.classList.contains('active') ? wb.textContent : '', head, ...notes.map(n => '⚠ ' + n)].filter(Boolean).join('\n');
   wb.style.whiteSpace = 'pre-line';
   wb.classList.add('active');

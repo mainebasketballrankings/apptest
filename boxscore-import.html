@@ -284,7 +284,7 @@
 
 <div class="page">
   <h1 class="page-title">Box Score Import</h1>
-  <p class="page-sub">Upload a PDF box score (or one PDF per team, like Hudl's) to add each player's game to their season stats. Basketball, baseball, softball, football, soccer and field hockey.</p>
+  <p class="page-sub">Upload a PDF or CSV box score (or one PDF per team, like Hudl's) to add each player's game to their season stats. Basketball, baseball, softball, football, soccer and field hockey.</p>
 
   <!-- STEP 1 -->
   <div class="step active" id="step1">
@@ -336,7 +336,7 @@
       <!-- A: Upload -->
       <div id="stepUpload">
         <div class="drop-zone" id="dropZone">
-          <input type="file" id="fileInput" accept=".pdf,image/*" multiple />
+          <input type="file" id="fileInput" accept=".pdf,.csv,text/csv,image/*" multiple />
           <div class="drop-icon">📄</div>
           <div class="drop-label">Drop PDF box score here</div>
           <div class="drop-sub" id="dropSub">or click to browse · PDF files only</div>
@@ -763,7 +763,7 @@ function openModal(game) {
   document.getElementById('headlineInput').value =
     (game.top_performer && game.top_performer.custom) ? (game.top_performer.line || '') : '';
   document.querySelector('#dropZone .drop-label').textContent = currentKind === 'basketball'
-    ? 'Drop box score PDFs or scorebook photos here' : 'Drop the box score PDF here';
+    ? 'Drop box score PDFs, CSVs or scorebook photos here' : 'Drop the box score PDF here';
   document.getElementById('dropSub').textContent = currentKind === 'basketball'
     ? 'or click to browse. Hudl gives you a separate PDF for each team: add both at once, or one now and the other next. For a scorebook, 1–4 photos.'
     : 'or click to browse. If each team has its own PDF, add both.';
@@ -2055,15 +2055,17 @@ async function handlePdfs(files, adding) {
   const before = pdfParts.slice(), game = currentGame;
   try {
     const fresh = await Promise.all(files.map(async file => {
-      const text = await extractPdfText(file);
-      if (text.trim().length < 80) throw new Error(`Could not extract text from ${file.name}. Is it a scanned image?`);
-      const parsed = await parsePdfWithClaude(text, currentKind);
+      const csv = isCsv(file);
+      if (csv && currentKind !== 'basketball') throw new Error('CSV box scores only work for basketball');
+      const text = csv ? await file.text() : await extractPdfText(file);
+      if (!csv && text.trim().length < 80) throw new Error(`Could not extract text from ${file.name}. Is it a scanned image?`);
+      const parsed = csv ? parseCsvBox(text) : await parsePdfWithClaude(text, currentKind);
       parsed.game = parsed.game || {};
       TABS_BY_KIND[currentKind].forEach(tab => (parsed[tab] = parsed[tab] || []).forEach(p => {
         if (p.number != null) p.number = String(p.number);
         if (NO_NAME.test((p.name || '').trim())) p.name = p.last = '';
       }));
-      return { file: file.name, parsed, oneTeam: /Four Factors/i.test(text) && /All Athletes/i.test(text) };
+      return { file: file.name, parsed, oneTeam: !csv && /Four Factors/i.test(text) && /All Athletes/i.test(text) };
     }));
     if (currentGame !== game) return;            // closed or switched while reading
     pdfParts = [...before.filter(p => !p.saved), ...fresh];
@@ -2192,12 +2194,12 @@ function renderParts() {
   const missing = sides.size === 1 ? (sides.has(homeId) ? awayId : homeId) : null;
   el.innerHTML = list + (missing ? `<label class="add-pdf">＋ Add ${esc(teamName(missing))}’s PDF
     <span>Have a separate PDF for the other team? Add it here before you push.</span>
-    <input type="file" accept=".pdf" id="addPdf"></label>` : '');
+    <input type="file" accept=".pdf,.csv,text/csv" id="addPdf"></label>` : '');
 }
 document.getElementById('pdfParts').addEventListener('change', async e => {
   if (e.target.id === 'addPdf') {
     const f = e.target.files[0];
-    if (f && isPdf(f)) handlePdfs([f], true); else if (f) showError('Please pick a PDF.');
+    if (f && (isPdf(f) || isCsv(f))) handlePdfs([f], true); else if (f) showError('Please pick a PDF or CSV.');
     return;
   }
   const part = pdfParts[+e.target.dataset.part];
@@ -2212,6 +2214,47 @@ document.getElementById('pdfParts').addEventListener('change', async e => {
   await buildFromParts();
 });
 const isPdf = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '');
+const isCsv = f => /\.csv$/i.test(f.name || '') || f.type === 'text/csv';
+
+// A box score CSV (Team, Player, PTS, FGM, ...) is already in columns, so it is
+// read right here: no AI. The line above the table gives "Away,36,Home,45".
+function parseCsvBox(text) {
+  const rows = []; let row = [], cell = '', q = false;
+  const src = text.replace(/^\uFEFF/, '');
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (q) { if (c === '"') { if (src[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(cell.trim()); cell = ''; }
+    else if (c === '\n') { row.push(cell.trim()); rows.push(row); row = []; cell = ''; }
+    else if (c !== '\r') cell += c;
+  }
+  if (cell || row.length) { row.push(cell.trim()); rows.push(row); }
+  const NAMES = { TEAM: 'team', PLAYER: 'player', NAME: 'player', '#': 'number', NO: 'number', NUMBER: 'number', PTS: 'pts', FGM: 'fgm', FGA: 'fga',
+    '3PM': 'tpm', '3PA': 'tpa', FTM: 'ftm', FTA: 'fta', OREB: 'oreb', DREB: 'dreb', REB: 'reb', AST: 'ast', STL: 'stl', BLK: 'blk', TO: 'to', PF: 'fls', '+/-': 'plusMinus' };
+  const keyOf = h => NAMES[h.toUpperCase().replace(/\.$/, '')];
+  const at = rows.findIndex(x => { const k = x.map(keyOf); return k.includes('player') && k.includes('pts'); });
+  if (at < 0) throw new Error('This CSV has no row of column names with Player and PTS');
+  const keys = rows[at].map(keyOf), STATS = Object.values(NAMES).filter(k => !['team', 'player', 'number'].includes(k));
+  const out = { game: { sport: 'basketball' }, basketball: [], warnings: [] }, totals = {}, sums = {};
+  const top = rows.slice(0, at).find(x => x.length >= 4 && x[0] && x[2] && /^\d+$/.test(x[1]) && /^\d+$/.test(x[3]));
+  if (top) Object.assign(out.game, { away_team: top[0], away_score: +top[1], home_team: top[2], home_score: +top[3] });
+  for (const x of rows.slice(at + 1)) {
+    const v = {}; keys.forEach((k, i) => { if (k) v[k] = x[i] || ''; });
+    if (!v.player) continue;
+    const team = v.team || '', pts = +v.pts || 0;
+    if (/^(team )?totals?$/i.test(v.player)) { totals[team] = pts; continue; }
+    const m = v.player.match(/^#?(\d+)\s+(.*)$/), name = (m ? m[2] : v.player).trim();
+    const p = { team, name, last: name.replace(/^\S+\s+/, ''), number: v.number || (m ? m[1] : '') };
+    STATS.forEach(k => { if (keys.includes(k)) p[k] = k === 'plusMinus' && v[k] === '' ? null : +v[k] || 0; });
+    sums[team] = (sums[team] || 0) + pts;
+    // All zeros across the board: on the bench, so it shouldn't count as a game played.
+    if (STATS.some(k => p[k])) out.basketball.push(p);
+  }
+  if (!out.basketball.length) throw new Error('No player stats in this CSV');
+  Object.keys(totals).forEach(t => { if (totals[t] !== (sums[t] || 0)) out.warnings.push(`${t}: the players add up to ${sums[t] || 0}, but the Totals row says ${totals[t]}.`); });
+  return out;
+}
 
 async function finishParse(parsed) {
     const base = document.getElementById('warnBox');
@@ -2260,6 +2303,7 @@ async function finishParse(parsed) {
       wb.classList.add('active');
     }
     if (parsed._book) bookWarnings(parsed);
+    else (parsed.warnings || []).forEach(w => addWarn('⚠ ' + w));
 }
 
 // ── SCOREBOOK PHOTOS (basketball) ─────────────────────
@@ -2273,11 +2317,11 @@ const BOOK_SAVE = ['pts','ftm','fta'];
 async function handleFiles(list) {
   const files = [...(list || [])];
   if (!files.length) return;
-  const pdfs = files.filter(isPdf);
-  if (pdfs.length > 2) return showError('Up to 2 PDFs at a time, please: one for each team.');
+  const pdfs = files.filter(f => isPdf(f) || isCsv(f));
+  if (pdfs.length > 2) return showError('Up to 2 files at a time, please: one for each team.');
   if (pdfs.length) return handlePdfs(pdfs);
   const imgs = files.filter(f => /^image\//.test(f.type));
-  if (!imgs.length) return showError('Please select a PDF, or photos of the scorebook.');
+  if (!imgs.length) return showError('Please select a PDF, a CSV, or photos of the scorebook.');
   if (currentKind !== 'basketball') return showError('Scorebook photos only work for basketball. Please upload a PDF.');
   if (imgs.length > 4) return showError('Up to 4 photos at a time, please.');
   if (currentGame?.stats_uploaded && currentGame?.stats_source !== 'book') {

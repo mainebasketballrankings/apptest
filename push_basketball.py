@@ -718,7 +718,7 @@ def push_games(sb, all_games, canonical, owned, gender_of, genders, dry=False):
         return None
 
     existing = paged(lambda lo, hi: sb.table("games").select(
-        "id,home_team_id,away_team_id,game_date,game_number,status,is_summer"
+        "id,home_team_id,away_team_id,game_date,game_number,status,is_summer,is_preseason"
     ).eq("sport_id", SPORT_ID).eq("season_year", SEASON_YEAR)
      .is_("owner_id", "null").order("id").range(lo, hi).execute())
     # Preseason / scrimmage games scored before the season starts (e.g. Dexter
@@ -726,6 +726,7 @@ def push_games(sb, all_games, canonical, owned, gender_of, genders, dry=False):
     # means a regular-season meeting of the same two teams can never be
     # mistaken for that game and update or block it.
     existing = [g for g in existing if not g.get("is_summer")
+                and not g.get("is_preseason")      # in-season exhibitions (Expo, 12/30) aren't in the workbook either
                 and g["game_date"] >= SEASON_START
                 and gender_of.get(g["home_team_id"]) in genders]
     print(f"  {len(existing)} existing rows for {SEASON_YEAR} ({', '.join(sorted(genders))})")

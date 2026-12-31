@@ -639,7 +639,51 @@ function plink(name, pid, teamId, num) {
   return href ? `<a class="plink" href="${href}" target="_blank" rel="noopener">${name}</a>` : name;
 }
 
-async function bballSeasonHtml(tid, games, players) {
+// Old seasons where a coach only had season totals (basketball_season_totals). The game-by-game
+// table is used instead once it covers as many games for the team.
+async function bballTotalsHtml(tid, seasonYear, players) {
+  const T = await sb(`basketball_season_totals?team_id=eq.${tid}&season_year=eq.${seasonYear}&select=athlete_id,games,includes_tournament,pts,reb,ast,stl,blk,fgm,fga,tpm,tpa,ftm,fta&limit=100`).catch(() => []);
+  if (!T || !T.length) return null;
+  const pids = players.map(p => p.id).filter(Boolean);
+  const link = pids.length ? await sb(`players?id=in.(${pids.join(',')})&select=id,athlete_id`).catch(() => []) : [];
+  const has = v => v !== undefined && v !== null && v !== '';
+  const pg  = (v, g) => has(v) && g ? (v / g).toFixed(1) : '—';
+  const pct = (m, a) => +a ? (m / a * 100).toFixed(1) : '—';
+  const rows = T.map(t => { const l = (link || []).find(x => x.athlete_id === t.athlete_id); return { t, p: l && players.find(x => x.id === l.id) }; }).filter(r => r.p)
+    .sort((a, b) => b.t.pts / b.t.games - a.t.pts / a.t.games || b.t.games - a.t.games);
+  if (!rows.length) return null;
+  const trn = rows.some(r => r.t.includes_tournament);
+  const body = rows.map(({ t, p }) => `<tr>
+      <td class="rt-num">${p.number != null && p.number !== '' ? parseInt(p.number) || p.number : '—'}</td>
+      <td class="rt-name">${plink(p.name, p.id, tid, p.number)}</td><td class="rt-stat-gap"></td>
+      <td class="rt-stat">${t.games}</td><td class="rt-stat">${has(t.pts) ? t.pts : '—'}</td>
+      <td class="rt-stat">${pg(t.pts, t.games)}</td><td class="rt-stat">${pg(t.reb, t.games)}</td><td class="rt-stat">${pg(t.ast, t.games)}</td>
+      <td class="rt-stat">${pg(t.stl, t.games)}</td><td class="rt-stat">${pg(t.blk, t.games)}</td>
+      <td class="rt-stat">${pct(t.fgm, t.fga)}</td><td class="rt-stat">${pct(t.tpm, t.tpa)}</td><td class="rt-stat">${pct(t.ftm, t.fta)}</td>
+    </tr>`).join('');
+  return { games: Math.max(...rows.map(r => r.t.games)), html: `
+    <div class="roster-section">
+      <div class="section-header"><span>${trn ? 'Season Stats' : 'Regular Season Stats'}</span></div>
+      <div class="roster-wrap">
+        <table class="rt">
+          <thead><tr><th>#</th><th style="position:sticky;left:0;background:#fff;z-index:3">Name</th><th class="rt-stat-gap-th"></th>
+            <th>GP</th><th>PTS</th><th>PPG</th><th>RPG</th><th>APG</th><th>SPG</th><th>BPG</th><th>FG%</th><th>3P%</th><th>FT%</th></tr></thead>
+          <tbody>${body}</tbody>
+        </table>
+      </div>
+      <div style="font-size:12px;color:var(--lgray);padding:6px 2px 0">Season totals only, no game-by-game stats.${trn ? ' Tournament games included.' : ''}</div>
+    </div>` };
+}
+
+async function bballSeasonHtml(tid, games, players, seasonYear) {
+  // Only past seasons can be totals-only, so the current season skips the lookup.
+  const tot = seasonYear && seasonYear < MBR_SEASON.current() ? await bballTotalsHtml(tid, seasonYear, players) : null;
+  if (!tot) return bballGamesHtml(tid, games, players);
+  const box = (games || []).filter(g => g.status === 'final' && !g.is_preseason && !g.is_summer && (g.stats_uploaded || g.app_scored)).length;
+  return box >= tot.games ? bballGamesHtml(tid, games, players) : tot.html;
+}
+
+async function bballGamesHtml(tid, games, players) {
   const finals = (games || []).filter(g => g.status === 'final' && !g.is_tournament && !g.is_preseason && !g.is_summer).map(g => g.id);
   if (!finals.length) return '';
   const ids  = finals.join(',');
@@ -795,7 +839,7 @@ async function load() {
       fetchPages(`games?sport_id=eq.${team.sport_id}&season_year=eq.${seasonYear}&is_tournament=eq.false&is_preseason=eq.false&status=neq.cancelled&select=id,game_date,home_team_id,away_team_id,home_score,away_score,status&order=id`),
       sb(`teams?school_name=eq.${encodeURIComponent(team.school_name)}&gender=eq.${team.gender==='Boys'?'Girls':'Boys'}&sport_id=eq.${team.sport_id}&select=id,school_name,gender&limit=1`)
     ]);
-    const bballStatsP = sport === 'basketball' ? quiet(playersPromise.then(p => bballSeasonHtml(tid, games, p || []))) : null;
+    const bballStatsP = sport === 'basketball' ? quiet(playersPromise.then(p => bballSeasonHtml(tid, games, p || [], +seasonYear))) : null;
     const teamById = {};
     for (const t of (teamsAll || [])) teamById[t.id] = t;
     const genderTeamIds = new Set((teamsAll || []).filter(t => !t.is_hidden).map(t => t.id));

@@ -391,7 +391,7 @@ async function load() {
     return;
   }
 
-  const [ath, rows, awards, vids, titles, coaching, wins, adAt, photo, recT, recR, recG, coachAw, career, knownTot, recS] = await Promise.all([
+  const [ath, rows, awards, vids, titles, coaching, wins, adAt, photo, recT, recR, recG, coachAw, career, knownTot, recS, seasonTot] = await Promise.all([
     sb(`athletes?id=eq.${aid}&select=id,name,gender,grad_year,placeholder,slug,played_at,now_doing,reclass_year`),
     sb(`players?athlete_id=eq.${aid}&select=${PLAYER_COLS},teams(id,school_name,gender,logo_url,team_class,team_region)&order=season_year.desc`),
     sb(`athlete_awards?athlete_id=eq.${aid}&select=season_year,award,detail,school,sport_id&order=season_year.desc,award.asc`).catch(() => []),
@@ -408,6 +408,7 @@ async function load() {
     sb(`athlete_career?athlete_id=eq.${aid}&select=id,kind,place,role,sport,current,url&order=from_year.asc.nullsfirst,created_at.asc`).catch(() => []),
     sb(`rpc/mbr_career_known?p_athlete=${aid}`).catch(() => []),
     sb(`school_record_holders?athlete_id=eq.${aid}&select=school_name,sport_id,gender,grp,category,ord,value,value_text,opponent,season,team_id&order=ord.asc`).catch(() => []),
+    sb(`basketball_season_totals?athlete_id=eq.${aid}&select=season_year,team_id,games,includes_tournament,pts,reb,ast,stl,blk,fgm,fga,tpm,tpa,ftm,fta`).catch(() => []),
   ]);
   // A few players are kept outside the roster tables.
   let extra = null;
@@ -420,6 +421,7 @@ async function load() {
   }
   CAREER = Array.isArray(career) ? career : [];
   KNOWN_TOT = Array.isArray(knownTot) ? knownTot : [];
+  SEASON_TOT = Array.isArray(seasonTot) ? seasonTot : [];
   TITLES = titles;
   RECORDS = { tourney: recT || [], regular: recR || [], big: recG || [], school: Array.isArray(recS) ? recS : [] };
   PHOTO = photo && photo[0] ? photo[0].path : '';
@@ -540,6 +542,7 @@ async function load() {
 let STATE = null;
 let VIDEOS = [];
 let TITLES = [];
+let SEASON_TOT = [];          // regular season totals for seasons with no game-by-game stats
 let KNOWN_TOT = [];           // career totals from a record book or a stated count: [{stat, value}]
 let RECORDS = { tourney: [], regular: [], big: [], school: [] };   // records this player holds right now
 // "Boys Basketball", but just "Football": some sports only have one side.
@@ -987,6 +990,7 @@ function basketballSeasons(srows, slog) {
   };
   const seasons = [...new Set(srows.map(r => r.season_year))].sort((a, b) => b - a);
   const regRows = [], trnRows = [];
+  let onlyTotals = false, withTourney = false;
   // A Career row under each table, once there are two seasons in it. Same rule as the rows above it:
   // each average divides only by the games where that stat was kept.
   const blank = () => ({ g: 0, rows: 0, sum: {}, n: {}, tp: 0, td: 0 });
@@ -1006,7 +1010,24 @@ function basketballSeasons(srows, slog) {
   };
   for (const y of seasons) {
     const lines = reg.filter(e => e.g.season_year === y);
-    if (lines.length) {
+    // Season totals only (old stat sheets). Game-by-game stats win once we have as many games.
+    // Some sheets count tournament games too, so those are compared with every game we have.
+    const allLines = lines.length + slog.filter(e => e.src && (e.src !== 'news' || isFam(e)) && e.g.is_tournament && e.g.season_year === y).length;
+    const tots = SEASON_TOT.filter(t => t.season_year === y && num(t.games) > (t.includes_tournament ? allLines : lines.length));
+    if (tots.length) {
+      tots.forEach(t => {
+        if (!t.includes_tournament) onlyTotals = true;
+        if (t.includes_tournament) withTourney = true;
+        const g = num(t.games), per = k => has(t[k]) ? (num(t[k]) / g).toFixed(1) : '—';
+        carReg.rows++; carReg.g += g;
+        K.forEach(k => { if (has(t[k])) { carReg.sum[k] = (carReg.sum[k] || 0) + num(t[k]); carReg.n[k] = (carReg.n[k] || 0) + g; } });
+        const d = has(t.pts) && has(t.fga) && has(t.fta) ? 2 * (num(t.fga) + 0.44 * num(t.fta)) : 0;
+        if (d > 0) { carReg.tp += num(t.pts); carReg.td += d; }
+        const r = srows.find(x => x.season_year === y && x.team_id === t.team_id) || srows.find(x => x.season_year === y) || srows[0];
+        regRows.push(`<tr><td class="l">${seasonLabel(y)}${t.includes_tournament ? '†' : '*'}</td><td class="l">${teamOf(r)}</td><td>${g}</td><td>${per('pts')}</td><td>${per('reb')}</td><td>${per('ast')}</td><td>${per('stl')}</td><td>${per('blk')}</td>
+        <td>${num(t.fga) ? pct(t.fgm, t.fga) : '—'}</td><td>${num(t.tpa) ? pct(t.tpm, t.tpa) : '—'}</td><td>${num(t.fta) ? pct(t.ftm, t.fta) : '—'}</td><td>${d > 0 ? (num(t.pts) / d * 100).toFixed(1) + '%' : '—'}</td></tr>`);
+      });
+    } else if (lines.length) {
       addLines(carReg, lines);
       const sum = {}, n = {};
       lines.forEach(e => K.forEach(k => { if (has(e.s[k])) { sum[k] = (sum[k] || 0) + num(e.s[k]); n[k] = (n[k] || 0) + 1; } }));
@@ -1038,7 +1059,7 @@ function basketballSeasons(srows, slog) {
   }
   const head = `<tr><th class="l">Season</th><th class="l">Team</th><th>G</th><th>PPG</th><th>RPG</th><th>APG</th><th>SPG</th><th>BPG</th><th>FG%</th><th>3P%</th><th>FT%</th><th title="True shooting: points per shot, counting threes and free throws">TS%</th></tr>`;
   let h = '';
-  if (regRows.length) h += `<div class="section"><div class="section-header"><span>Regular season</span><span class="note">Each average counts only the games where that stat was kept</span></div>
+  if (regRows.length) h += `<div class="section"><div class="section-header"><span>Regular season</span><span class="note">Each average counts only the games where that stat was kept${onlyTotals ? '. * Season totals only, no game-by-game stats' : ''}${withTourney ? '. † Season totals only, tournament games included' : ''}</span></div>
     <div class="tbl-wrap"><table><thead>${head}</thead><tbody>${regRows.join('')}${careerRow(carReg)}</tbody></table></div></div>`;
   if (trnRows.length) h += `<div class="section"><div class="section-header"><span>Tournament</span></div>
     <div class="tbl-wrap"><table><thead>${head}</thead><tbody>${trnRows.join('')}${careerRow(carTrn)}</tbody></table></div></div>`;

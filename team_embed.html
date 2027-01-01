@@ -374,6 +374,8 @@ async function linkCoach(tid, season, sport) {
 // The school's own record book, when we have it (table school_records), plus any
 // later mark from our scores and box scores that makes a list. The view
 // school_record_book does the merging and is refreshed with the other records.
+// Anyone can send files here. The link expires 12/26/27, so the line stops showing it then.
+const RB_SEND = 'https://app.mainebasketballrankings.com/upload.html?k=cf2b1030a193400ba348d591dbe1ad5d';
 async function showRecordBook(team) {
   const el = document.getElementById('recordBook');
   if (!el) return;
@@ -384,7 +386,6 @@ async function showRecordBook(team) {
     const groups = [...new Set(rows.map(r => r.grp))], TOP = 5;
     const LABEL = { Threes: '3-pointers', Other: 'Triple-doubles' };
     rows.sort((a, b) => a.ord - b.ord || (/^Fewest/.test(a.category) ? a.value - b.value : b.value - a.value) || String(b.season).localeCompare(String(a.season)));
-    const through = rows.filter(r => !r.auto).map(r => r.season || '').filter(x => /^\d{4}-\d\d$/.test(x)).sort().pop();
     let cur = groups.includes('Points') ? 'Points' : groups[0];
     const open = new Set();
     const line = (r, list) => {
@@ -402,7 +403,7 @@ async function showRecordBook(team) {
       const cats = [...new Set(rows.filter(r => r.grp === cur).map(r => r.ord))];
       el.innerHTML = `<div class="roster-section">
         <div class="section-header"><span>${esc(team.school_name)} Record Book</span></div>
-        <div style="font-size:13px;color:#666;margin:-2px 0 10px">From the school's own book${through ? ` through ${through}` : ''}. Newer marks are added automatically from scores and box scores on this site.</div>
+        <div style="font-size:13px;color:#666;margin:-2px 0 10px">Records are based on the numbers currently in our database.${Date.now() < Date.UTC(2027, 11, 26, 20) ? ` Got more information? <a href="${RB_SEND}" target="_blank" rel="noopener">Send it to us</a>.` : ''}</div>
         <div class="rb-tabs" role="group" aria-label="Kind of record">${groups.map(g => `<button type="button" data-g="${esc(g)}" aria-pressed="${g === cur}">${esc(LABEL[g] || g)}</button>`).join('')}</div>
         <div class="rb-grid">${cats.map(o => {
           const list = rows.filter(r => r.ord === o), all = open.has(o) || list.length <= TOP + 1;

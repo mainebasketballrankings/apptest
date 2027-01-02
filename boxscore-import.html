@@ -2062,6 +2062,9 @@ async function ensurePlayer(p, teamId, sportId, roster) {
   // Only a jersey number, and nobody on the roster wears it: the line stays in
   // the box score as "#25", but don't invent a player for it.
   if (!cleanName(p.name)) return null;
+  // Printouts pad their tables with lines like "Rest of team" or "No Kicks". Same rule: keep
+  // the line in the box score, never put it on the roster.
+  if (/^(rest of (the )?team|no (kicks|punts|returns)|team|others?|opponents?|unknown( (athlete|player))?)$/i.test(cleanName(p.name))) return null;
   // Just "Colby": a first name that fits one kid is him. Never make a new player out of one.
   if (!/\s/.test(cleanName(p.name))) return shortNameMatch(p.name, p.number, roster)?.id || null;
 

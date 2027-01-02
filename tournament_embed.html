@@ -90,6 +90,9 @@
     .leader-name { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .leader-team { font-size: 11px; color: var(--lgray); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .leader-stat { font-family: 'Barlow Condensed', sans-serif; font-weight: 500; font-size: 20px; color: var(--black); }
+    .leader-team a { color: inherit; }
+    .leader-team a:hover { color: var(--green); }
+    .games-note { font-size: 12px; line-height: 1.45; color: #666; max-width: 760px; margin-top: 14px; }
     .team-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin-bottom: 20px; }
     .team-card { background: var(--white); border-radius: 8px; border: 1px solid var(--border); padding: 12px 14px; cursor: pointer; transition: all 0.15s; display: flex; align-items: center; gap: 10px; }
     .team-card:hover { border-color: var(--green); box-shadow: 0 2px 8px rgba(0,0,0,0.07); }
@@ -113,6 +116,8 @@
     @media (max-width: 640px) {
       nav { display: none; }
       .leaders-grid { grid-template-columns: 1fr; }
+      .view-tabs { width: 100%; }
+      .view-tab { flex: 1 1 auto; padding: 9px 6px; font-size: 12px; }
       .team-grid { grid-template-columns: 1fr 1fr; }
     }
   </style>
@@ -130,6 +135,7 @@
 
   <div class="view-tabs">
     <button class="view-tab active" data-view="leaders">Stat Leaders</button>
+    <button class="view-tab" data-view="games">Single Game</button>
     <button class="view-tab" data-view="players">All Players</button>
     <button class="view-tab" data-view="teams">Browse by Team</button>
   </div>
@@ -173,6 +179,12 @@
     <div id="leadersGrid" class="leaders-grid">
       <div class="loading-state">Loading player stats…</div>
     </div>
+  </div>
+
+  <!-- Best single games: mbr_single_game_leaders() returns the top 10 for the teams the filters leave in -->
+  <div id="view-games" class="bb-only" style="display:none">
+    <div id="gamesGrid" class="leaders-grid"></div>
+    <p class="games-note">Includes games reported without a full box score, so some list points only. Efficiency (points, rebounds, assists, steals and blocks, minus missed shots and turnovers) needs full stats.</p>
   </div>
 
   <div id="view-players" style="display:none">
@@ -417,7 +429,7 @@ function pLink(p) {
   return href ? `<a class="plink" href="${href}" target="_blank" rel="noopener">${p.NAME}</a>` : p.NAME;
 }
 
-const CACHE = {};
+const CACHE = {}, TEAMS = {};
 async function loadData() {
   const key = statType + '|' + season;
   if (!CACHE[key]) {
@@ -443,6 +455,7 @@ async function loadData() {
       else p.AEFF = p.SOS != null ? +(p.EFF * p.SOS / m).toFixed(1) : null;
     });
     CACHE[key] = rows;
+    TEAMS[key] = teamMap;
   }
   PLAYERS = CACHE[key];
 }
@@ -557,7 +570,7 @@ document.querySelectorAll('.view-tab').forEach(btn => {
     document.querySelectorAll('.view-tab').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
     activeView = btn.dataset.view;
-    ['leaders','players','teams'].forEach(v => {
+    ['leaders','games','players','teams'].forEach(v => {
       document.getElementById('view-' + v).style.display = v === activeView ? '' : 'none';
     });
     render();
@@ -637,6 +650,7 @@ const fi  = v => v == null ? '—' : v;
 
 function render() {
   if (activeView === 'leaders') renderLeaders();
+  else if (activeView === 'games') renderGames();
   else if (activeView === 'players') renderPlayers();
   else renderTeams();
 }
@@ -684,6 +698,55 @@ function renderLeaders() {
     return `<div class="leader-card">
       <div class="leader-card-title">${cat.label}</div>
       ${rows || '<div class="leader-row" style="color:var(--lgray);font-size:13px;padding:12px 14px">No qualifying players</div>'}
+    </div>`;
+  }).join('');
+}
+
+// ── SINGLE GAME ───────────────────────────────────────────────────
+const GAME_CATS = [['pts', 'Points'], ['reb', 'Rebounds'], ['ast', 'Assists'], ['stl', 'Steals'], ['eff', 'Efficiency']];
+const GAME_URL = 'https://www.mainebasketballrankings.com/game/';
+const GAMES_CACHE = {};
+const escH = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+async function renderGames() {
+  const grid = document.getElementById('gamesGrid'), teamMap = TEAMS[statType + '|' + season];
+  if (!season) { grid.innerHTML = '<div class="empty"><strong>No data</strong>No stats for this selection yet.</div>'; return; }
+  if (!teamMap) { grid.innerHTML = '<div class="loading-state">Loading top games…</div>'; return; }   // refresh() renders again once the season is in
+  const key = [statType, season, activeGender, activeClass, activeRegion, activeConf].join('|');
+  grid.dataset.key = key;
+  if (!GAMES_CACHE[key]) {
+    grid.innerHTML = '<div class="loading-state">Loading top games…</div>';
+    const ids = Object.values(teamMap).filter(t => t.gender === activeGender &&
+      (activeClass === 'All' || t.team_class === activeClass) && (activeRegion === 'All' || t.team_region === activeRegion) &&
+      (activeConf === 'All' || t.conference === activeConf)).map(t => t.id);
+    try {
+      const res = await fetch(`${SB_URL}/rest/v1/rpc/mbr_single_game_leaders`, { method: 'POST', headers: { ...HDRS, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_season: season, p_tourney: statType === 'tourney', p_teams: ids }) });
+      if (!res.ok) throw new Error(res.status);
+      GAMES_CACHE[key] = await res.json();
+    } catch (e) {
+      if (grid.dataset.key === key) grid.innerHTML = '<div class="empty"><strong>Couldn’t load the top games</strong>Please try again in a minute.</div>';
+      return;
+    }
+    if (grid.dataset.key !== key) return;   // a filter changed while this was loading
+  }
+  const all = GAMES_CACHE[key];
+  if (!all.length) { grid.innerHTML = '<div class="empty"><strong>No data</strong>No games match this filter.</div>'; return; }
+  grid.innerHTML = GAME_CATS.map(([k, label]) => {
+    const rows = all.filter(x => x.k === k).map(x => {
+      const t = teamMap[x.team_id] || {};
+      const when = x.game_date ? new Date(x.game_date + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
+      const game = escH([[statType === 'tourney' ? 'vs' : x.ha, x.opp].filter(Boolean).join(' '), when].filter(Boolean).join(', '));
+      return `<div class="leader-row">
+      <div class="leader-rank ${['', 'gold', 'silver', 'bronze'][x.rk] || ''}">${x.rk}</div>
+      <div class="leader-info">
+        <div class="leader-name"><a class="plink" href="${PLAYER_URL}?athlete=${x.athlete_id}" target="_blank" rel="noopener">${escH(x.name)}</a></div>
+        <div class="leader-team">${escH(t.school_name)} <span class="class-badge">${escH(t.team_class)}</span> · ${x.game_id ? `<a href="${GAME_URL}?id=${x.game_id}" target="_blank" rel="noopener">${game}</a>` : game}</div>
+      </div>
+      <div class="leader-stat">${x.val}</div>
+    </div>`; }).join('');
+    return `<div class="leader-card">
+      <div class="leader-card-title">${label}</div>
+      ${rows || '<div class="leader-row" style="color:var(--lgray);font-size:13px;padding:12px 14px">None reported</div>'}
     </div>`;
   }).join('');
 }

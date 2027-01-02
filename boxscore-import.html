@@ -786,7 +786,11 @@ function openModal(game) {
     wb.classList.add('active');
   } else if (game.stats_uploaded && game.stats_teams?.length === 1 && selectedTeam && !game.stats_teams.includes(selectedTeam.id)) {
     const wb = document.getElementById('warnBox');
-    wb.textContent = `Stats for ${opp} are already in for this game. Uploading ${selectedTeam.school_name} keeps them and adds yours.`;
+    wb.textContent = `We already have full stats for ${opp}. Add ${selectedTeam.school_name}'s ${currentKind === 'basketball' ? 'PDF or score sheet' : 'PDF'} and ${opp}'s stay as they are.`;
+    wb.classList.add('active');
+  } else if (game.stats_uploaded && game.stats_teams?.length === 1 && selectedTeam && opp) {
+    const wb = document.getElementById('warnBox');
+    wb.textContent = `We already have full stats for ${selectedTeam.school_name}. Only ${opp}'s are missing. Add ${opp}'s ${currentKind === 'basketball' ? 'PDF or score sheet' : 'PDF'} and ${selectedTeam.school_name}'s stay as they are.`;
     wb.classList.add('active');
   } else if (game.stats_uploaded) {
     const wb = document.getElementById('warnBox');
@@ -1548,6 +1552,8 @@ async function checkConflictThenPush() {
   btn.disabled = true; btn.textContent = 'Checking…';
 
   try {
+    // A sheet filling in the team we don't have: nothing already saved is touched.
+    if (parsedData?._fill) return pushToSupabase(true);
     // Scorebook stats are only a stand-in: a PDF always replaces them.
     if (currentGame?.stats_source === 'book' && currentGame?.id) return pushToSupabase(true);
     // Filling in the missing team: the saved team is already part of this push.
@@ -1688,20 +1694,23 @@ async function pushGenericTab(tab, homeInfo, awayInfo) {
 // these rows, since nothing else was changed.
 async function pushBasketball(homeInfo, awayInfo) {
   let pushed = 0;
-  const keys = parsedData._book ? BOOK_SAVE : (parsedData._keys || GENERIC_TAB_COLS.basketball.map(([k]) => k));   // _keys: only the columns the sheet had
+  const pdfKeys = parsedData._keys || GENERIC_TAB_COLS.basketball.map(([k]) => k);   // _keys: only the columns the sheet had
   for (const p of (parsedData.basketball || [])) {
     const teamInfo = resolveTeamForRow(p, homeInfo, awayInfo);
     if (!teamInfo) continue;
     const pid = await ensurePlayer(p, teamInfo.teamId, teamInfo.sportId, teamInfo.roster);
     if (!pid) continue;
+    // A row saved earlier from a sheet has makes only. Keep it that way when it rides along with the other team's PDF.
+    const sheet = parsedData._book || (p.fg2 != null && p.fga == null);
+    const keys = sheet ? BOOK_SAVE : pdfKeys;
     const line = Object.fromEntries(keys.map(k => [k, +p[k] || 0]));
-    if (parsedData._book) {
+    if (sheet) {
       // Attempts unknown: leave free throws out of the season line, or his FT% would count makes with no misses.
       if (p.fta == null) { delete line.fta; delete line.ftm; }
       SHEET_EXTRA.forEach(k => { if (p[k] != null) line[k] = +p[k] || 0; });
     }
-    if (!parsedData._book && !line.reb && (line.oreb || line.dreb)) line.reb = line.oreb + line.dreb;
-    if (!parsedData._book && hasPM(p)) line.plusMinus = +p.plusMinus;
+    if (!sheet && !line.reb && (line.oreb || line.dreb)) line.reb = line.oreb + line.dreb;
+    if (!sheet && hasPM(p)) line.plusMinus = +p.plusMinus;
     await sb.from('game_stat_imports').upsert({
       game_id: currentGame.id, player_id: pid, stat_type: 'basketball',
       stats: JSON.stringify(line)
@@ -1731,6 +1740,17 @@ async function pushToSupabase(forceReplace = false) {
   btn.disabled = true; btn.textContent = 'Pushing…';
 
   try {
+    // Filling in one team from a sheet: leave the other team's import alone. Look again
+    // first, in case somebody added the missing team while this was open.
+    const fill = parsedData._fill;
+    let fillGame = null;
+    if (fill) {
+      const { data } = await sb.from('games').select('box_score_json, stats_source, stats_teams').eq('id', currentGame.id).maybeSingle();
+      if (!data || data.stats_teams?.length !== 1 || data.stats_teams[0] !== fill.have || !Array.isArray(data.box_score_json?.basketball)) {
+        throw new Error('The stats for this game changed while this was open. Close this and open the game again.');
+      }
+      fillGame = data;
+    } else
     // Reverse previous import if replacing
     if (forceReplace && currentGame?.id) {
       await reversePreviousImport(currentGame.id);
@@ -1855,7 +1875,7 @@ async function pushToSupabase(forceReplace = false) {
     if (currentGame?.id) {
       // Store full parsed box score for game page reconstruction
       const boxScore = { game: parsedData.game };
-      if (parsedData._book) boxScore._book = true;   // the game page shows a scorebook table
+      if (parsedData._book && !fillGame) boxScore._book = true;   // the game page shows a scorebook table
       TABS_BY_KIND[currentKind].forEach(tab => {
         boxScore[tab] = (parsedData[tab] || []).map(p => {
           const row = Object.fromEntries(Object.entries(p).filter(([k]) => !k.startsWith('_')));
@@ -1865,14 +1885,17 @@ async function pushToSupabase(forceReplace = false) {
       });
       await sb.from('games').update({
         stats_uploaded: true,
-        stats_source: parsedData._book ? 'book' : 'pdf',
-        box_score_json: boxScore,
+        stats_source: fillGame ? (fillGame.stats_source || 'pdf') : parsedData._book ? 'book' : 'pdf',
+        box_score_json: fillGame
+          ? { ...fillGame.box_score_json, basketball: [...fillGame.box_score_json.basketball, ...boxScore.basketball] }
+          : boxScore,
       }).eq('id', currentGame.id);
       await saveHeadline();
     }
 
-    document.getElementById('successMsg').textContent =
-      `${pushed} players updated.`;
+    document.getElementById('successMsg').textContent = fill
+      ? `${pushed} ${teamName(fill.need)} players added. ${teamName(fill.have)}'s stats are unchanged.`
+      : `${pushed} players updated.`;
     showStep('success');
     if (selectedTeam) loadSchedule(selectedTeam);
 
@@ -2114,9 +2137,9 @@ async function buildFromParts() {
   const teamsIn = p => new Set(rowsOf(p.parsed).map(x => (x.team || '').trim().toLowerCase()).filter(Boolean)).size;
 
   // A PDF with both teams in it is already the whole game.
-  // (A lone file naming one team, for a game that so far has just one team's stats,
-  // goes down the one-team path below so the saved team is kept.)
-  const half = currentGame.stats_uploaded && currentGame.stats_teams?.length === 1;
+  // (A lone file naming one team, for a game that already has stats,
+  // goes down the one-team path below so the other team's are kept.)
+  const half = currentGame.stats_uploaded && currentGame.stats_source !== 'book' && currentGame.stats_teams?.length > 0;
   const full = pdfParts.find(p => !p.oneTeam && (teamsIn(p) > 1 || (pdfParts.length === 1 && !half)));
   if (full) {
     const extra = pdfParts.length > 1;
@@ -2190,6 +2213,8 @@ async function buildFromParts() {
   });
   TABS_BY_KIND[currentKind].forEach(tab => { merged[tab] = pdfParts.flatMap(p => p.parsed[tab] || []); });
   await finishParse(merged);
+  const kept = pdfParts.find(p => p.saved);
+  if (kept) addWarn(`✓ We already have stats for ${teamName(kept.side)}, so those stay as they are. This file is only for ${teamName(kept.side === homeId ? awayId : homeId)}.`);
   if (currentKind === 'basketball') {
     pdfParts.forEach(part => {
       const pts = rowsOf(part.parsed).reduce((t, p) => t + (+p.pts || 0), 0);
@@ -2324,7 +2349,11 @@ async function finishParse(parsed) {
     const teamsWithRows = new Set(TABS_BY_KIND[currentKind]
       .flatMap(tab => (parsed[tab] || []).map(p => resolveSideForRow(p, parsed._homeInfo, parsed._awayInfo)))
       .filter(Boolean));
-    if (teamsWithRows.size === 1) {
+    if (parsed._fill) {
+      const wb = document.getElementById('warnBox'), have = teamName(parsed._fill.have);
+      wb.textContent = `✓ We already have full stats for ${have}, so this only adds ${teamName(parsed._fill.need)}. ${have}'s stay as they are.`;
+      wb.classList.add('active');
+    } else if (teamsWithRows.size === 1) {
       const only = [...teamsWithRows][0];
       const nm = allTeams.find(t => t.id === only.teamId)?.school_name || 'One team';
       const wb = document.getElementById('warnBox');
@@ -2354,8 +2383,9 @@ async function handleFiles(list) {
   if (!imgs.length) return showError('Please select a PDF, a CSV, or photos of the scorebook.');
   if (currentKind !== 'basketball') return showError('Scorebook photos only work for basketball. Please upload a PDF.');
   if (imgs.length > 4) return showError('Up to 4 photos at a time, please.');
-  if (currentGame?.stats_uploaded && currentGame?.stats_source !== 'book') {
-    return showError('This game already has a full box score. A scorebook would only replace it with points.');
+  // With a PDF in for just one team, a sheet can still fill in the other one.
+  if (currentGame?.stats_uploaded && currentGame?.stats_source !== 'book' && currentGame?.stats_teams?.length !== 1) {
+    return showError(`We already have stats for ${currentGame.home_team?.school_name || 'both teams'}${currentGame.home_team ? ' and ' + currentGame.away_team?.school_name : ''}. A score sheet would only replace them with points.`);
   }
   return handleBook(imgs);
 }
@@ -2378,6 +2408,18 @@ async function handleBook(imgs) {
     parsed._book = !parsed._full;   // a typed sheet with shot attempts is a full box score
     // The prompt is given our own team names, so no flip check is needed.
     parsed.game = Object.assign(parsed.game || {}, { home_team: teamName(homeId), away_team: teamName(awayId) });
+    // One team's full stats are already in: use only the other team's rows.
+    if (currentGame.stats_uploaded && currentGame.stats_source !== 'book' && currentGame.stats_teams?.length === 1) {
+      const have = currentGame.stats_teams[0], need = have === homeId ? awayId : homeId;
+      parsedData = parsed;
+      parsed.basketball = (parsed.basketball || []).filter(p => resolveSideForRow(p, homeInfo, awayInfo)?.teamId === need);
+      if (!parsed.basketball.length) {
+        showStep('upload');
+        return showError(`We already have full stats for ${teamName(have)}, and this sheet has no ${teamName(need)} players. Nothing was changed.`);
+      }
+      parsed.basketball.forEach(p => { p._team = p.team_id = need; p.team = teamName(need); });
+      parsed._fill = { have, need };
+    }
     await finishParse(parsed);
   } catch (err) {
     showStep('upload');

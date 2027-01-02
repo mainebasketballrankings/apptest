@@ -1206,11 +1206,16 @@ function matchPlayer(p, roster) {
   //    name match beats a number match.
   const lastOf = ep => lastNameKey(ep.name);
   if (last.length > 1) {
-    const hits = pool.filter(ep => lastOf(ep) === last);
+    const all = pool.filter(ep => lastOf(ep) === last);
+    // Brothers and sisters: when this sheet also lists the kid on the roster by his own first
+    // name, this row is somebody else, not him again (one line used to save over the other).
+    const hits = all.filter(ep => firstFits(p, ep) || !sheetRows().some(q =>
+      q !== p && q.team === p.team && pdfLastName(q) === last && firstFits(q, ep)));
+    if (all.length && !hits.length) return null;
     if (hits.length === 1) return hits[0];
     if (hits.length > 1) {
       const fi = (p.name || '').toLowerCase().replace(/[^a-z]/g, '').charAt(0);
-      return hits.find(ep => (ep.name || '').toLowerCase().charAt(0) === fi) || hits[0];
+      return hits.find(ep => firstFits(p, ep)) || hits.find(ep => (ep.name || '').toLowerCase().charAt(0) === fi) || hits[0];
     }
     // One letter off (their stat program has "Kuglar" or "Trembly"): the same kid when the first
     // initial agrees and the number does too, or nobody on the roster wears the number in the PDF.
@@ -1231,6 +1236,13 @@ function matchPlayer(p, roster) {
   const worn = wearing(num, pool);
   return worn.length === 1 ? worn[0] : null;
 }
+// First names that agree: same, or one inside the other (Ory / Oryanna, Bella / Isabella, C. / Carter).
+function firstFits(a, b) {
+  const first = x => cleanName(x.name).split(' ').length > 1 ? cleanName(x.name).split(' ')[0].toLowerCase().replace(/[^a-z]/g, '') : '';
+  const x = first(a), y = first(b);
+  return !!x && !!y && (x.startsWith(y) || y.startsWith(x) || (Math.min(x.length, y.length) > 2 && (x.includes(y) || y.includes(x))));
+}
+const sheetRows = () => parsedData ? TABS_BY_KIND[currentKind].flatMap(t => parsedData[t] || []) : [];
 const wearing = (num, roster) => (roster || []).filter(ep =>
   (ep.number ?? '').toString().split('/').some(n => n.trim() === String(num ?? '').trim()));
 
@@ -1239,6 +1251,14 @@ function nameOnRoster(p, roster) {
   const last = pdfLastName(p);
   if (last.length < 2) return false;
   return (roster || []).some(ep => lastNameKey(ep.name) === last);
+}
+
+// Strong enough to overrule the team printed on the sheet: same last name AND the same first
+// name or number. A shared last name alone put Buckfield's Addison Smith on Rangeley.
+function sameKidOnRoster(p, roster) {
+  const last = pdfLastName(p), num = (p.number ?? '').toString().trim();
+  return last.length > 1 && (roster || []).some(ep => lastNameKey(ep.name) === last
+    && (firstFits(p, ep) || (num && wearing(num, [ep]).length > 0)));
 }
 
 // Which DB team does a PDF team name refer to? Compares against the actual
@@ -1250,6 +1270,9 @@ function nameMatchesSchool(pdfName, teamId) {
   const n = s => s.toLowerCase().replace(/high school|academy|regional|\bhs\b/g, '').replace(/[^a-z ]/g, '').trim();
   const a = n(pdfName), b = n(t.school_name);
   if (!a || !b) return false;
+  if (a === b) return true;
+  // Short codes must be a whole word: "EA" (Erskine) is not L-ea-vitt.
+  if (a.length < 4 || b.length < 4) return b.split(' ').includes(a) || a.split(' ').includes(b);
   return a.includes(b) || b.includes(a) || b.split(' ').some(w => w.length > 3 && a.includes(w));
 }
 
@@ -1959,12 +1982,9 @@ function pickTeamForRow(p, homeInfo, awayInfo) {
   // defenders labelled as the opponent). If the name isn't on the labelled
   // roster but IS on the other one, trust the roster.
   const other = side === homeInfo ? awayInfo : homeInfo;
-  if (other && !nameOnRoster(p, side.roster) && nameOnRoster(p, other.roster)) return other;
-  // Same idea for rows with no name, by jersey number.
-  if (other && !(p.last || '').trim()) {
-    const has = r => (r || []).some(ep => (ep.number || '').toString().split('/')[0].trim() === (p.number || '').toString().trim());
-    if (!has(side.roster) && has(other.roster)) return other;
-  }
+  if (other && !nameOnRoster(p, side.roster) && sameKidOnRoster(p, other.roster)) return other;
+  // A row with only a number stays with the team on the sheet. Both teams have a #22, so
+  // matching by number put Winslow, MCI and Waterville points on Erskine girls.
   return side;
 }
 

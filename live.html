@@ -138,6 +138,10 @@ html,body{height:100%;background:var(--paper);color:var(--ink);font-family:'DM S
 .away .pl-pts{color:var(--ink);}
 .pl-stats{display:flex;gap:8px;font-family:'DM Mono',monospace;font-size:9px;color:var(--ink3);margin-bottom:3px;}
 .pl-stats span{color:var(--ink2);}
+body.sport-basketball .pl-stats{flex-wrap:wrap;row-gap:1px;}
+body.sport-basketball .pl-stats>span{white-space:nowrap;}
+body.sport-basketball .panel-hdr{gap:8px;}
+body.sport-basketball .panel-hdr-sub{text-align:right;}
 .pl-fouls{display:flex;gap:2px;}
 .pl-fd{width:6px;height:6px;border-radius:50%;background:var(--rule);}
 .pl-fd.on{background:var(--gold);}
@@ -394,6 +398,7 @@ body.sport-football #fb-col{display:flex !important;flex-direction:column;gap:10
               <button class="qtab" onclick="setQtab('to',this)">TO</button>
               <button class="qtab" onclick="setQtab('fg',this)">FG%</button>
               <button class="qtab" onclick="setQtab('3p',this)">3PT%</button>
+              <button class="qtab" onclick="setQtab('ft',this)">FT%</button>
             </div>
             <div class="qtr-grid" id="qtr-grid"><!-- built by renderQtrGrid(): Q1–Q4, then OT, 2OT… as they happen --></div>
           </div>
@@ -838,30 +843,32 @@ const GAME = {
   qfga:{ home:[0,0,0,0], away:[0,0,0,0] },
   qtpm:{ home:[0,0,0,0], away:[0,0,0,0] },
   qtpa:{ home:[0,0,0,0], away:[0,0,0,0] },
+  qftm:{ home:[0,0,0,0], away:[0,0,0,0] },
+  qfta:{ home:[0,0,0,0], away:[0,0,0,0] },
   ts:{ // cumulative team stats
-    home:{reb:0,ast:0,stl:0,blk:0,to:0,fgm:0,fga:0,tpm:0,tpa:0},
-    away:{reb:0,ast:0,stl:0,blk:0,to:0,fgm:0,fga:0,tpm:0,tpa:0}
+    home:{reb:0,ast:0,stl:0,blk:0,to:0,fgm:0,fga:0,tpm:0,tpa:0,ftm:0,fta:0},
+    away:{reb:0,ast:0,stl:0,blk:0,to:0,fgm:0,fga:0,tpm:0,tpa:0,ftm:0,fta:0}
   }
 };
 
 const PL = {
   home:[
-    {id:'h1',fi:'H',last:'Stewart',   num:4,  pts:0,reb:0,ast:0,fouls:0,on:true, fgm:0,fga:0,tpm:0,tpa:0},
-    {id:'h2',fi:'S',last:'Johnson',   num:10, pts:0,reb:0,ast:0,fouls:0,on:true, fgm:0,fga:0,tpm:0,tpa:0},
-    {id:'h3',fi:'K',last:'Melquist',  num:11, pts:0,reb:0,ast:0,fouls:0,on:true, fgm:0,fga:0,tpm:0,tpa:0},
-    {id:'h4',fi:'H',last:'Schwalm',   num:12, pts:0,reb:0,ast:0,fouls:0,on:true, fgm:0,fga:0,tpm:0,tpa:0},
-    {id:'h5',fi:'T',last:'Leadbetter',num:15, pts:0,reb:0,ast:0,fouls:0,on:true, fgm:0,fga:0,tpm:0,tpa:0},
-    {id:'h6',fi:'E',last:'Stearns',   num:22, pts:0,reb:0,ast:0,fouls:0,on:false,fgm:0,fga:0,tpm:0,tpa:0},
-    {id:'h7',fi:'M',last:'Webb',      num:3,  pts:0,reb:0,ast:0,fouls:0,on:false,fgm:0,fga:0,tpm:0,tpa:0},
+    {id:'h1',fi:'H',last:'Stewart',   num:4,  pts:0,reb:0,ast:0,fouls:0,on:true, fgm:0,fga:0,tpm:0,tpa:0,ftm:0,fta:0},
+    {id:'h2',fi:'S',last:'Johnson',   num:10, pts:0,reb:0,ast:0,fouls:0,on:true, fgm:0,fga:0,tpm:0,tpa:0,ftm:0,fta:0},
+    {id:'h3',fi:'K',last:'Melquist',  num:11, pts:0,reb:0,ast:0,fouls:0,on:true, fgm:0,fga:0,tpm:0,tpa:0,ftm:0,fta:0},
+    {id:'h4',fi:'H',last:'Schwalm',   num:12, pts:0,reb:0,ast:0,fouls:0,on:true, fgm:0,fga:0,tpm:0,tpa:0,ftm:0,fta:0},
+    {id:'h5',fi:'T',last:'Leadbetter',num:15, pts:0,reb:0,ast:0,fouls:0,on:true, fgm:0,fga:0,tpm:0,tpa:0,ftm:0,fta:0},
+    {id:'h6',fi:'E',last:'Stearns',   num:22, pts:0,reb:0,ast:0,fouls:0,on:false,fgm:0,fga:0,tpm:0,tpa:0,ftm:0,fta:0},
+    {id:'h7',fi:'M',last:'Webb',      num:3,  pts:0,reb:0,ast:0,fouls:0,on:false,fgm:0,fga:0,tpm:0,tpa:0,ftm:0,fta:0},
   ],
   away:[
-    {id:'a1',fi:'L',last:'Lombardo',   num:10, pts:0,reb:0,ast:0,fouls:0,on:true, fgm:0,fga:0,tpm:0,tpa:0},
-    {id:'a2',fi:'C',last:'Wannemacher',num:11, pts:0,reb:0,ast:0,fouls:0,on:true, fgm:0,fga:0,tpm:0,tpa:0},
-    {id:'a3',fi:'J',last:'Rosen',      num:14, pts:0,reb:0,ast:0,fouls:0,on:true, fgm:0,fga:0,tpm:0,tpa:0},
-    {id:'a4',fi:'E',last:'Morse',      num:20, pts:0,reb:0,ast:0,fouls:0,on:true, fgm:0,fga:0,tpm:0,tpa:0},
-    {id:'a5',fi:'O',last:'Beaureguard',num:23, pts:0,reb:0,ast:0,fouls:0,on:true, fgm:0,fga:0,tpm:0,tpa:0},
-    {id:'a6',fi:'F',last:'Casey',      num:5,  pts:0,reb:0,ast:0,fouls:0,on:false,fgm:0,fga:0,tpm:0,tpa:0},
-    {id:'a7',fi:'D',last:'Park',       num:33, pts:0,reb:0,ast:0,fouls:0,on:false,fgm:0,fga:0,tpm:0,tpa:0},
+    {id:'a1',fi:'L',last:'Lombardo',   num:10, pts:0,reb:0,ast:0,fouls:0,on:true, fgm:0,fga:0,tpm:0,tpa:0,ftm:0,fta:0},
+    {id:'a2',fi:'C',last:'Wannemacher',num:11, pts:0,reb:0,ast:0,fouls:0,on:true, fgm:0,fga:0,tpm:0,tpa:0,ftm:0,fta:0},
+    {id:'a3',fi:'J',last:'Rosen',      num:14, pts:0,reb:0,ast:0,fouls:0,on:true, fgm:0,fga:0,tpm:0,tpa:0,ftm:0,fta:0},
+    {id:'a4',fi:'E',last:'Morse',      num:20, pts:0,reb:0,ast:0,fouls:0,on:true, fgm:0,fga:0,tpm:0,tpa:0,ftm:0,fta:0},
+    {id:'a5',fi:'O',last:'Beaureguard',num:23, pts:0,reb:0,ast:0,fouls:0,on:true, fgm:0,fga:0,tpm:0,tpa:0,ftm:0,fta:0},
+    {id:'a6',fi:'F',last:'Casey',      num:5,  pts:0,reb:0,ast:0,fouls:0,on:false,fgm:0,fga:0,tpm:0,tpa:0,ftm:0,fta:0},
+    {id:'a7',fi:'D',last:'Park',       num:33, pts:0,reb:0,ast:0,fouls:0,on:false,fgm:0,fga:0,tpm:0,tpa:0,ftm:0,fta:0},
   ]
 };
 
@@ -877,7 +884,7 @@ const periodCol  = p => p<=4 ? 'Q'+p : (p===5 ? 'OT' : (p-4)+'OT');
 const foulQ = p => Math.min(p,4)-1;
 // Per-period arrays start with four quarters; overtime adds a slot per period.
 function growQ(qi){
-  ['qtrs','qreb','qto','qfgm','qfga','qtpm','qtpa'].forEach(k=>['home','away'].forEach(sd=>{
+  ['qtrs','qreb','qto','qfgm','qfga','qtpm','qtpa','qftm','qfta'].forEach(k=>['home','away'].forEach(sd=>{
     while(GAME[k][sd].length<=qi) GAME[k][sd].push(0);
   }));
 }
@@ -980,6 +987,7 @@ function buildPlayerRows(side, rowsId, sumId) {
         <span>${p.ast} <span>AST</span></span>
         <span>${p.fga?p.fgm+'/'+p.fga:'—'} <span>FG</span></span>
         <span>${p.tpa?p.tpm+'/'+p.tpa:'—'} <span>3P</span></span>
+        <span>${p.fta?p.ftm+'/'+p.fta:'—'} <span>FT</span></span>
       </div>
       <div class="pl-fouls">${dots}</div>`;
     cont.appendChild(div);
@@ -1003,7 +1011,8 @@ function renderQtrGrid() {
     if (activeQtab==='pts') return GAME.qtrs[side][qi] ?? 0;
     if (activeQtab==='reb') return GAME.qreb[side][qi] ?? 0;
     if (activeQtab==='to')  return GAME.qto[side][qi] ?? 0;
-    const [m,a] = activeQtab==='fg' ? [GAME.qfgm[side][qi],GAME.qfga[side][qi]] : [GAME.qtpm[side][qi],GAME.qtpa[side][qi]];
+    const [m,a] = activeQtab==='fg' ? [GAME.qfgm[side][qi],GAME.qfga[side][qi]]
+                : activeQtab==='ft' ? [GAME.qftm[side][qi],GAME.qfta[side][qi]] : [GAME.qtpm[side][qi],GAME.qtpa[side][qi]];
     return a ? Math.round(100*m/a)+'%' : '—';
   };
   const tot = side => {
@@ -1012,6 +1021,7 @@ function renderQtrGrid() {
     if (activeQtab==='reb') return ts.reb;
     if (activeQtab==='to')  return ts.to;
     if (activeQtab==='fg')  return ts.fga ? Math.round(100*ts.fgm/ts.fga)+'%' : '—';
+    if (activeQtab==='ft')  return ts.fta ? Math.round(100*ts.ftm/ts.fta)+'%' : '—';
     return ts.tpa ? Math.round(100*ts.tpm/ts.tpa)+'%' : '—';
   };
   let h = '<div class="qc lbl"></div>';
@@ -1065,7 +1075,7 @@ function updPanels(){
   ['home','away'].forEach(side=>{
     const ts=GAME.ts[side];
     const tppct=ts.tpa?Math.round(100*ts.tpm/ts.tpa)+'%':'—';
-    document.getElementById(side+'-fg-sub').textContent=`${ts.fgm}/${ts.fga} FG · ${tppct} 3P`;
+    document.getElementById(side+'-fg-sub').textContent=`${ts.fgm}/${ts.fga} FG · ${tppct} 3P · ${ts.ftm}/${ts.fta}\u00a0FT`;
     // Desktop panels
     buildPlayerRows(side, side+'-pl-rows', side+'-team-sum');
     // Mobile panel mirrors
@@ -1119,7 +1129,7 @@ function livePlayer(s,e){
   if(!p && !generic){ p=PL[s].find(x=>full(x)===nm); if(p) p.num=e.pnum; }   // same kid, new jersey
   if(!p){
     p={ id:s+'_add'+e.pnum, first:e.pfirst||'', fi:e.pfi||'', last:e.plast, num:e.pnum, on:false, added:generic,
-        pts:0,reb:0,ast:0,fouls:0,fgm:0,fga:0,tpm:0,tpa:0 };
+        pts:0,reb:0,ast:0,fouls:0,fgm:0,fga:0,tpm:0,tpa:0,ftm:0,fta:0 };
     PL[s].push(p);
   } else if(p.added && !generic){ p.first=e.pfirst||''; p.fi=e.pfi||''; p.last=e.plast; p.added=false; }
   return p;
@@ -1142,7 +1152,7 @@ function onEvent(e){
           const last  = parts.length>1 ? parts.slice(1).join(' ') : (parts[0]||'');
           return { id:s+'_'+(r.num!=null?r.num:i), first, fi, last,
                    num:(parseInt(r.num)||r.num||''), on:!!r.starter,
-                   pts:0,reb:0,ast:0,fouls:0,fgm:0,fga:0,tpm:0,tpa:0 };
+                   pts:0,reb:0,ast:0,fouls:0,fgm:0,fga:0,tpm:0,tpa:0,ftm:0,fta:0 };
         });
       }
     }catch(err){ console.warn('roster_set parse error', err); }
@@ -1182,8 +1192,12 @@ function onEvent(e){
     toast(`<b>#${e.pnum} ${dispName(e.pfirst,e.pfi,e.plast)}</b> — 3-pointer! 🔥<span class="tp">${e.scoreSnap.home}–${e.scoreSnap.away}</span>`);
   } else if(e.key==='ft_made'){
     GAME[s].score+=1; GAME.qtrs[s][qi]+=1;
-    if(p) p.pts++;
+    GAME.qftm[s][qi]++; GAME.qfta[s][qi]++;
+    if(p){p.pts++;p.ftm++;p.fta++;} ts.ftm++;ts.fta++;
     e.scoreSnap={home:GAME.home.score,away:GAME.away.score};
+  } else if(e.key==='ft_miss'){
+    GAME.qfta[s][qi]++;
+    if(p) p.fta++; ts.fta++;
   } else if(e.key==='2pt_miss'||e.key==='putback_miss'){
     GAME.qfga[s][qi]++;
     if(p) p.fga++; ts.fga++;

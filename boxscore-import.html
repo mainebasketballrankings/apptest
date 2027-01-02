@@ -2140,7 +2140,17 @@ async function buildFromParts() {
   // (A lone file naming one team, for a game that already has stats,
   // goes down the one-team path below so the other team's are kept.)
   const half = currentGame.stats_uploaded && currentGame.stats_source !== 'book' && currentGame.stats_teams?.length > 0;
-  const full = pdfParts.find(p => !p.oneTeam && (teamsIn(p) > 1 || (pdfParts.length === 1 && !half)));
+  // A lone file with one team label ("SHS" on every row) is one team's stats too: every row goes
+  // to that team. Sorting row by row put Dirigo's misspelled names on the opponent's roster.
+  // Unless the names are really from both rosters, which means the label is what's wrong.
+  const loneTeam = p => {
+    if (teamsIn(p) !== 1) return false;
+    const rows = rowsOf(p.parsed), on = (x, i) => !!i && sameKidOnRoster(x, i.roster);
+    const h = rows.filter(x => on(x, homeInfo) && !on(x, awayInfo)).length;
+    const a = rows.filter(x => on(x, awayInfo) && !on(x, homeInfo)).length;
+    return h + a > 0 && Math.min(h, a) < 3;
+  };
+  const full = pdfParts.find(p => !p.oneTeam && (teamsIn(p) > 1 || (pdfParts.length === 1 && !half && !loneTeam(p))));
   if (full) {
     const extra = pdfParts.length > 1;
     pdfParts = [full];

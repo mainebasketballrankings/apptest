@@ -91,6 +91,7 @@
     .leader-team { font-size: 11px; color: var(--lgray); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .leader-stat { font-family: 'Barlow Condensed', sans-serif; font-weight: 500; font-size: 20px; color: var(--black); }
     .leader-team a { color: inherit; }
+    #gamesGrid .leader-team { white-space: normal; }
     .leader-team a:hover { color: var(--green); }
     .games-note { font-size: 12px; line-height: 1.45; color: #666; max-width: 760px; margin-top: 14px; }
     .team-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin-bottom: 20px; }
@@ -707,6 +708,17 @@ const GAME_CATS = [['pts', 'Points'], ['reb', 'Rebounds'], ['ast', 'Assists'], [
 const GAME_URL = 'https://www.mainebasketballrankings.com/game/';
 const GAMES_CACHE = {};
 const escH = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+// Tournament round, from the game's event ("C North · Semifinal"). 2021 had no
+// MPA tournament ("Postseason"), so those games show no round.
+const ROUNDS = { 'play-in': 'Play-In', quarterfinal: 'Quarterfinal', semifinal: 'Semifinal', 'regional final': 'Regional Final', 'gold ball': 'Gold Ball' };
+async function addRounds(list) {
+  const ids = [...new Set(list.map(x => x.game_id).filter(Boolean))];
+  if (!ids.length) return;
+  try {
+    const ev = new Map((await getAll(`games?id=in.(${ids.join(',')})&select=id,event`)).map(g => [g.id, g.event]));
+    list.forEach(x => { x.round = ROUNDS[String(ev.get(x.game_id) || '').split('·').pop().trim().toLowerCase()] || ''; });
+  } catch (e) { /* the list still works without rounds */ }
+}
 async function renderGames() {
   const grid = document.getElementById('gamesGrid'), teamMap = TEAMS[statType + '|' + season];
   if (!season) { grid.innerHTML = '<div class="empty"><strong>No data</strong>No stats for this selection yet.</div>'; return; }
@@ -722,7 +734,9 @@ async function renderGames() {
       const res = await fetch(`${SB_URL}/rest/v1/rpc/mbr_single_game_leaders`, { method: 'POST', headers: { ...HDRS, 'Content-Type': 'application/json' },
         body: JSON.stringify({ p_season: season, p_tourney: statType === 'tourney', p_teams: ids }) });
       if (!res.ok) throw new Error(res.status);
-      GAMES_CACHE[key] = await res.json();
+      const list = await res.json();
+      if (statType === 'tourney') await addRounds(list);
+      GAMES_CACHE[key] = list;
     } catch (e) {
       if (grid.dataset.key === key) grid.innerHTML = '<div class="empty"><strong>Couldn’t load the top games</strong>Please try again in a minute.</div>';
       return;
@@ -735,7 +749,7 @@ async function renderGames() {
     const rows = all.filter(x => x.k === k).map(x => {
       const t = teamMap[x.team_id] || {};
       const when = x.game_date ? new Date(x.game_date + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
-      const game = escH([[statType === 'tourney' ? 'vs' : x.ha, x.opp].filter(Boolean).join(' '), when].filter(Boolean).join(', '));
+      const game = escH([[x.round, statType === 'tourney' ? 'vs' : x.ha, x.opp].filter(Boolean).join(' '), when].filter(Boolean).join(', '));
       return `<div class="leader-row">
       <div class="leader-rank ${['', 'gold', 'silver', 'bronze'][x.rk] || ''}">${x.rk}</div>
       <div class="leader-info">
